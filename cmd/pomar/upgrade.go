@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"github.com/rodriveracom/pomar/integrations/zeo/serviceupgrade"
+	"github.com/rodriveracom/pomar/integrations/host/serviceupgrade"
 	"io"
 	"time"
 )

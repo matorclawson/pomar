@@ -14,7 +14,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/rodriveracom/pomar/integrations/zeo/seatapi"
+	"github.com/rodriveracom/pomar/integrations/host/seatapi"
 	"github.com/rodriveracom/pomar/internal/localclient"
 )
 

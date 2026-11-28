@@ -10,8 +10,8 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/rodriveracom/pomar/integrations/zeo/seatapi"
-	"github.com/rodriveracom/pomar/integrations/zeo/seatdecl"
+	"github.com/rodriveracom/pomar/integrations/host/seatapi"
+	"github.com/rodriveracom/pomar/integrations/host/seatdecl"
 	"github.com/rodriveracom/pomar/integrations/zeomessenger"
 	"github.com/rodriveracom/pomar/internal/agentenv"
 )

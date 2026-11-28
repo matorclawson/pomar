@@ -22,7 +22,7 @@ The command binaries assemble optional features at their entry points.
   activations with the owner before proceeding. The former Connect-specific
   feed commands and wire implementation have been retired.
 - **Existing deployment and seat policy** remains available through the
-  compatibility integration. It keeps the current seat commands, records and
+  packages under `integrations/host`. They keep the current seat commands, records and
   upgrades for installed deployments. Standalone workloads use the manager
   and environment commands. The site qualification harness, including its
   process inventory and mail fixtures, lives alongside the deployment policy.

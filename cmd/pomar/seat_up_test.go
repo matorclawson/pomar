@@ -12,8 +12,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/rodriveracom/pomar/integrations/zeo/seatapi"
-	"github.com/rodriveracom/pomar/integrations/zeo/seatdecl"
+	"github.com/rodriveracom/pomar/integrations/host/seatapi"
+	"github.com/rodriveracom/pomar/integrations/host/seatdecl"
 )
 
 // fakeHost is the development host's API as `seat up` sees it: the real
@@ -118,21 +118,21 @@ func declareSeat(t *testing.T, s seatapi.Store, version string) string {
 	return declareSeatAt(t, s, version, strings.Repeat("c", 40))
 }
 
-// declareSeatAt declares zeocreator with its work and records sources at pin.
+// declareSeatAt declares example-seat with its work and records sources at pin.
 func declareSeatAt(t *testing.T, s seatapi.Store, version, pin string) string {
 	t.Helper()
 	sources := []seatdecl.Source{{Role: "work", Repository: "example-org/example-app", Fork: "example-fork/example-app", Branch: "main", Commit: pin, Tree: pin, Destination: "work", Writable: true}}
-	sources = append(sources, seatdecl.Source{Role: "records", Repository: "owner/records", Fork: "example-fork/records", Branch: "records/zeocreator", Commit: pin, Tree: pin, Destination: "records", Writable: true})
-	d := seatdecl.Declaration{Schema: seatdecl.Schema, Seat: "zeocreator", Project: "zeocreator",
+	sources = append(sources, seatdecl.Source{Role: "records", Repository: "owner/records", Fork: "example-fork/records", Branch: "records/example-seat", Commit: pin, Tree: pin, Destination: "records", Writable: true})
+	d := seatdecl.Declaration{Schema: seatdecl.Schema, Seat: "example-seat", Project: "example-seat",
 		Sources: sources,
 		Class:   "seat-linux-arm64-v1", Resources: seatdecl.Resources{CPUs: 2, MemoryGiB: 4, DiskGiB: 16},
 		Provider: seatdecl.Provider{Agent: "claude", Version: version, Account: seatdecl.NotEstablished},
 		Resume:   seatdecl.Resume{Policy: "fresh-from-sow", HandoverSOW: "x"},
 		Identity: seatdecl.Identity{Role: seatdecl.NotEstablished, Forks: []string{"example-fork/example-app", "example-fork/records"},
-			Push: []string{"refs/heads/zeocreator/*"}, Permissions: map[string]string{"contents": "write", "metadata": "read"}}}
+			Push: []string{"refs/heads/example-seat/*"}, Permissions: map[string]string{"contents": "write", "metadata": "read"}}}
 	raw, _ := json.Marshal(d)
-	cur, _, _ := s.Current("zeocreator")
-	got, err := s.Declare("zeocreator", cur.SHA256, raw)
+	cur, _, _ := s.Current("example-seat")
+	got, err := s.Declare("example-seat", cur.SHA256, raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func writeClasses(t *testing.T, path, digest string) {
 func installProfile(t *testing.T, root, classes string, f *fakeHost) {
 	t.Helper()
 	var out, errb bytes.Buffer
-	if code := seatProfileCmd([]string{"-root", root, "-classes", classes, "-source-bundle", "/owner/zeocreator.tar.gz", "zeocreator"}, &out, &errb); code != 0 {
+	if code := seatProfileCmd([]string{"-root", root, "-classes", classes, "-source-bundle", "/owner/example-seat.tar.gz", "example-seat"}, &out, &errb); code != 0 {
 		t.Fatalf("profile: %d %s", code, errb.String())
 	}
 	var p map[string]map[string]any
@@ -194,20 +194,20 @@ func TestSeatUpRefusesUnlessTheLocationNamesThisHost(t *testing.T) {
 	sum := declareSeat(t, store, "2.1.280")
 	rec, classes := records(t), catalogue(t)
 	var out, errb bytes.Buffer
-	if code := seatUpCmd([]string{"-root", root, "-records", rec, "-here", "pomar:macbook", "-classes", classes, "zeocreator"}, &out, &errb); code != 1 || !strings.Contains(errb.String(), "no recorded location") {
+	if code := seatUpCmd([]string{"-root", root, "-records", rec, "-here", "pomar:macbook", "-classes", classes, "example-seat"}, &out, &errb); code != 1 || !strings.Contains(errb.String(), "no recorded location") {
 		t.Fatalf("no location: %d %s", code, errb.String())
 	}
 	locations := seatdecl.Locations{Dir: filepath.Join(store.Root, "locations")}
 	os.Mkdir(locations.Dir, 0o700)
-	locations.Move("zeocreator", 0, seatdecl.Location{Where: "mac-mini-naked", DeclarationSHA256: sum})
+	locations.Move("example-seat", 0, seatdecl.Location{Where: "external-fixture", DeclarationSHA256: sum})
 	errb.Reset()
-	if code := seatUpCmd([]string{"-root", root, "-records", rec, "-here", "pomar:macbook", "-classes", classes, "zeocreator"}, &out, &errb); code != 1 || !strings.Contains(errb.String(), "never runs in two places") {
+	if code := seatUpCmd([]string{"-root", root, "-records", rec, "-here", "pomar:macbook", "-classes", classes, "example-seat"}, &out, &errb); code != 1 || !strings.Contains(errb.String(), "never runs in two places") {
 		t.Fatalf("elsewhere: %d %s", code, errb.String())
 	}
-	locations.Move("zeocreator", 1, seatdecl.Location{Where: "pomar:macbook", DeclarationSHA256: sum, Handover: "h", MechanismBinding: "m"})
+	locations.Move("example-seat", 1, seatdecl.Location{Where: "pomar:macbook", DeclarationSHA256: sum, Handover: "h", MechanismBinding: "m"})
 	declareSeat(t, store, "2.1.281") // a newer declaration the location doesn't name
 	errb.Reset()
-	if code := seatUpCmd([]string{"-root", root, "-records", rec, "-here", "pomar:macbook", "-classes", classes, "zeocreator"}, &out, &errb); code != 1 || !strings.Contains(errb.String(), "older declaration") {
+	if code := seatUpCmd([]string{"-root", root, "-records", rec, "-here", "pomar:macbook", "-classes", classes, "example-seat"}, &out, &errb); code != 1 || !strings.Contains(errb.String(), "older declaration") {
 		t.Fatalf("older declaration: %d %s", code, errb.String())
 	}
 	if f.creates != 0 || f.starts != 0 {
@@ -221,12 +221,12 @@ func TestSeatUpCreatesAndStartsOnceAndStopStops(t *testing.T) {
 	sum := declareSeat(t, store, "2.1.280")
 	locations := seatdecl.Locations{Dir: filepath.Join(store.Root, "locations")}
 	os.Mkdir(locations.Dir, 0o700)
-	locations.Move("zeocreator", 0, seatdecl.Location{Where: "pomar:macbook", DeclarationSHA256: sum})
+	locations.Move("example-seat", 0, seatdecl.Location{Where: "pomar:macbook", DeclarationSHA256: sum})
 	rec, classes := records(t), catalogue(t)
 	installProfile(t, root, classes, f)
 	for i := 0; i < 2; i++ {
 		var out, errb bytes.Buffer
-		if code := seatUpCmd([]string{"-root", root, "-records", rec, "-here", "pomar:macbook", "-classes", classes, "zeocreator"}, &out, &errb); code != 0 {
+		if code := seatUpCmd([]string{"-root", root, "-records", rec, "-here", "pomar:macbook", "-classes", classes, "example-seat"}, &out, &errb); code != 0 {
 			t.Fatalf("up %d: %d %s", i, code, errb.String())
 		}
 		if i == 1 && !strings.Contains(out.String(), "is running") {
@@ -237,7 +237,7 @@ func TestSeatUpCreatesAndStartsOnceAndStopStops(t *testing.T) {
 		t.Fatalf("%d creates and %d starts", f.creates, f.starts)
 	}
 	var out, errb bytes.Buffer
-	if code := seatStopCmd([]string{"-root", root, "-records", rec, "zeocreator"}, &out, &errb); code != 0 || f.stops != 1 {
+	if code := seatStopCmd([]string{"-root", root, "-records", rec, "example-seat"}, &out, &errb); code != 0 || f.stops != 1 {
 		t.Fatalf("stop: %d %s, %d stops", code, errb.String(), f.stops)
 	}
 }
@@ -247,12 +247,12 @@ func TestSeatStopNeverReportsUncertainCustodyAsStopped(t *testing.T) {
 		t.Run(phase, func(t *testing.T) {
 			root, _, f := lifecycleHost(t)
 			f.mu.Lock()
-			f.envs["seat-zeocreator"] = map[string]any{"phase": phase}
+			f.envs["seat-example-seat"] = map[string]any{"phase": phase}
 			f.mu.Unlock()
 			rec := records(t)
 			for attempt := 0; attempt < 2; attempt++ {
 				var out, errb bytes.Buffer
-				code := seatStopCmd([]string{"-root", root, "-records", rec, "zeocreator"}, &out, &errb)
+				code := seatStopCmd([]string{"-root", root, "-records", rec, "example-seat"}, &out, &errb)
 				if code != 1 || out.Len() != 0 || !strings.Contains(errb.String(), "stop not confirmed") {
 					t.Fatalf("uncertain stop: code %d, stdout %q, stderr %q", code, out.String(), errb.String())
 				}
@@ -273,10 +273,10 @@ func TestSeatStopRetainsKnownInactiveBehavior(t *testing.T) {
 		t.Run(phase, func(t *testing.T) {
 			root, _, f := lifecycleHost(t)
 			f.mu.Lock()
-			f.envs["seat-zeocreator"] = map[string]any{"phase": phase}
+			f.envs["seat-example-seat"] = map[string]any{"phase": phase}
 			f.mu.Unlock()
 			var out, errb bytes.Buffer
-			if code := seatStopCmd([]string{"-root", root, "-records", records(t), "zeocreator"}, &out, &errb); code != 0 || !strings.Contains(out.String(), "phase "+phase) || errb.Len() != 0 {
+			if code := seatStopCmd([]string{"-root", root, "-records", records(t), "example-seat"}, &out, &errb); code != 0 || !strings.Contains(out.String(), "phase "+phase) || errb.Len() != 0 {
 				t.Fatalf("confirmed inactive stop: code%d %q %q", code, out.String(), errb.String())
 			}
 			f.mu.Lock()
@@ -300,17 +300,17 @@ func TestSeatProfileCompilesTheDeclaration(t *testing.T) {
 	classes := filepath.Join(t.TempDir(), "classes.json")
 	os.WriteFile(classes, b, 0o600)
 	var out, errb bytes.Buffer
-	if code := seatProfileCmd([]string{"-root", root, "-classes", classes, "-source-bundle", "/owner/zeocreator.tar.gz", "zeocreator"}, &out, &errb); code != 0 {
+	if code := seatProfileCmd([]string{"-root", root, "-classes", classes, "-source-bundle", "/owner/example-seat.tar.gz", "example-seat"}, &out, &errb); code != 0 {
 		t.Fatalf("%d %s", code, errb.String())
 	}
 	var got map[string]map[string]any
-	if json.Unmarshal(out.Bytes(), &got) != nil || got["seat-zeocreator"]["seat"] != "zeocreator" || got["seat-zeocreator"]["sourceBundle"] != "/owner/zeocreator.tar.gz" || got["seat-zeocreator"]["seatDeclarationSHA256"] != sum {
+	if json.Unmarshal(out.Bytes(), &got) != nil || got["seat-example-seat"]["seat"] != "example-seat" || got["seat-example-seat"]["sourceBundle"] != "/owner/example-seat.tar.gz" || got["seat-example-seat"]["seatDeclarationSHA256"] != sum {
 		t.Fatalf("profile %s", out.String())
 	}
 	cat.Classes["seat-linux-arm64-v1"].Agents["claude@2.1.280"] = seatdecl.Agent{Archive: "/claude.tar", ArchiveSHA256: strings.Repeat("f", 64)}
 	b, _ = json.Marshal(cat)
 	os.WriteFile(classes, b, 0o600)
-	if code := seatProfileCmd([]string{"-root", root, "-classes", classes, "-source-bundle", "/owner/zeocreator.tar.gz", "zeocreator"}, &out, &errb); code != 1 {
+	if code := seatProfileCmd([]string{"-root", root, "-classes", classes, "-source-bundle", "/owner/example-seat.tar.gz", "example-seat"}, &out, &errb); code != 1 {
 		t.Fatal("an agent not qualified interactively was compiled")
 	}
 }
@@ -321,7 +321,7 @@ func TestSeatProfileRefusesASourceTheEnvironmentDoesntCarry(t *testing.T) {
 	root, store, _ := lifecycleHost(t)
 	declareSeat(t, store, "2.1.280")
 	var out, errb bytes.Buffer
-	if code := seatProfileCmd([]string{"-root", root, "-classes", catalogue(t), "-source-bundle", "/owner/zeocreator.tar.gz", "zeocreator"}, &out, &errb); code != 1 || !strings.Contains(errb.String(), "a records source") {
+	if code := seatProfileCmd([]string{"-root", root, "-classes", catalogue(t), "-source-bundle", "/owner/example-seat.tar.gz", "example-seat"}, &out, &errb); code != 1 || !strings.Contains(errb.String(), "a records source") {
 		t.Fatalf("a records source was dropped: %d %s %s", code, out.String(), errb.String())
 	}
 }
@@ -329,7 +329,7 @@ func TestSeatProfileRefusesASourceTheEnvironmentDoesntCarry(t *testing.T) {
 // up runs the seat up command and returns its exit and stderr.
 func up(root, rec, classes string) (int, string) {
 	var out, errb bytes.Buffer
-	code := seatUpCmd([]string{"-root", root, "-records", rec, "-here", "pomar:macbook", "-classes", classes, "zeocreator"}, &out, &errb)
+	code := seatUpCmd([]string{"-root", root, "-records", rec, "-here", "pomar:macbook", "-classes", classes, "example-seat"}, &out, &errb)
 	return code, errb.String()
 }
 
@@ -347,23 +347,23 @@ func TestSeatUpRefusesARunningEnvironmentFromAStaleDeclaration(t *testing.T) {
 			sum := declareSeat(t, store, "2.1.280")
 			locations := seatdecl.Locations{Dir: filepath.Join(store.Root, "locations")}
 			os.Mkdir(locations.Dir, 0o700)
-			locations.Move("zeocreator", 0, seatdecl.Location{Where: "pomar:macbook", DeclarationSHA256: sum})
+			locations.Move("example-seat", 0, seatdecl.Location{Where: "pomar:macbook", DeclarationSHA256: sum})
 			rec, classes := records(t), catalogue(t)
 			installProfile(t, root, classes, f)
 			if code, e := up(root, rec, classes); code != 0 {
 				t.Fatalf("first up: %d %s", code, e)
 			}
 			newer := change(store)
-			if _, err := locations.Move("zeocreator", 1, seatdecl.Location{Where: "pomar:macbook", DeclarationSHA256: newer, Handover: "h", MechanismBinding: "m"}); err != nil {
+			if _, err := locations.Move("example-seat", 1, seatdecl.Location{Where: "pomar:macbook", DeclarationSHA256: newer, Handover: "h", MechanismBinding: "m"}); err != nil {
 				t.Fatal(err)
 			}
 			code, e := up(root, rec, classes)
 			if code != 1 || !strings.Contains(e, "isn't the seat's current declaration") || !strings.Contains(e, "seatDeclarationSHA256") {
 				t.Fatalf("a stale %s was reported as the seat: %d %s", name, code, e)
 			}
-			spec := f.envs["seat-zeocreator"]["spec"].(map[string]any)
-			if f.starts != 1 || f.stops != 0 || f.envs["seat-zeocreator"]["phase"] != "running" || spec["incarnation"] != "running-1" {
-				t.Fatalf("the stale environment was acted on: %d starts, %d stops, %v", f.starts, f.stops, f.envs["seat-zeocreator"])
+			spec := f.envs["seat-example-seat"]["spec"].(map[string]any)
+			if f.starts != 1 || f.stops != 0 || f.envs["seat-example-seat"]["phase"] != "running" || spec["incarnation"] != "running-1" {
+				t.Fatalf("the stale environment was acted on: %d starts, %d stops, %v", f.starts, f.stops, f.envs["seat-example-seat"])
 			}
 		})
 	}
@@ -377,7 +377,7 @@ func TestSeatUpRefusesAnEnvironmentFromAStaleProfile(t *testing.T) {
 	sum := declareSeat(t, store, "2.1.280")
 	locations := seatdecl.Locations{Dir: filepath.Join(store.Root, "locations")}
 	os.Mkdir(locations.Dir, 0o700)
-	locations.Move("zeocreator", 0, seatdecl.Location{Where: "pomar:macbook", DeclarationSHA256: sum})
+	locations.Move("example-seat", 0, seatdecl.Location{Where: "pomar:macbook", DeclarationSHA256: sum})
 	rec, classes := records(t), catalogue(t)
 	installProfile(t, root, classes, f)
 	writeClasses(t, classes, strings.Repeat("9", 64)) // the owner's catalogue moved on; the host's profile didn't
@@ -417,7 +417,7 @@ func TestSeatUpTakesThisHostsLocationFromItsConfiguration(t *testing.T) {
 			sum := declareSeat(t, store, "2.1.280")
 			locations := seatdecl.Locations{Dir: filepath.Join(store.Root, "locations")}
 			os.Mkdir(locations.Dir, 0o700)
-			locations.Move("zeocreator", 0, seatdecl.Location{Where: "pomar:macbook", DeclarationSHA256: sum})
+			locations.Move("example-seat", 0, seatdecl.Location{Where: "pomar:macbook", DeclarationSHA256: sum})
 			rec, classes := records(t), catalogue(t)
 			installProfile(t, root, classes, f)
 			args := []string{"-root", root, "-records", rec, "-classes", classes}
@@ -425,7 +425,7 @@ func TestSeatUpTakesThisHostsLocationFromItsConfiguration(t *testing.T) {
 				args = append(args, "-here", c.flag)
 			}
 			var out, errb bytes.Buffer
-			code := seatUpCmd(append(args, "zeocreator"), &out, &errb)
+			code := seatUpCmd(append(args, "example-seat"), &out, &errb)
 			if code != c.code || !strings.Contains(errb.String(), c.want) {
 				t.Fatalf("%d %s", code, errb.String())
 			}

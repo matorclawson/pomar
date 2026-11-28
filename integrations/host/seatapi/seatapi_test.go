@@ -11,23 +11,23 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/rodriveracom/pomar/integrations/zeo/seatdecl"
+	"github.com/rodriveracom/pomar/integrations/host/seatdecl"
 )
 
 const pin = "c3e64a5000000000000000000000000000000001"
 
 func declaration(class string) []byte {
 	d := seatdecl.Declaration{
-		Schema: seatdecl.Schema, Seat: "zeocreator", Project: "zeocreator",
+		Schema: seatdecl.Schema, Seat: "example-seat", Project: "example-seat",
 		Sources: []seatdecl.Source{
 			{Role: "work", Repository: "example-org/example-app", Fork: "example-fork/example-app", Branch: "main", Commit: pin, Tree: pin, Destination: "work", Writable: true},
-			{Role: "records", Repository: "owner/records", Fork: "example-fork/records", Branch: "records/zeocreator", Commit: pin, Tree: pin, Destination: "records", Writable: true},
+			{Role: "records", Repository: "owner/records", Fork: "example-fork/records", Branch: "records/example-seat", Commit: pin, Tree: pin, Destination: "records", Writable: true},
 		},
 		Class: class, Resources: seatdecl.Resources{CPUs: 2, MemoryGiB: 4, DiskGiB: 16},
 		Provider: seatdecl.Provider{Agent: "claude", Version: "2.1.280", Account: seatdecl.NotEstablished},
-		Resume:   seatdecl.Resume{Policy: "fresh-from-sow", HandoverSOW: "records/zeocreator@x:SOW-04"},
+		Resume:   seatdecl.Resume{Policy: "fresh-from-sow", HandoverSOW: "records/example-seat@x:SOW-04"},
 		Identity: seatdecl.Identity{Role: seatdecl.NotEstablished, Forks: []string{"example-fork/example-app", "example-fork/records"},
-			Push: []string{"refs/heads/zeocreator/*"}, Permissions: map[string]string{"contents": "write", "metadata": "read"}},
+			Push: []string{"refs/heads/example-seat/*"}, Permissions: map[string]string{"contents": "write", "metadata": "read"}},
 	}
 	b, _ := json.Marshal(d)
 	return b
@@ -58,7 +58,7 @@ func call(t *testing.T, s Store, method, path string, body any) (int, map[string
 }
 
 func declare(t *testing.T, s Store, expected string, raw []byte) (int, map[string]any) {
-	return call(t, s, "PUT", "/v1/seats/zeocreator/declaration", map[string]string{"expected_sha256": expected, "declaration_base64": base64.StdEncoding.EncodeToString(raw)})
+	return call(t, s, "PUT", "/v1/seats/example-seat/declaration", map[string]string{"expected_sha256": expected, "declaration_base64": base64.StdEncoding.EncodeToString(raw)})
 }
 
 func TestADeclarationIsRecordedByCompareAndSetOnItsHash(t *testing.T) {
@@ -82,7 +82,7 @@ func TestADeclarationIsRecordedByCompareAndSetOnItsHash(t *testing.T) {
 		t.Fatal(code, second)
 	}
 	// The first revision is kept, byte for byte.
-	b, _ := os.ReadFile(filepath.Join(s.Root, "declarations", "zeocreator", "declaration-000000000001.json"))
+	b, _ := os.ReadFile(filepath.Join(s.Root, "declarations", "example-seat", "declaration-000000000001.json"))
 	if !bytes.Equal(b, declaration("seat-linux-arm64-v1")) {
 		t.Fatal("an earlier declaration was rewritten")
 	}
@@ -95,7 +95,7 @@ func TestADeclarationIsRecordedByCompareAndSetOnItsHash(t *testing.T) {
 
 func TestDeclarationsAreRefusedWhenInvalidOrForAnotherSeat(t *testing.T) {
 	s := store(t)
-	other := bytes.Replace(declaration("seat-linux-arm64-v1"), []byte(`"seat":"zeocreator"`), []byte(`"seat":"zeonewsroom"`), 1)
+	other := bytes.Replace(declaration("seat-linux-arm64-v1"), []byte(`"seat":"example-seat"`), []byte(`"seat":"other-seat"`), 1)
 	for name, raw := range map[string][]byte{
 		"another seat's declaration": other,
 		"an invalid declaration":     []byte(`{"schema":"x"}`),
@@ -105,36 +105,36 @@ func TestDeclarationsAreRefusedWhenInvalidOrForAnotherSeat(t *testing.T) {
 			t.Errorf("%s: %d", name, code)
 		}
 	}
-	if code, _ := call(t, s, "PUT", "/v1/seats/zeocreator/declaration", map[string]string{"declaration_base64": "!!", "expected_sha256": ""}); code != 400 {
+	if code, _ := call(t, s, "PUT", "/v1/seats/example-seat/declaration", map[string]string{"declaration_base64": "!!", "expected_sha256": ""}); code != 400 {
 		t.Error("non-base64 accepted")
 	}
-	if code, _ := call(t, s, "GET", "/v1/seats/zeocreator", nil); code != 404 {
+	if code, _ := call(t, s, "GET", "/v1/seats/example-seat", nil); code != 404 {
 		t.Error("an undeclared seat was reported")
 	}
 }
 
 func TestALocationNamesTheCurrentDeclarationAndMovesByRevision(t *testing.T) {
 	s := store(t)
-	if code, _ := call(t, s, "POST", "/v1/seats/zeocreator/location", map[string]any{"expected_revision": 0, "location": map[string]string{"where": "mac-mini-naked", "declaration_sha256": strings.Repeat("d", 64)}}); code != 400 {
+	if code, _ := call(t, s, "POST", "/v1/seats/example-seat/location", map[string]any{"expected_revision": 0, "location": map[string]string{"where": "external-fixture", "declaration_sha256": strings.Repeat("d", 64)}}); code != 400 {
 		t.Fatalf("a location for an undeclared seat: %d", code)
 	}
 	_, d := declare(t, s, "", declaration("seat-linux-arm64-v1"))
 	sum := d["declaration_sha256"].(string)
-	if code, _ := call(t, s, "POST", "/v1/seats/zeocreator/location", map[string]any{"expected_revision": 0, "location": map[string]string{"where": "mac-mini-naked", "declaration_sha256": strings.Repeat("d", 64)}}); code != 409 {
+	if code, _ := call(t, s, "POST", "/v1/seats/example-seat/location", map[string]any{"expected_revision": 0, "location": map[string]string{"where": "external-fixture", "declaration_sha256": strings.Repeat("d", 64)}}); code != 409 {
 		t.Fatalf("a location naming another declaration: %d", code)
 	}
-	if code, out := call(t, s, "POST", "/v1/seats/zeocreator/location", map[string]any{"expected_revision": 0, "location": map[string]string{"where": "mac-mini-naked", "declaration_sha256": sum}}); code != 200 {
+	if code, out := call(t, s, "POST", "/v1/seats/example-seat/location", map[string]any{"expected_revision": 0, "location": map[string]string{"where": "external-fixture", "declaration_sha256": sum}}); code != 200 {
 		t.Fatal(code, out)
 	}
-	if code, _ := call(t, s, "POST", "/v1/seats/zeocreator/location", map[string]any{"expected_revision": 1, "location": map[string]string{"where": "pomar:macbook", "declaration_sha256": sum}}); code != 400 {
+	if code, _ := call(t, s, "POST", "/v1/seats/example-seat/location", map[string]any{"expected_revision": 1, "location": map[string]string{"where": "pomar:macbook", "declaration_sha256": sum}}); code != 400 {
 		t.Fatalf("a move without evidence: %d", code)
 	}
-	if code, _ := call(t, s, "POST", "/v1/seats/zeocreator/location", map[string]any{"expected_revision": 0, "location": map[string]string{"where": "pomar:macbook", "declaration_sha256": sum, "handover": "h", "mechanism_binding": "m"}}); code != 409 {
+	if code, _ := call(t, s, "POST", "/v1/seats/example-seat/location", map[string]any{"expected_revision": 0, "location": map[string]string{"where": "pomar:macbook", "declaration_sha256": sum, "handover": "h", "mechanism_binding": "m"}}); code != 409 {
 		t.Fatalf("a stale revision: %d", code)
 	}
-	code, out := call(t, s, "GET", "/v1/seats/zeocreator", nil)
+	code, out := call(t, s, "GET", "/v1/seats/example-seat", nil)
 	seat := out["seat"].(map[string]any)
-	if code != 200 || seat["location"].(map[string]any)["where"] != "mac-mini-naked" || seat["location_matches_declaration"] != true {
+	if code != 200 || seat["location"].(map[string]any)["where"] != "external-fixture" || seat["location_matches_declaration"] != true {
 		t.Fatal(code, out)
 	}
 }
@@ -150,7 +150,7 @@ func TestConcurrentDeclarersOneWins(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			if _, err := s.Declare("zeocreator", sum, declaration("seat-linux-arm64-v"+string(rune('a'+i)))); err == nil {
+			if _, err := s.Declare("example-seat", sum, declaration("seat-linux-arm64-v"+string(rune('a'+i)))); err == nil {
 				mu.Lock()
 				wins++
 				mu.Unlock()
@@ -166,7 +166,7 @@ func TestConcurrentDeclarersOneWins(t *testing.T) {
 func TestRequestsAreStrict(t *testing.T) {
 	s := store(t)
 	w := httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, httptest.NewRequest("PUT", "/v1/seats/zeocreator/declaration", strings.NewReader(`{"expected_sha256":"","declaration_base64":"","extra":1}`)))
+	s.Handler().ServeHTTP(w, httptest.NewRequest("PUT", "/v1/seats/example-seat/declaration", strings.NewReader(`{"expected_sha256":"","declaration_base64":"","extra":1}`)))
 	if w.Code != 400 {
 		t.Fatalf("an unknown request field: %d", w.Code)
 	}
@@ -212,10 +212,10 @@ func TestOwnerDeclareRefusesSymlinkedEmptySeatDirectory(t *testing.T) {
 	if err := os.Mkdir(outside, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(outside, filepath.Join(s.Root, "declarations", "zeocreator")); err != nil {
+	if err := os.Symlink(outside, filepath.Join(s.Root, "declarations", "example-seat")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Declare("zeocreator", "", declaration("seat-linux-arm64-v1")); err == nil {
+	if _, err := s.Declare("example-seat", "", declaration("seat-linux-arm64-v1")); err == nil {
 		t.Fatal("symlinked empty seat dir accepted; declaration was written outside declarations")
 	}
 	files, err := os.ReadDir(outside)
@@ -230,7 +230,7 @@ func TestOwnerDeclareRefusesSymlinkedEmptySeatDirectory(t *testing.T) {
 // The same boundary for the other reads and the location record.
 func TestReadsCreateNothingAndLinkedSeatDirectoriesAreRefused(t *testing.T) {
 	s := store(t)
-	for _, path := range []string{"/v1/seats/zeocreator"} {
+	for _, path := range []string{"/v1/seats/example-seat"} {
 		call(t, s, "GET", path, nil)
 	}
 	if entries, _ := os.ReadDir(s.Root); len(entries) != 0 {
@@ -239,11 +239,11 @@ func TestReadsCreateNothingAndLinkedSeatDirectoriesAreRefused(t *testing.T) {
 	_, d := declare(t, s, "", declaration("seat-linux-arm64-v1"))
 	outside := filepath.Join(s.Root, "outside-locations")
 	os.Mkdir(outside, 0o700)
-	os.Symlink(outside, filepath.Join(s.Root, "locations", "zeocreator"))
-	if code, _ := call(t, s, "GET", "/v1/seats/zeocreator", nil); code == 200 {
+	os.Symlink(outside, filepath.Join(s.Root, "locations", "example-seat"))
+	if code, _ := call(t, s, "GET", "/v1/seats/example-seat", nil); code == 200 {
 		t.Fatal("a linked location directory was read")
 	}
-	code, _ := call(t, s, "POST", "/v1/seats/zeocreator/location", map[string]any{"expected_revision": 0, "location": map[string]string{"where": "mac-mini-naked", "declaration_sha256": d["declaration_sha256"].(string)}})
+	code, _ := call(t, s, "POST", "/v1/seats/example-seat/location", map[string]any{"expected_revision": 0, "location": map[string]string{"where": "external-fixture", "declaration_sha256": d["declaration_sha256"].(string)}})
 	if code == 200 {
 		t.Fatal("a location was written through a linked directory")
 	}

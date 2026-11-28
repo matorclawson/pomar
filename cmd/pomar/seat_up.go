@@ -14,8 +14,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/rodriveracom/pomar/integrations/zeo/seatapi"
-	"github.com/rodriveracom/pomar/integrations/zeo/seatdecl"
+	"github.com/rodriveracom/pomar/integrations/host/seatapi"
+	"github.com/rodriveracom/pomar/integrations/host/seatdecl"
 	"github.com/rodriveracom/pomar/internal/agentenv"
 	"github.com/rodriveracom/pomar/internal/localclient"
 	"github.com/rodriveracom/pomar/internal/ownerclient"
