@@ -111,22 +111,27 @@ Every command takes `-root`. Everything but `attach` prints JSON (`screen` and
 Nothing else of the caller's environment reaches it. Its window is your
 terminal's size, or 80x24.
 
-**A runtime receipt, if asked for:** `-expected-sha256` pins the exact
-binary PROGRAM must be. The file is opened once, hashed and compared before
-launch; a mismatch refuses it outright. On Linux the checked file is
-handed to the program as an inherited descriptor and exec'd by that
-descriptor (`/proc/self/fd/N`), never re-resolved by name: PROGRAM being
-REPLACED at its path afterward (a rename, or unlink+create swapping in a
-different file) can't be what runs, since the name is never looked up
-again. This does NOT close every window, though: a WRITE into the SAME
-file's bytes, by anyone with write access to it (not merely rename rights
-on its directory), between the hash finishing and the kernel's own read of
-it during exec, is not caught -- both go through the same open file. On
-macOS, which has no equivalent to the inherited-descriptor pin at all, the
-verified bytes are instead copied into a fresh private directory and that
-copy is exec'd, so a replacement of PROGRAM's original path after the
-check has no effect; the narrower window around the first read is real
-and not claimed closed. One stated boundary on macOS: a platform binary
+**A runtime receipt, if asked for:** `-expected-sha256` checks the
+program file against the requested digest before launch. On Linux, Pomar
+copies the program bytes into an anonymous executable file and seals the
+copy against writes and size changes. Pomar opens the sealed copy
+read-only, hashes it, then uses that same descriptor to start the program
+if the digest matches. The digest covers the program file. Interpreters,
+shared libraries and other runtime dependencies have their own trust
+requirements.
+
+Linux pinning requires Linux 6.3 or newer, procfs at `/proc`, and a service
+policy that permits executable memory-backed files. The original must be
+executable by the service. Pomar refuses originals with set-ID mode bits
+or file capabilities. Linux applies its execution policy to the sealed
+file. Use pinned launch only where the service policy authorizes this copy
+and execution does not depend on labels, path rules or other policy tied
+to the original file's identity. An execution denial on the sealed file
+fails the launch.
+
+On macOS, Pomar copies the verified bytes into a fresh private directory
+and runs that copy.
+One stated boundary on macOS: a platform binary
 (one Apple signs with a platform identifier — everything under `/bin`,
 `/usr/bin` and the rest of the signed system volume) cannot be pinned this
 way at all; the kernel kills a copy of one on exec regardless of where it
@@ -135,8 +140,8 @@ lives. A declared profile must never name a platform binary as
 never affects what the feature exists to pin — Pomar's own binaries, Claude
 Code, Codex — none of which are platform binaries. A further, separately
 named limit, on both platforms: the pinned launch runs by a different path
-than the real install (a copy, on macOS; `/proc/self/fd/N` against the
-same inode, on Linux), which could break any resource a program locates
+than the real install (a private copy on macOS and a sealed snapshot on
+Linux), which could break any resource a program locates
 relative to its own installed location rather than a fixed path. Claude
 Code's install is a single, self-contained binary with nothing beside
 it — unaffected. Codex's own package manifest declares its resources (a
