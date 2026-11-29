@@ -4,6 +4,7 @@ package main
 // Naming them is not authorization to provision, admit or alter a service.
 func ownerCatalogue() []command {
 	return []command{
+		{"host check", "Refresh the Linux executable policy record", "pomar host check", "text", []string{"run as the host administrator after Linux session-service installation and upgrade"}},
 		{"install", "Install a verified release in your user prefix", "pomar install -bundle DIR [-prefix DIR]", "text", []string{"no sudo or service activation"}},
 		{"upgrade stage", "Verify and retain a controlled upgrade payload", "pomar upgrade stage -bundle DIR -manifest-sha256 SHA256", "JSON", []string{"administrator only; frozen signed CLI and owner-approved manifest required"}},
 		{"upgrade check", "Check the installed baseline and controlled payload", "pomar upgrade check -bundle ROOT_STAGE -manifest-sha256 SHA256 [-archive ORIGINAL_ARCHIVE]", "JSON", []string{"administrator only; readbacks do not perform apply"}},

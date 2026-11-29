@@ -50,7 +50,7 @@ func checkExpectedSHA256(cmd *exec.Cmd, path, expected string, preservesInstallP
 		return nil, fmt.Errorf("check original executable permissions for %s: %w", path, err)
 	}
 
-	if err := checkSnapshotExecPolicy(os.DirFS("/")); err != nil {
+	if err := checkServiceSnapshotExecPolicy(os.DirFS("/")); err != nil {
 		return nil, fmt.Errorf("cannot pin %s under the current Linux execution policy: %w", path, err)
 	}
 

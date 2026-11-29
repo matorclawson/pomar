@@ -20,6 +20,10 @@ const (
 // executable or forbid executable memfds. These interfaces are scoped to
 // what the service can observe in its own namespaces.
 func checkSnapshotExecPolicy(host fs.FS) error {
+	return assessSnapshotExecPolicy(host, checkIMAAppraisal)
+}
+
+func assessSnapshotExecPolicy(host fs.FS, checkIMA func([]byte, error) error) error {
 	policy, err := fs.ReadFile(host, memfdPolicyPath)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("cannot read vm.memfd_noexec: %w", err)
@@ -41,11 +45,8 @@ func checkSnapshotExecPolicy(host fs.FS) error {
 	}
 
 	policy, err = fs.ReadFile(host, imaPolicyPath)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("cannot read the IMA appraisal policy: %w", err)
-	}
-	if imaAppraisesExecutables(string(policy)) {
-		return errors.New("IMA appraises executables")
+	if err := checkIMA(policy, err); err != nil {
+		return err
 	}
 
 	policy, err = fs.ReadFile(host, seLinuxModePath)
@@ -63,6 +64,16 @@ func checkSnapshotExecPolicy(host fs.FS) error {
 	}
 	if err == nil && strings.TrimSpace(string(policy)) != "unconfined" {
 		return errors.New("the service has a confined or unknown AppArmor profile")
+	}
+	return nil
+}
+
+func checkIMAAppraisal(policy []byte, err error) error {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("cannot read the IMA appraisal policy: %w", err)
+	}
+	if imaAppraisesExecutables(string(policy)) {
+		return errors.New("IMA appraises executables")
 	}
 	return nil
 }

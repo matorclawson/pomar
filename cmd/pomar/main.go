@@ -43,6 +43,7 @@ var sourceCommit = "unknown"
 
 const usage = `usage:
   pomar version
+  pomar host check                 refresh the Linux executable policy record as host administrator
   pomar actor-switch -root DIR -environment ID -session ID -incarnation ID -id OP -profile TARGET [-status]
                                     replace a retained seat harness after fencing; inspect original with -status
   pomar seats [-root DIR] [-json] [-menu]  list the declared seats; -menu offers a numbered pick
@@ -142,6 +143,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return installCmd(args[1:], stdout, stderr)
 	case args[0] == "upgrade":
 		return upgradeCmd(args[1:], stdout, stderr)
+	case args[0] == "host":
+		return hostCmd(args[1:], stdout, stderr)
 	case args[0] == "server":
 		return serverCmd(args[1:], stdout, stderr)
 	case args[0] == "run":

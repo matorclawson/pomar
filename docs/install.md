@@ -4,6 +4,16 @@ Pomar distributions target **darwin/arm64 on macOS 26 or later**. A caller needs
 an existing approved manager. A development owner can start a separate instance
 with the same bundle. Neither route needs the Pomar source repository.
 
+## Linux session service policy setup
+
+Linux session-service installation and upgrade use the host's provisioning
+process. After installing or upgrading its Linux binary, the host
+administrator must run `pomar host check` with that binary on the service's
+host. The command inspects the visible execution policy and records the
+decision at `/etc/pomar/linux-snapshot-policy.json`. Run it again after
+reboot or a policy change. See [pinned launches](sessions.md) for the scope
+of this record and failure behavior.
+
 ## Build and install from source
 
 Before the first release, build the bundle on an Apple silicon Mac with
