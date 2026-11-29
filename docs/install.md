@@ -10,7 +10,8 @@ Linux session-service installation and upgrade use the host's provisioning
 process. After installing or upgrading its Linux binary, the host
 administrator must run `pomar host check` with that binary on the service's
 host. The command inspects the visible execution policy and records the
-decision at `/etc/pomar/linux-snapshot-policy.json`. Run it again after
+decision at `/etc/pomar/linux-snapshot-policy.json` and prints its verdict and
+reason. Run it again after
 reboot or a policy change. See [pinned launches](sessions.md) for the scope
 of this record and failure behavior.
 

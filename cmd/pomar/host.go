@@ -11,9 +11,9 @@ func hostCmd(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if err := refreshLinuxHostPolicy(); err != nil {
-		fmt.Fprintln(stderr, "pomar host check:", err)
+		fmt.Fprintf(stdout, "verdict=refuse reason=%q\n", err.Error())
 		return 1
 	}
-	fmt.Fprintln(stdout, "Linux executable policy record refreshed")
+	fmt.Fprintln(stdout, "verdict=allow reason=\"no incompatible execution policy observed; record refreshed\"")
 	return 0
 }
