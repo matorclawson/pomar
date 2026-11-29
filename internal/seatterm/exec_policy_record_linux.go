@@ -137,12 +137,12 @@ func acceptSnapshotPolicyRecord(host fs.FS, read func() ([]byte, error)) error {
 	return nil
 }
 
-func checkServiceSnapshotExecPolicy(host fs.FS) error {
+func checkServiceSnapshotExecPolicy(host fs.FS, readRecord func() ([]byte, error)) error {
 	return assessSnapshotExecPolicy(host, func(policy []byte, err error) error {
 		if errors.Is(err, fs.ErrNotExist) {
 			_, active, probeErr := snapshotPolicyHost(host)
-			if probeErr != nil && !errors.Is(probeErr, fs.ErrNotExist) {
-				return probeErr
+			if probeErr != nil {
+				return fmt.Errorf("cannot establish active IMA state: %w; have the host administrator run %q", probeErr, snapshotPolicyRefresh)
 			}
 			if !active {
 				return nil
@@ -150,7 +150,7 @@ func checkServiceSnapshotExecPolicy(host fs.FS) error {
 		} else if !errors.Is(err, fs.ErrPermission) {
 			return checkIMAAppraisal(policy, err)
 		}
-		if err := acceptSnapshotPolicyRecord(host, readSnapshotPolicyRecord); err != nil {
+		if err := acceptSnapshotPolicyRecord(host, readRecord); err != nil {
 			return fmt.Errorf("IMA policy is unreadable and its review record is unusable: %w; have the host administrator run %q", err, snapshotPolicyRefresh)
 		}
 		return nil

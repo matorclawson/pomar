@@ -126,13 +126,17 @@ executable by the service. Pomar refuses originals with set-ID mode bits
 or file capabilities. It requests executable snapshots explicitly and
 refuses a visible kernel policy that forbids them. It also refuses
 visible fapolicyd runtime markers, IMA executable appraisal, enforcing
-SELinux, and confined AppArmor profiles. When active IMA policy is unreadable to the service, Pomar requires
-the administrator's record from `pomar host check`. The record must be
+SELinux, and confined AppArmor profiles.
+
+When active IMA policy is unreadable to the service, Pomar needs the
+administrator's record from `pomar host check`. The record must be
 root-owned, protected against other writers, and agree with the visible
-IMA state and current boot. An unreadable policy input without a verified
-record causes refusal. Run the host check after a reboot or a policy
-change before relying on a record. Changes within the same boot can
-remain unseen until the administrator checks again.
+IMA state and current boot. If Pomar cannot establish the active IMA
+state, it refuses pinned launches. Pause new pinned launches after a
+policy change until the host check succeeds. Within the same boot a
+policy change may go undetected, and a storage error during refresh can
+leave the previous record in place. Refresh the record after reboot
+before resuming pinned launches.
 
 These checks use the policy interfaces visible to the session service.
 Linux applies execution rules to the snapshot. An undisclosed policy

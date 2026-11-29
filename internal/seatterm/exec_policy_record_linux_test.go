@@ -88,3 +88,67 @@ func TestSnapshotPolicyRecordOwnership(t *testing.T) {
 		t.Fatal("a world-writable record may not be trusted")
 	}
 }
+
+type restrictedIMAFS struct{ fs.FS }
+
+func (host restrictedIMAFS) Open(name string) (fs.File, error) {
+	if name == imaPolicyPath {
+		return nil, fs.ErrPermission
+	}
+	return host.FS.Open(name)
+}
+
+func TestServiceSnapshotExecPolicy(t *testing.T) {
+	active := fstest.MapFS{
+		linuxBootIDPath: {Data: []byte("test-boot\n")},
+		linuxLSMPath:    {Data: []byte("capability,ima\n")},
+		imaPolicyPath:   {Data: []byte("measure func=BPRM_CHECK\n")},
+	}
+	record, err := reviewSnapshotExecPolicy(active)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clean, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	activeMissingPolicy := fstest.MapFS{
+		linuxBootIDPath: active[linuxBootIDPath],
+		linuxLSMPath:    active[linuxLSMPath],
+	}
+	inactive := fstest.MapFS{
+		linuxBootIDPath: active[linuxBootIDPath],
+		linuxLSMPath:    {Data: []byte("capability\n")},
+	}
+
+	tests := []struct {
+		name     string
+		host     fs.FS
+		bytes    []byte
+		finalErr string
+	}{
+		{name: "known inactive without record", host: inactive},
+		{name: "missing security probes", host: fstest.MapFS{}, finalErr: "cannot establish active IMA state"},
+		{name: "active policy unavailable without record", host: activeMissingPolicy, finalErr: "review record is unusable"},
+		{name: "denied policy without record", host: restrictedIMAFS{active}, finalErr: "review record is unusable"},
+		{name: "denied policy with invalid record", host: restrictedIMAFS{active}, bytes: []byte("{}"), finalErr: "record does not match"},
+		{name: "denied policy with matching record", host: restrictedIMAFS{active}, bytes: clean},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			err := checkServiceSnapshotExecPolicy(test.host, func() ([]byte, error) {
+				if test.bytes == nil {
+					return nil, fs.ErrNotExist
+				}
+				return test.bytes, nil
+			})
+			if test.finalErr == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), test.finalErr) || !strings.Contains(err.Error(), snapshotPolicyRefresh) {
+				t.Fatalf("expected refusal with %q and refresh command, got %v", test.finalErr, err)
+			}
+		})
+	}
+}
