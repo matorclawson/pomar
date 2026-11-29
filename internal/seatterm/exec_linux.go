@@ -50,6 +50,10 @@ func checkExpectedSHA256(cmd *exec.Cmd, path, expected string, preservesInstallP
 		return nil, fmt.Errorf("check original executable permissions for %s: %w", path, err)
 	}
 
+	if err := checkSnapshotExecPolicy(os.DirFS("/")); err != nil {
+		return nil, fmt.Errorf("cannot pin %s under the current Linux execution policy: %w", path, err)
+	}
+
 	fd, err := unix.MemfdCreate("pomar-executable", unix.MFD_CLOEXEC|unix.MFD_ALLOW_SEALING|unix.MFD_EXEC)
 	if err != nil {
 		return nil, fmt.Errorf("create executable snapshot for %s: %w", path, err)

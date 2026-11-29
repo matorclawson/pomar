@@ -123,11 +123,18 @@ requirements.
 Linux pinning requires Linux 6.3 or newer, procfs at `/proc`, and a service
 policy that permits executable memory-backed files. The original must be
 executable by the service. Pomar refuses originals with set-ID mode bits
-or file capabilities. Linux applies its execution policy to the sealed
-file. Use pinned launch only where the service policy authorizes this copy
-and execution does not depend on labels, path rules or other policy tied
-to the original file's identity. An execution denial on the sealed file
-fails the launch.
+or file capabilities. It requests executable snapshots explicitly and
+refuses a visible kernel policy that forbids them. It also refuses
+visible fapolicyd runtime markers, IMA executable appraisal, enforcing
+SELinux, and confined AppArmor profiles. An unreadable policy interface
+also causes refusal when it reports an access error.
+
+These checks use the policy interfaces visible to the session service.
+Linux applies execution rules to the snapshot. An undisclosed policy
+tied to the original path, label or inode may apply differently to that
+snapshot. Use pinned launch only where the session service policy
+authorizes anonymous snapshots and does not rely on rules tied to the
+original executable's identity.
 
 On macOS, Pomar copies the verified bytes into a fresh private directory
 and runs that copy.
