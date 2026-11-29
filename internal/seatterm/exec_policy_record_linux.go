@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -26,12 +27,15 @@ const (
 )
 
 type snapshotPolicyRecord struct {
-	Schema      string `json:"schema"`
-	Boot        string `json:"boot_id"`
-	IMAActive   bool   `json:"ima_active"`
-	IMASHA256   string `json:"ima_policy_sha256,omitempty"`
-	Decision    string `json:"decision"`
-	Observation string `json:"observation"`
+	Schema             string            `json:"schema"`
+	Boot               string            `json:"boot_id"`
+	IMAActive          bool              `json:"ima_active"`
+	IMASHA256          string            `json:"ima_policy_sha256,omitempty"`
+	Decision           string            `json:"decision"`
+	Observation        string            `json:"observation"`
+	IMABasis           string            `json:"ima_basis,omitempty"`
+	KernelConfigSHA256 string            `json:"kernel_config_sha256,omitempty"`
+	KernelOptions      map[string]string `json:"kernel_config_options,omitempty"`
 }
 
 func snapshotPolicyHost(host fs.FS) (boot string, active bool, err error) {
@@ -47,12 +51,15 @@ func snapshotPolicyHost(host fs.FS) (boot string, active bool, err error) {
 	if err != nil {
 		return "", false, fmt.Errorf("read active Linux security modules: %w", err)
 	}
-	for module := range strings.SplitSeq(strings.TrimSpace(string(modules)), ",") {
-		if strings.TrimSpace(module) == "ima" {
-			return boot, true, nil
+	names := strings.Split(strings.TrimSpace(string(modules)), ",")
+	for _, name := range names {
+		if name == "" || strings.ContainsFunc(name, func(r rune) bool {
+			return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_')
+		}) {
+			return "", false, errors.New("active Linux security module list is empty or malformed")
 		}
 	}
-	return boot, false, nil
+	return boot, slices.Contains(names, "ima"), nil
 }
 
 func trustedPolicyFile(info fs.FileInfo) bool {
@@ -130,11 +137,32 @@ func acceptSnapshotPolicyRecord(host fs.FS, read func() ([]byte, error)) error {
 	if record.Decision != "allow" {
 		return fmt.Errorf("reviewed host policy refuses pinned launch: %s", record.Observation)
 	}
-	digest, err := hex.DecodeString(record.IMASHA256)
-	if !active || err != nil || len(digest) != sha256.Size {
+	if !active {
 		return errors.New("policy record does not identify a reviewed active IMA policy")
 	}
+	switch record.IMABasis {
+	case "policy-read":
+		if !validSnapshotPolicyDigest(record.IMASHA256) {
+			return errors.New("policy record lacks the reviewed active IMA policy digest")
+		}
+	case "origin-inferred":
+		if !validSnapshotPolicyDigest(record.KernelConfigSHA256) {
+			return errors.New("policy record lacks the running kernel config digest")
+		}
+		for _, key := range requiredIMAKernelOptions {
+			if record.KernelOptions[key] != "n" {
+				return fmt.Errorf("policy record does not prove %s disabled", key)
+			}
+		}
+	default:
+		return errors.New("policy record lacks a recognized IMA evidence basis")
+	}
 	return nil
+}
+
+func validSnapshotPolicyDigest(value string) bool {
+	digest, err := hex.DecodeString(value)
+	return err == nil && len(digest) == sha256.Size
 }
 
 func checkServiceSnapshotExecPolicy(host fs.FS, readRecord func() ([]byte, error)) error {
@@ -164,9 +192,21 @@ func reviewSnapshotExecPolicy(host fs.FS) (snapshotPolicyRecord, error) {
 	if refusal == nil {
 		refusal = assessSnapshotExecPolicy(host, func(policy []byte, err error) error {
 			if active && err != nil {
-				return fmt.Errorf("read active IMA policy: %w", err)
+				if !errors.Is(err, fs.ErrPermission) && !errors.Is(err, fs.ErrNotExist) {
+					return fmt.Errorf("read active IMA policy: %w", err)
+				}
+				record.IMABasis = "origin-inferred"
+				configDigest, options, originErr := readIMAKernelOrigin(host)
+				record.KernelConfigSHA256 = configDigest
+				record.KernelOptions = options
+				if originErr != nil {
+					return fmt.Errorf("read active IMA policy: %v; origin check: %w", err, originErr)
+				}
+				record.Observation = "the running kernel configuration excludes IMA appraisal and architecture policy"
+				return nil
 			}
 			if active {
+				record.IMABasis = "policy-read"
 				digest := sha256.Sum256(policy)
 				record.IMASHA256 = hex.EncodeToString(digest[:])
 			}

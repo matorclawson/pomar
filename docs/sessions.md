@@ -138,6 +138,14 @@ policy change may go undetected, and a storage error during refresh can
 leave the previous record in place. Refresh the record after reboot
 before resuming pinned launches.
 
+If the administrator cannot read the active IMA policy, the host check may
+use `/proc/config.gz`, which reports the running kernel configuration. It
+records the decoded configuration's SHA-256 and the exact option values.
+Both `CONFIG_IMA_APPRAISE` and `CONFIG_IMA_ARCH_POLICY` must be explicitly
+disabled to authorize a snapshot on this basis. Appraisal-capable and
+unproven kernels require readable active policy. Boot-file inventories and
+copies of a kernel configuration on disk can help diagnose a refusal.
+
 These checks use the policy interfaces visible to the session service.
 Linux applies execution rules to the snapshot. An undisclosed policy
 tied to the original path, label or inode may apply differently to that
