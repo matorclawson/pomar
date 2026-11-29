@@ -10,24 +10,24 @@ import (
 const pin = "c3e64a5000000000000000000000000000000001"
 const tree = "7ee0000000000000000000000000000000000002"
 
-// valid is the pilot's shape: zeocreator, its role and provider account not yet
+// valid is the pilot's shape: example-seat, its role and provider account not yet
 // allocated, so no App is named.
 func valid() Declaration {
 	return Declaration{
-		Schema: Schema, Seat: "zeocreator", Project: "zeocreator",
+		Schema: Schema, Seat: "example-seat", Project: "example-seat",
 		Sources: []Source{
 			{Role: "work", Repository: "example-org/example-app", Fork: "example-fork/example-app", Branch: "principal/urls", Commit: pin, Tree: tree, Destination: "work", Writable: true,
 				Locks: []Lock{{Path: "uv.lock", SHA256: strings.Repeat("a", 64)}}},
-			{Role: "records", Repository: "owner/records", Fork: "example-fork/records", Branch: "records/zeocreator", Commit: pin, Tree: tree, Destination: "records", Writable: true},
-			{Role: "read_only", Repository: "owner/zeocore", Branch: "main", Commit: pin, Tree: tree, Destination: "deps/zeocore"},
+			{Role: "records", Repository: "owner/records", Fork: "example-fork/records", Branch: "records/example-seat", Commit: pin, Tree: tree, Destination: "records", Writable: true},
+			{Role: "read_only", Repository: "owner/example-library", Branch: "main", Commit: pin, Tree: tree, Destination: "deps/example-library"},
 		},
 		Class:     "seat-linux-arm64-v1",
 		Resources: Resources{CPUs: 2, MemoryGiB: 4, DiskGiB: 16},
 		Network:   Network{AllowedHosts: []string{"api.anthropic.com"}},
 		Provider:  Provider{Agent: "claude", Version: "2.1.280", Account: NotEstablished},
-		Resume:    Resume{Policy: "fresh-from-sow", HandoverSOW: "records/zeocreator@abc:SOW-04"},
+		Resume:    Resume{Policy: "fresh-from-sow", HandoverSOW: "records/example-seat@abc:SOW-04"},
 		Identity: Identity{Role: NotEstablished, Forks: []string{"example-fork/example-app", "example-fork/records"},
-			Push:        []string{"refs/heads/zeocreator/*", "refs/heads/records/zeocreator"},
+			Push:        []string{"refs/heads/example-seat/*", "refs/heads/records/example-seat"},
 			Permissions: map[string]string{"contents": "write", "metadata": "read"}},
 	}
 }
@@ -44,7 +44,7 @@ func encode(t *testing.T, d Declaration) []byte {
 func TestTheValidDeclarationParsesAndItsHashIsItsIdentity(t *testing.T) {
 	raw := encode(t, valid())
 	d, sum, err := Parse(raw)
-	if err != nil || d.Seat != "zeocreator" || len(sum) != 64 {
+	if err != nil || d.Seat != "example-seat" || len(sum) != 64 {
 		t.Fatalf("%v %q", err, sum)
 	}
 	if _, again, _ := Parse(raw); again != sum {
@@ -75,7 +75,7 @@ func TestParseRefusesUnknownFieldsTrailingDataAndSize(t *testing.T) {
 func TestValidateRefusesEachViolation(t *testing.T) {
 	cases := map[string]func(*Declaration){
 		"another schema":               func(d *Declaration) { d.Schema = "pomar.seat-manifest/v1" },
-		"an upper-case seat":           func(d *Declaration) { d.Seat = "ZeoCreator" },
+		"an upper-case seat":           func(d *Declaration) { d.Seat = "ExampleSeat" },
 		"no work source":               func(d *Declaration) { d.Sources = d.Sources[1:] },
 		"two records sources":          func(d *Declaration) { d.Sources = append(d.Sources, d.Sources[1]) },
 		"a short commit":               func(d *Declaration) { d.Sources[0].Commit = "c3e64a5" },
@@ -87,7 +87,7 @@ func TestValidateRefusesEachViolation(t *testing.T) {
 		"a read-only source with fork": func(d *Declaration) { d.Sources[2].Fork = "example-fork/example-dependency" },
 		"an absolute destination":      func(d *Declaration) { d.Sources[2].Destination = "/etc" },
 		"an escaping destination":      func(d *Declaration) { d.Sources[2].Destination = "../up" },
-		"an unclean destination":       func(d *Declaration) { d.Sources[2].Destination = "deps//zeocore" },
+		"an unclean destination":       func(d *Declaration) { d.Sources[2].Destination = "deps//example-library" },
 		"overlapping destinations":     func(d *Declaration) { d.Sources[2].Destination = "work/deps" },
 		"equal destinations":           func(d *Declaration) { d.Sources[2].Destination = "records" },
 		"a bad lock digest":            func(d *Declaration) { d.Sources[0].Locks[0].SHA256 = "abc" },
@@ -118,12 +118,12 @@ func TestValidateRefusesEachViolation(t *testing.T) {
 		"a fork that is also a golden source": func(d *Declaration) { d.Sources[2].Repository = "example-fork/records" },
 		"forks not the writable set":          func(d *Declaration) { d.Identity.Forks = []string{"example-fork/example-app"} },
 		"push to main":                        func(d *Declaration) { d.Identity.Push = []string{"refs/heads/main"} },
-		"push to another seat":                func(d *Declaration) { d.Identity.Push = []string{"refs/heads/zeonewsroom/*"} },
-		"push to another lane":                func(d *Declaration) { d.Identity.Push = []string{"refs/heads/records/zeonewsroom"} },
-		"push to a tag":                       func(d *Declaration) { d.Identity.Push = []string{"refs/tags/zeocreator/v1"} },
-		"push to a look-alike":                func(d *Declaration) { d.Identity.Push = []string{"refs/heads/zeocreatorx/a"} },
-		"push to the bare seat ref":           func(d *Declaration) { d.Identity.Push = []string{"refs/heads/zeocreator"} },
-		"push with a glob inside":             func(d *Declaration) { d.Identity.Push = []string{"refs/heads/zeocreator/*/x"} },
+		"push to another seat":                func(d *Declaration) { d.Identity.Push = []string{"refs/heads/other-seat/*"} },
+		"push to another lane":                func(d *Declaration) { d.Identity.Push = []string{"refs/heads/records/other-seat"} },
+		"push to a tag":                       func(d *Declaration) { d.Identity.Push = []string{"refs/tags/example-seat/v1"} },
+		"push to a look-alike":                func(d *Declaration) { d.Identity.Push = []string{"refs/heads/example-seatx/a"} },
+		"push to the bare seat ref":           func(d *Declaration) { d.Identity.Push = []string{"refs/heads/example-seat"} },
+		"push with a glob inside":             func(d *Declaration) { d.Identity.Push = []string{"refs/heads/example-seat/*/x"} },
 		"no push refs":                        func(d *Declaration) { d.Identity.Push = nil },
 		"administration":                      func(d *Declaration) { d.Identity.Permissions["administration"] = "write" },
 		"statuses":                            func(d *Declaration) { d.Identity.Permissions["statuses"] = "write" },
@@ -150,8 +150,8 @@ func TestValidateAcceptsTheAllowedShapes(t *testing.T) {
 		"a bound role as its bot": func(d *Declaration) {
 			d.Identity.Role, d.Identity.AppID, d.Identity.InstallationID, d.Identity.GitAuthor = "master", 1, 2, "mator-master[bot] <1+mator-master[bot]@users.noreply.github.com>"
 		},
-		"a nested push ref":          func(d *Declaration) { d.Identity.Push = []string{"refs/heads/zeocreator/acceptance-20261009"} },
-		"the records lane and below": func(d *Declaration) { d.Identity.Push = []string{"refs/heads/records/zeocreator/*"} },
+		"a nested push ref":          func(d *Declaration) { d.Identity.Push = []string{"refs/heads/example-seat/acceptance-20261009"} },
+		"the records lane and below": func(d *Declaration) { d.Identity.Push = []string{"refs/heads/records/example-seat/*"} },
 		"contents read only":         func(d *Declaration) { d.Identity.Permissions["contents"] = "read" },
 		"the steward with workflows": func(d *Declaration) {
 			d.Identity.Role, d.Identity.AppID, d.Identity.InstallationID, d.Identity.GitAuthor = "steward", 1, 2, "mator-steward[bot] <x>"
@@ -162,7 +162,7 @@ func TestValidateAcceptsTheAllowedShapes(t *testing.T) {
 		"a labelled account": func(d *Declaration) { d.Provider.Account = "claude-max-2" },
 		"no records source (DESIGN-01)": func(d *Declaration) {
 			d.Sources = append(d.Sources[:1], d.Sources[2:]...)
-			d.Identity.Forks, d.Identity.Push = []string{"example-fork/example-app"}, []string{"refs/heads/zeocreator/*"}
+			d.Identity.Forks, d.Identity.Push = []string{"example-fork/example-app"}, []string{"refs/heads/example-seat/*"}
 		},
 	}
 	for name, mutate := range cases {
@@ -233,13 +233,13 @@ func TestParseRefusesAKeyGivenTwice(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, edit := range map[string][2]string{
-		"top level":               {`"seat":"zeocreator"`, `"seat":"zeocreator","seat":"zeocore"`},
-		"top level, other case":   {`"seat":"zeocreator"`, `"seat":"zeocreator","Seat":"zeocore"`},
+		"top level":               {`"seat":"example-seat"`, `"seat":"example-seat","seat":"example-library"`},
+		"top level, other case":   {`"seat":"example-seat"`, `"seat":"example-seat","Seat":"example-library"`},
 		"nested identity":         {`"identity":{"role":`, `"identity":{"role":"master","role":`},
 		"identity permissions":    {`"permissions":{"contents":"write"`, `"permissions":{"contents":"read","contents":"write"`},
 		"permissions, other case": {`"permissions":{"contents":"write"`, `"permissions":{"Contents":"read","contents":"write"`},
 		"inside a source":         {`"role":"work"`, `"role":"work","role":"read_only"`},
-		"a non-ASCII key":         {`"seat":"zeocreator"`, `"seat":"zeocreator","ſeat":"zeocore"`},
+		"a non-ASCII key":         {`"seat":"example-seat"`, `"seat":"example-seat","ſeat":"example-library"`},
 	} {
 		if !strings.Contains(good, edit[0]) {
 			t.Fatalf("%s: the fixture has no %s", name, edit[0])

@@ -25,7 +25,7 @@ func supervisor(t *testing.T, input, mode string) (Supervisor, string, *bytes.Bu
 	os.WriteFile(agent, []byte(fakeAgent), 0o755)
 	calls := filepath.Join(dir, "calls")
 	out := &bytes.Buffer{}
-	return Supervisor{Seat: "zeocreator", StateDir: filepath.Join(dir, "state"), Agent: agent, Args: []string{"--settings", "/etc/pomar/seat-settings.json"},
+	return Supervisor{Seat: "example-seat", StateDir: filepath.Join(dir, "state"), Agent: agent, Args: []string{"--settings", "/etc/pomar/seat-settings.json"},
 		Env: []string{"PATH=/usr/bin:/bin", "CALLS=" + calls, "FAKE_MODE=" + mode}, In: strings.NewReader(input), Out: out}, calls, out
 }
 

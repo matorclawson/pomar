@@ -160,16 +160,16 @@ import Foundation
 // actor: Claude Code only, a valid seat name, no controller capabilities
 // and no qualification fixture.
 @Test func aSeatRunsTheInteractiveSeat() {
-    var o = agentOptions(); o.agent = "claude"; o.agentVersion = "2.1.280"; o.seat = "zeocreator"
+    var o = agentOptions(); o.agent = "claude"; o.agentVersion = "2.1.280"; o.seat = "example-seat"
     #expect(AgentEnvironment.valid(o))
     let codex = AgentEnvironment.brokerArguments(agentOptions())
-    #expect(AgentEnvironment.brokerArguments(o) == codex + ["-actor", "seat", "-seat", "zeocreator", "-claude", "/opt/pomar-claude/bin/claude", "-claude-version", "2.1.280"])
-    var codexSeat = agentOptions(); codexSeat.agent = "codex"; codexSeat.seat = "zeocreator"
+    #expect(AgentEnvironment.brokerArguments(o) == codex + ["-actor", "seat", "-seat", "example-seat", "-claude", "/opt/pomar-claude/bin/claude", "-claude-version", "2.1.280"])
+    var codexSeat = agentOptions(); codexSeat.agent = "codex"; codexSeat.seat = "example-seat"
     #expect(!AgentEnvironment.valid(codexSeat))
     codexSeat.agentVersion = "0.160.0"
     codexSeat.seatLaunch = .init(sandbox:"workspace-write",approvals:"on-request",network_access:true,model:"fixture-model",effort:"high",cwd:"/work")
     #expect(AgentEnvironment.valid(codexSeat))
-    #expect(Array(AgentEnvironment.brokerArguments(codexSeat).prefix(codex.count+8)) == codex + ["-actor", "codex-seat", "-seat", "zeocreator", "-codex", "/opt/pomar-codex/bin/codex", "-codex-version", "0.160.0"])
+    #expect(Array(AgentEnvironment.brokerArguments(codexSeat).prefix(codex.count+8)) == codex + ["-actor", "codex-seat", "-seat", "example-seat", "-codex", "/opt/pomar-codex/bin/codex", "-codex-version", "0.160.0"])
     #expect(AgentEnvironment.brokerArguments(codexSeat).contains("-codex-launch"))
     #expect(!AgentEnvironment.brokerArguments(codexSeat).contains("-notification-channel"))
     codexSeat.mailSocket = codexSeat.directory + "/mail.sock"
@@ -182,7 +182,7 @@ import Foundation
     #expect(!AgentEnvironment.valid(codexSeat))
     codexSeat.controllerCapabilities = []; codexSeat.agentVersion = "0.170.0"
     #expect(!AgentEnvironment.valid(codexSeat))
-    for bad in ["", "Zeocreator", "1seat", "zeo creator", "zeo/../x", String(repeating: "a", count: 64)] {
+    for bad in ["", "ExampleSeat", "1seat", "example seat", "example/../x", String(repeating: "a", count: 64)] {
         var b = o; b.seat = bad
         #expect(!AgentEnvironment.valid(b), "\(bad)")
     }

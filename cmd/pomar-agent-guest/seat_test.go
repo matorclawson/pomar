@@ -21,7 +21,7 @@ import (
 // The tmux session's program is the supervisor, never Claude Code itself:
 // nothing starts the actor but the operator.
 func TestTheSeatsSessionHoldsOnlyTheSupervisor(t *testing.T) {
-	argv := tmuxEnsure(seatConfig{Seat: "zeocreator", Claude: "/opt/pomar-claude/bin/claude", Self: "/opt/pomar/pomar-agent-guest"})
+	argv := tmuxEnsure(seatConfig{Seat: "example-seat", Claude: "/opt/pomar-claude/bin/claude", Self: "/opt/pomar/pomar-agent-guest"})
 	i := slices.Index(argv, "--")
 	if i < 0 || argv[i+1] != "/opt/pomar/pomar-agent-guest" || argv[i+2] != "seat-supervisor" {
 		t.Fatalf("the session's program is %q", argv[i+1:])

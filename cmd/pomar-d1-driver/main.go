@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/rodriveracom/pomar/integrations/zeo/prequal"
+	"github.com/rodriveracom/pomar/integrations/host/prequal"
 )
 
 const observationLimit = 1 << 20

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rodriveracom/pomar/integrations/zeo/seatapi"
-	"github.com/rodriveracom/pomar/integrations/zeo/seatdecl"
+	"github.com/rodriveracom/pomar/integrations/host/seatapi"
+	"github.com/rodriveracom/pomar/integrations/host/seatdecl"
 )
 
 // seatHost serves the real seat routes on a host-shaped owner socket.
@@ -37,17 +37,17 @@ func seatHost(t *testing.T, mount bool) string {
 	t.Cleanup(func() { srv.Close() })
 	if mount {
 		pin := strings.Repeat("c", 40)
-		d := seatdecl.Declaration{Schema: seatdecl.Schema, Seat: "zeocreator", Project: "zeocreator",
+		d := seatdecl.Declaration{Schema: seatdecl.Schema, Seat: "example-seat", Project: "example-seat",
 			Sources: []seatdecl.Source{
 				{Role: "work", Repository: "example-org/example-app", Fork: "example-fork/example-app", Branch: "main", Commit: pin, Tree: pin, Destination: "work", Writable: true},
-				{Role: "records", Repository: "owner/records", Fork: "example-fork/records", Branch: "records/zeocreator", Commit: pin, Tree: pin, Destination: "records", Writable: true}},
+				{Role: "records", Repository: "owner/records", Fork: "example-fork/records", Branch: "records/example-seat", Commit: pin, Tree: pin, Destination: "records", Writable: true}},
 			Class: "seat-linux-arm64-v1", Resources: seatdecl.Resources{CPUs: 2, MemoryGiB: 4, DiskGiB: 16},
 			Provider: seatdecl.Provider{Agent: "claude", Version: "2.1.280", Account: seatdecl.NotEstablished},
 			Resume:   seatdecl.Resume{Policy: "fresh-from-sow", HandoverSOW: "x"},
 			Identity: seatdecl.Identity{Role: seatdecl.NotEstablished, Forks: []string{"example-fork/example-app", "example-fork/records"},
-				Push: []string{"refs/heads/zeocreator/*"}, Permissions: map[string]string{"contents": "write", "metadata": "read"}}}
+				Push: []string{"refs/heads/example-seat/*"}, Permissions: map[string]string{"contents": "write", "metadata": "read"}}}
 		raw, _ := json.Marshal(d)
-		if _, err := store.Declare("zeocreator", "", raw); err != nil {
+		if _, err := store.Declare("example-seat", "", raw); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -60,7 +60,7 @@ func TestSeatsListsTheDeclaredSeats(t *testing.T) {
 	if code := seatsCmd([]string{"-root", root}, nil, false, &out, &errb); code != 0 {
 		t.Fatalf("%d %s", code, errb.String())
 	}
-	if !strings.Contains(strings.Join(strings.Fields(out.String()), " "), "1 zeocreator NOT_ESTABLISHED NOT_ESTABLISHED none recorded rev 1") {
+	if !strings.Contains(strings.Join(strings.Fields(out.String()), " "), "1 example-seat NOT_ESTABLISHED NOT_ESTABLISHED none recorded rev 1") {
 		t.Fatalf("list:\n%s", out.String())
 	}
 	if strings.Contains(out.String(), "Pick a seat") {
@@ -74,7 +74,7 @@ func TestTheMenuSaysWhatIsntAvailableYet(t *testing.T) {
 	if code := seatsCmd([]string{"-root", root, "-menu"}, strings.NewReader("1\n"), true, &out, &errb); code != 0 {
 		t.Fatalf("%d %s", code, errb.String())
 	}
-	if !strings.Contains(out.String(), "aren't available on this host yet") || !strings.Contains(out.String(), "pomar seat status zeocreator") {
+	if !strings.Contains(out.String(), "aren't available on this host yet") || !strings.Contains(out.String(), "pomar seat status example-seat") {
 		t.Fatalf("menu:\n%s", out.String())
 	}
 	if code := seatsCmd([]string{"-root", root, "-menu"}, strings.NewReader("7\n"), true, &out, &errb); code != 2 {
@@ -85,7 +85,7 @@ func TestTheMenuSaysWhatIsntAvailableYet(t *testing.T) {
 func TestSeatStatusPrintsTheRecord(t *testing.T) {
 	root := seatHost(t, true)
 	var out, errb bytes.Buffer
-	if code := seatCmd([]string{"status", "-root", root, "zeocreator"}, &out, &errb); code != 0 {
+	if code := seatCmd([]string{"status", "-root", root, "example-seat"}, &out, &errb); code != 0 {
 		t.Fatalf("%d %s", code, errb.String())
 	}
 	var got map[string]any
@@ -126,7 +126,7 @@ func TestSeatsNeverPromptsUnasked(t *testing.T) {
 	var got struct {
 		Seats []map[string]any `json:"seats"`
 	}
-	if json.Unmarshal(out.Bytes(), &got) != nil || len(got.Seats) != 1 || got.Seats[0]["seat"] != "zeocreator" {
+	if json.Unmarshal(out.Bytes(), &got) != nil || len(got.Seats) != 1 || got.Seats[0]["seat"] != "example-seat" {
 		t.Fatalf("json %s", out.String())
 	}
 }

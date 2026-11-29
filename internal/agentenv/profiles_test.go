@@ -27,7 +27,7 @@ func TestProjectProfileKeepsSeparateSourceAndNetworkOnReopen(t *testing.T) {
 	if err := os.Chmod(root, 0700); err != nil {
 		t.Fatal(err)
 	}
-	p := EnvironmentProfile{Base: filepath.Join(root, "python.ext4"), ImageDigest: "sha256:" + strings.Repeat("a", 64), SourceBundle: filepath.Join(root, "zeocore.bundle"), SourceSHA: strings.Repeat("b", 40), AllowedHosts: []string{"pypi.org"}, ControllerCapabilities: []string{"inbox"}}
+	p := EnvironmentProfile{Base: filepath.Join(root, "python.ext4"), ImageDigest: "sha256:" + strings.Repeat("a", 64), SourceBundle: filepath.Join(root, "example-library.bundle"), SourceSHA: strings.Repeat("b", 40), AllowedHosts: []string{"pypi.org"}, ControllerCapabilities: []string{"inbox"}}
 	p.ImageRef = "docker.io/library/python@" + p.ImageDigest
 	cfg := HostConfig{Root: root, MaxLive: 1, CPUs: 2, MemoryBytes: 4 << 30, SourceSHA: strings.Repeat("c", 40), AllowedHosts: []string{"auth.example"}, Profiles: map[string]EnvironmentProfile{"python-project": p}}
 	h, err := OpenHost(cfg)
@@ -118,59 +118,59 @@ func TestASeatComesOnlyFromASeatProfile(t *testing.T) {
 	os.Chmod(root, 0o700)
 	base := HostConfig{Root: root, MaxLive: 1, CPUs: 2, MemoryBytes: 4 << 30, SourceSHA: strings.Repeat("a", 40), SourceBundle: root + "/source.bundle", Base: root + "/base.ext4", ImageDigest: "sha256:" + strings.Repeat("b", 64)}
 	base.ImageRef = "docker.io/library/golang@" + base.ImageDigest
-	seat := EnvironmentProfile{Base: base.Base, ImageRef: base.ImageRef, ImageDigest: base.ImageDigest, SourceBundle: base.SourceBundle, SourceSHA: base.SourceSHA, Agent: "claude", AgentVersion: "2.1.280", Seat: "zeocreator", SeatDeclarationSHA256: strings.Repeat("d", 64)}
+	seat := EnvironmentProfile{Base: base.Base, ImageRef: base.ImageRef, ImageDigest: base.ImageDigest, SourceBundle: base.SourceBundle, SourceSHA: base.SourceSHA, Agent: "claude", AgentVersion: "2.1.280", Seat: "example-seat", SeatDeclarationSHA256: strings.Repeat("d", 64)}
 	good := base
-	good.Profiles = map[string]EnvironmentProfile{"seat-zeocreator": seat}
+	good.Profiles = map[string]EnvironmentProfile{"seat-example-seat": seat}
 	h, err := OpenHost(good)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := h.profileConfig("seat-zeocreator")
+	cfg, err := h.profileConfig("seat-example-seat")
 	h.Close()
-	if err != nil || cfg.Seat != "zeocreator" || cfg.SeatDeclarationSHA256 != seat.SeatDeclarationSHA256 || cfg.Agent != "claude" {
+	if err != nil || cfg.Seat != "example-seat" || cfg.SeatDeclarationSHA256 != seat.SeatDeclarationSHA256 || cfg.Agent != "claude" {
 		t.Fatalf("%+v %v", cfg.Seat, err)
 	}
 	for name, mutate := range map[string]func(*HostConfig){
-		"a top-level seat": func(c *HostConfig) { c.Seat = "zeocreator" },
+		"a top-level seat": func(c *HostConfig) { c.Seat = "example-seat" },
 		"a seat without its declaration": func(c *HostConfig) {
-			p := c.Profiles["seat-zeocreator"]
+			p := c.Profiles["seat-example-seat"]
 			p.SeatDeclarationSHA256 = ""
-			c.Profiles["seat-zeocreator"] = p
+			c.Profiles["seat-example-seat"] = p
 		},
 		"a malformed declaration sha256": func(c *HostConfig) {
-			p := c.Profiles["seat-zeocreator"]
+			p := c.Profiles["seat-example-seat"]
 			p.SeatDeclarationSHA256 = "D" + strings.Repeat("d", 63)
-			c.Profiles["seat-zeocreator"] = p
+			c.Profiles["seat-example-seat"] = p
 		},
 		"a declaration without a seat": func(c *HostConfig) {
-			p := c.Profiles["seat-zeocreator"]
+			p := c.Profiles["seat-example-seat"]
 			p.Seat = ""
-			c.Profiles["seat-zeocreator"] = p
+			c.Profiles["seat-example-seat"] = p
 		},
 		"a top-level declaration": func(c *HostConfig) { c.SeatDeclarationSHA256 = strings.Repeat("d", 64) },
 		"an unpinned Codex seat": func(c *HostConfig) {
-			p := c.Profiles["seat-zeocreator"]
+			p := c.Profiles["seat-example-seat"]
 			p.Agent, p.AgentVersion = "", ""
-			c.Profiles["seat-zeocreator"] = p
+			c.Profiles["seat-example-seat"] = p
 		},
 		"an invalid seat name": func(c *HostConfig) {
-			p := c.Profiles["seat-zeocreator"]
+			p := c.Profiles["seat-example-seat"]
 			p.Seat = "Zeo/../x"
-			c.Profiles["seat-zeocreator"] = p
+			c.Profiles["seat-example-seat"] = p
 		},
 		"controller on a seat": func(c *HostConfig) {
-			p := c.Profiles["seat-zeocreator"]
+			p := c.Profiles["seat-example-seat"]
 			p.ControllerCapabilities = []string{"inbox"}
-			c.Profiles["seat-zeocreator"] = p
+			c.Profiles["seat-example-seat"] = p
 		},
 		"a qualification seat": func(c *HostConfig) {
-			p := c.Profiles["seat-zeocreator"]
+			p := c.Profiles["seat-example-seat"]
 			p.Qualification = true
-			c.Profiles["seat-zeocreator"] = p
+			c.Profiles["seat-example-seat"] = p
 		},
 	} {
 		c := base
-		c.Profiles = map[string]EnvironmentProfile{"seat-zeocreator": seat}
+		c.Profiles = map[string]EnvironmentProfile{"seat-example-seat": seat}
 		mutate(&c)
 		if h, err := OpenHost(c); err == nil {
 			h.Close()
@@ -179,7 +179,7 @@ func TestASeatComesOnlyFromASeatProfile(t *testing.T) {
 	}
 	// A profile without a seat doesn't inherit one.
 	plain := base
-	plain.Profiles = map[string]EnvironmentProfile{"seat-zeocreator": seat, "plain": {Base: base.Base, ImageRef: base.ImageRef, ImageDigest: base.ImageDigest, SourceBundle: base.SourceBundle, SourceSHA: base.SourceSHA}}
+	plain.Profiles = map[string]EnvironmentProfile{"seat-example-seat": seat, "plain": {Base: base.Base, ImageRef: base.ImageRef, ImageDigest: base.ImageDigest, SourceBundle: base.SourceBundle, SourceSHA: base.SourceSHA}}
 	h, err = OpenHost(plain)
 	if err != nil {
 		t.Fatal(err)
