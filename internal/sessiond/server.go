@@ -571,8 +571,10 @@ func (s *Server) lookup(w http.ResponseWriter, r *http.Request) *seatterm.TermSe
 	return t
 }
 
-// idLen is the length of a session ID: newID's 12 random bytes, hex-encoded.
-const idLen = 24
+// idLen is the length of a session ID: seatterm's newID, 16 random bytes
+// hex-encoded. (This package's own newID, 12 bytes, makes operation and
+// request IDs, not session IDs.)
+const idLen = 32
 
 // validSessionID says whether s is shaped like a session ID. An attach that
 // names an expected session with any other shape is refused as a usage

@@ -145,6 +145,11 @@ func TestAttachExpectingRacesAStopAndNew(t *testing.T) {
 		if now := viewOf(t, c, name); now.ID != a.ID && (len(now.Viewers) != 0 || now.Controller != "") {
 			t.Fatalf("iteration %d: the replacement was attached: %+v", i, now.SessionInfo)
 		}
+		// Stop the replacement so sessions don't pile up against the service's bound.
+		var out OpResult
+		if err := c.Do("POST", "/v1/sessions/"+name+"/stop", StopRequest{Operation: fmt.Sprintf("stop-b-%d", i)}, &out); err != nil {
+			t.Fatalf("iteration %d: stop the replacement: %v", i, err)
+		}
 	}
 }
 
@@ -167,7 +172,7 @@ func TestAttachWithAMalformedExpectedIDIsRefused(t *testing.T) {
 		"session=" + v.ID + "0",
 		"session=" + v.ID[:idLen-1],
 		"session=" + v.ID + "&session=" + v.ID,
-		"session=ABCDEF0123456789ABCDEF01",
+		"session=ABCDEF0123456789ABCDEF0123456789",
 	} {
 		status, e := rawAttach(t, c, "work", q)
 		if status != http.StatusBadRequest || e.Kind != KindUsage {
@@ -175,7 +180,7 @@ func TestAttachWithAMalformedExpectedIDIsRefused(t *testing.T) {
 		}
 	}
 	// a well-formed ID that is simply not this session's is stale, not usage
-	status, e := rawAttach(t, c, "work", "session=000000000000000000000000")
+	status, e := rawAttach(t, c, "work", "session=00000000000000000000000000000000")
 	if status != http.StatusConflict || e.Kind != KindStale {
 		t.Fatalf("a well-formed other ID: status %d kind %q, want 409 stale", status, e.Kind)
 	}
@@ -215,7 +220,7 @@ func TestAttachExpectingRefusesAServiceThatCannotEnforceIt(t *testing.T) {
 	go srv.Serve(l)
 	t.Cleanup(func() { srv.Close() })
 	c := NewClient(r)
-	st, err := c.AttachExpecting("work", "000000000000000000000000", true, false)
+	st, err := c.AttachExpecting("work", "00000000000000000000000000000000", true, false)
 	if st != nil {
 		st.Close()
 		t.Fatal("attached through a service that cannot enforce the ID")
