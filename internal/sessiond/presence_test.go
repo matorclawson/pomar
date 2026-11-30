@@ -306,7 +306,7 @@ func TestAnAdaptersStateGatesWhenReadySends(t *testing.T) {
 // member that ignored the hangup is killed after the grace, and said so.
 func TestAStopReadsBackTheProcessGroup(t *testing.T) {
 	_, c := serve(t, root(t))
-	if err := c.Do("POST", "/v1/sessions", shell("op-g", "plain", "sleep 60"), nil); err != nil {
+	if err := c.Do("POST", "/v1/sessions", shell("op-g", "plain", "exec sleep 60"), nil); err != nil {
 		t.Fatal(err)
 	}
 	var out OpResult
