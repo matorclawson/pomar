@@ -186,6 +186,30 @@ const DetachKey = 0x1d
 // Attach opens a session's terminal: view keeps it read-only, and take
 // takes control from whoever holds it.
 func (c *Client) Attach(name string, view, take bool) (io.ReadWriteCloser, error) {
+	return c.AttachExpecting(name, "", view, take)
+}
+
+// AttachExpecting is Attach that must reach the session with this ID, when
+// one is given: the service compares it in the same step as it finds the
+// name, and refuses as stale, before anything is attached, if the name now
+// belongs to another session. Because a service that predates the check
+// would ignore the ID and attach anyway, a client that names one first asks
+// the service whether it enforces it, and refuses as unsupported if it
+// doesn't or can't say. An empty id is a plain Attach and asks nothing.
+func (c *Client) AttachExpecting(name, id string, view, take bool) (io.ReadWriteCloser, error) {
+	if id != "" {
+		var caps Capabilities
+		if err := c.Do("GET", "/v1/capabilities", nil, &caps); err != nil {
+			if errors.Is(err, ErrNoService) || errors.Is(err, ErrNoReply) {
+				return nil, err
+			}
+			caps = Capabilities{}
+		}
+		if !caps.AttachIdentity {
+			return nil, &Refusal{Status: http.StatusNotImplemented, APIError: APIError{
+				Error: "this session service can't enforce an expected session ID on attach; it was not attached", Kind: KindUnsupported}}
+		}
+	}
 	conn, err := localclient.Dial(context.Background(), filepath.Join(c.Root, SocketName), os.Geteuid())
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrNoService, err)
@@ -196,6 +220,9 @@ func (c *Client) Attach(name string, view, take bool) (io.ReadWriteCloser, error
 	}
 	if take {
 		q.Set("take", "1")
+	}
+	if id != "" {
+		q.Set("session", id)
 	}
 	target := "/v1/sessions/" + url.PathEscape(name) + "/attach?" + q.Encode()
 	if _, err := fmt.Fprintf(conn, "POST %s HTTP/1.1\r\nHost: sessions\r\nConnection: Upgrade\r\nUpgrade: %s\r\nContent-Length: 0\r\n\r\n", target, seatterm.ProtocolV2); err != nil {

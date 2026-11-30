@@ -481,6 +481,9 @@ func (s *Server) mux() *http.ServeMux {
 		}
 		reply(w, http.StatusOK, l)
 	})
+	mux.HandleFunc("GET /v1/capabilities", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, http.StatusOK, Capabilities{AttachIdentity: true})
+	})
 	mux.HandleFunc("POST /v1/sessions", s.create)
 	mux.HandleFunc("GET /v1/sessions/{name}", func(w http.ResponseWriter, r *http.Request) {
 		if t := s.lookup(w, r); t != nil {
@@ -566,6 +569,63 @@ func (s *Server) lookup(w http.ResponseWriter, r *http.Request) *seatterm.TermSe
 		refuse(w, http.StatusNotFound, KindNotFound, "no session named "+name)
 	}
 	return t
+}
+
+// idLen is the length of a session ID: newID's 12 random bytes, hex-encoded.
+const idLen = 24
+
+// validSessionID says whether s is shaped like a session ID. An attach that
+// names an expected session with any other shape is refused as a usage
+// error, before any session is looked up.
+func validSessionID(s string) bool {
+	if len(s) != idLen {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// lookupExpecting is lookup for a request that names the session ID it
+// expects. The name is resolved and the ID compared in one s.mu critical
+// section, and the pointer found there is the one returned, so a name that
+// is stopped and taken by another session cannot be reached under the old
+// ID. A mismatch is refused as stale and touches nothing. An empty expected
+// is plain lookup.
+func (s *Server) lookupExpecting(w http.ResponseWriter, r *http.Request, expected string) *seatterm.TermSession {
+	if expected == "" {
+		return s.lookup(w, r)
+	}
+	name := r.PathValue("name")
+	s.mu.Lock()
+	t := s.named[name]
+	var id string
+	if t != nil {
+		id = t.ID
+	}
+	s.mu.Unlock()
+	switch {
+	case t == nil:
+		refuse(w, http.StatusNotFound, KindNotFound, "no session named "+name)
+		return nil
+	case id != expected:
+		refuse(w, http.StatusConflict, KindStale, "the session named "+name+" is now "+id+", not "+expected+": read it again")
+		return nil
+	}
+	return t
+}
+
+// Capabilities is what a service advertises at GET /v1/capabilities. A
+// service that predates it has no such route, and a client that needs a
+// capability treats that as absent.
+type Capabilities struct {
+	// AttachIdentity: attach enforces ?session=ID (the expected session ID)
+	// atomically with the name lookup.
+	AttachIdentity bool `json:"attach_identity"`
 }
 
 // decodeBodyLimit bounds an ordinary request body: every route but send

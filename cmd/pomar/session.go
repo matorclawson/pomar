@@ -69,7 +69,7 @@ const sessionUsage = `usage:
   pomar session paste -id OP [-file PATH] [-take] [-raw] [-session ID] [-epoch N] [-when-ready [-ready-wait D]] [-accept-wait D] [-ack-unknown] NAME
                                     sends a file's (or stdin's) whole content as one write, bracketed as a paste unless -raw
                                     same held-operation refusal as send
-  pomar session attach [-view] [-take] [-title=false] NAME
+  pomar session attach [-session ID] [-view] [-take] [-title=false] NAME
                                     the session's terminal; Ctrl-] detaches, and the program keeps running
   pomar session stop -id OP NAME    the program's leader and process group are read back
 Every command takes -root DIR; the root defaults to $POMAR_SESSION_ROOT, or ~/.local/state/pomar/sessions.
@@ -398,7 +398,7 @@ func sessionCmd(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 		if !need(1, "attach names its session") {
 			return 2
 		}
-		return sessionAttach(c, pos[0], *view, *take, *title, stdin, stdout, stderr)
+		return sessionAttach(c, pos[0], *gen, *view, *take, *title, stdin, stdout, stderr)
 	default:
 		fmt.Fprint(stderr, sessionUsage)
 		return 2
@@ -475,7 +475,7 @@ func sessionServe(root string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func sessionAttach(c *sessiond.Client, name string, view, take, title bool, stdin *os.File, stdout, stderr io.Writer) int {
+func sessionAttach(c *sessiond.Client, name, expect string, view, take, title bool, stdin *os.File, stdout, stderr io.Writer) int {
 	// Held operations (an adapter's effect whose outcome was never
 	// confirmed) are shown before anything is typed, so "continue" isn't
 	// the reflex. A failed read here never blocks the attach itself.
@@ -490,7 +490,7 @@ func sessionAttach(c *sessiond.Client, name string, view, take, title bool, stdi
 		fmt.Fprintf(stderr, "pomar session attach: %d operation(s) have an unknown outcome, the oldest for %ds — check before continuing (pomar session show %s)\n",
 			len(v.HeldOperations), oldest, name)
 	}
-	st, err := c.Attach(name, view, take)
+	st, err := c.AttachExpecting(name, expect, view, take)
 	if err != nil {
 		return sessionExit("attach", "", err, stderr)
 	}

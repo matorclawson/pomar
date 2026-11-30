@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -27,11 +28,22 @@ func (s *Server) attach(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusBadRequest, KindUsage, "attach is an upgrade to "+seatterm.ProtocolV2)
 		return
 	}
-	t := s.lookup(w, r)
+	q := r.URL.Query()
+	// An expected session ID, when named, is checked in the same critical
+	// section as the name lookup. It is parsed first: a malformed or
+	// repeated value is refused before any session is looked at.
+	expected := ""
+	if vals, ok := q["session"]; ok {
+		if len(vals) != 1 || !validSessionID(vals[0]) {
+			refuse(w, http.StatusBadRequest, KindUsage, "session must be given once, as a session ID: "+strconv.Itoa(idLen)+" lower-case hex digits")
+			return
+		}
+		expected = vals[0]
+	}
+	t := s.lookupExpecting(w, r, expected)
 	if t == nil {
 		return
 	}
-	q := r.URL.Query()
 	view, take := q.Get("view") == "1", q.Get("take") == "1"
 	p := principalOf(r)
 	c, _, err := t.Attach(p)

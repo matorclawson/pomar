@@ -84,7 +84,7 @@ Every command takes `-root`. Everything but `attach` prints JSON (`screen` and
 | `pomar session logs [-from N] [-limit N] [-o PATH] NAME` | The session's durable log, paged (below). To stdout, or `-o PATH`. |
 | `pomar session send -id OP [-enter] [-take] [-session ID] [-epoch N] [-when-ready [-ready-wait D]] [-accept-wait D] NAME [--] TEXT` | Writes TEXT as the program's input (below). `-enter` adds a carriage return. After `--`, TEXT may begin with a dash. |
 | `pomar session paste -id OP [-file PATH] [-take] [-raw] [-session ID] [-epoch N] [-when-ready [-ready-wait D]] [-accept-wait D] NAME` | Sends a file's, or stdin's, whole content as one write (below). |
-| `pomar session attach [-view] [-take] [-title=false] NAME` | Enters the session's terminal (see below). |
+| `pomar session attach [-session ID] [-view] [-take] [-title=false] NAME` | Enters the session's terminal (see below). With `-session`, it is refused as stale (exit 7) before anything is attached if the name now belongs to another session, and as unsupported (exit 8) if the service cannot enforce that. |
 | `pomar session stop -id OP NAME` | Stops the program, and reads back its process group (below). |
 
 **What `ls -json` and `show` give, for each session:**
