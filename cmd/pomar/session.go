@@ -398,6 +398,18 @@ func sessionCmd(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 		if !need(1, "attach names its session") {
 			return 2
 		}
+		// A fence that was asked for must never fall open: an explicitly
+		// empty -session would otherwise read as "no fence".
+		fenced := false
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name == "session" {
+				fenced = true
+			}
+		})
+		if fenced && *gen == "" {
+			fmt.Fprintln(stderr, "pomar session attach: -session needs a session ID (see `pomar session show`); an empty one would fence nothing, so nothing was attached")
+			return 2
+		}
 		return sessionAttach(c, pos[0], *gen, *view, *take, *title, stdin, stdout, stderr)
 	default:
 		fmt.Fprint(stderr, sessionUsage)

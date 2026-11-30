@@ -447,3 +447,20 @@ func TestSessionNewExpectedSHA256Refuses(t *testing.T) {
 		t.Fatalf("a mismatched expected-sha256 should refuse the launch: %s", out.String())
 	}
 }
+
+// An explicitly requested -session fence fails closed: an empty value is a
+// usage error that attaches nothing, never "no fence".
+func TestSessionAttachWithAnEmptyFenceIsRefused(t *testing.T) {
+	dir, _ := os.MkdirTemp("/tmp", "psc")
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	root := filepath.Join(dir, "r")
+	for _, args := range [][]string{
+		{"session", "attach", "-root", root, "-session", "", "work"},
+		{"session", "attach", "-root", root, "-session=", "work"},
+	} {
+		var out, errb bytes.Buffer
+		if rc := run(args, &out, &errb); rc != 2 || !strings.Contains(errb.String(), "-session needs a session ID") {
+			t.Fatalf("%v: rc %d %s", args, rc, errb.String())
+		}
+	}
+}

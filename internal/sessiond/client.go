@@ -195,24 +195,36 @@ func (c *Client) Attach(name string, view, take bool) (io.ReadWriteCloser, error
 // belongs to another session. Because a service that predates the check
 // would ignore the ID and attach anyway, a client that names one first asks
 // the service whether it enforces it, and refuses as unsupported if it
-// doesn't or can't say. An empty id is a plain Attach and asks nothing.
+// doesn't or can't say. The question and the attach go over ONE connection,
+// so the service that answered "yes" is the one that handles the attach: a
+// receiver that changes between two calls cannot inherit the answer. An
+// empty id is a plain Attach and asks nothing, so a caller that was told to
+// fence must refuse an empty id itself, never pass it on.
 func (c *Client) AttachExpecting(name, id string, view, take bool) (io.ReadWriteCloser, error) {
-	if id != "" {
-		var caps Capabilities
-		if err := c.Do("GET", "/v1/capabilities", nil, &caps); err != nil {
-			if errors.Is(err, ErrNoService) || errors.Is(err, ErrNoReply) {
-				return nil, err
-			}
-			caps = Capabilities{}
-		}
-		if !caps.AttachIdentity {
-			return nil, &Refusal{Status: http.StatusNotImplemented, APIError: APIError{
-				Error: "this session service can't enforce an expected session ID on attach; it was not attached", Kind: KindUnsupported}}
-		}
-	}
 	conn, err := localclient.Dial(context.Background(), filepath.Join(c.Root, SocketName), os.Geteuid())
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrNoService, err)
+	}
+	br := bufio.NewReader(conn)
+	if id != "" {
+		unsupported := &Refusal{Status: http.StatusNotImplemented, APIError: APIError{
+			Error: "this session service can't enforce an expected session ID on attach; it was not attached", Kind: KindUnsupported}}
+		if _, err := fmt.Fprintf(conn, "GET /v1/capabilities HTTP/1.1\r\nHost: sessions\r\n\r\n"); err != nil {
+			conn.Close()
+			return nil, fmt.Errorf("%w: %v", ErrNoService, err)
+		}
+		resp, err := http.ReadResponse(br, nil)
+		if err != nil {
+			conn.Close()
+			return nil, fmt.Errorf("%w: %v", ErrNoService, err)
+		}
+		b, rerr := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+		resp.Body.Close()
+		var caps Capabilities
+		if rerr != nil || resp.StatusCode != http.StatusOK || resp.Close || json.Unmarshal(b, &caps) != nil || !caps.AttachIdentity {
+			conn.Close()
+			return nil, unsupported
+		}
 	}
 	q := url.Values{}
 	if view {
@@ -229,7 +241,6 @@ func (c *Client) AttachExpecting(name, id string, view, take bool) (io.ReadWrite
 		conn.Close()
 		return nil, err
 	}
-	br := bufio.NewReader(conn)
 	resp, err := http.ReadResponse(br, nil)
 	if err != nil {
 		conn.Close()

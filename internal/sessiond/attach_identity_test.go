@@ -232,3 +232,56 @@ func TestAttachExpectingRefusesAServiceThatCannotEnforceIt(t *testing.T) {
 		t.Fatalf("the earlier service was sent %d attach request(s)", n)
 	}
 }
+
+// countListener counts the connections a service accepts.
+type countListener struct {
+	net.Listener
+	n atomic.Int32
+}
+
+func (l *countListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err == nil {
+		l.n.Add(1)
+	}
+	return c, err
+}
+
+// The capability question and the attach go over one connection, so the
+// receiver that said yes is the one that handles the attach.
+func TestAttachExpectingAsksAndAttachesOnOneConnection(t *testing.T) {
+	r := root(t)
+	if err := PrepareRoot(r); err != nil {
+		t.Fatal(err)
+	}
+	sock := filepath.Join(r, SocketName)
+	ul, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(sock, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l := &countListener{Listener: ul}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/capabilities", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, http.StatusOK, Capabilities{AttachIdentity: true})
+	})
+	mux.HandleFunc("POST /v1/sessions/{name}/attach", func(w http.ResponseWriter, r *http.Request) {
+		refuse(w, http.StatusConflict, KindStale, "stale on purpose")
+	})
+	srv := &http.Server{Handler: mux}
+	go srv.Serve(l)
+	t.Cleanup(func() { srv.Close() })
+	st, err := NewClient(r).AttachExpecting("work", "00000000000000000000000000000000", true, false)
+	if st != nil {
+		st.Close()
+		t.Fatal("attached")
+	}
+	if kindOf(err) != KindStale {
+		t.Fatalf("got %v, want the receiver's stale refusal", err)
+	}
+	if n := l.n.Load(); n != 1 {
+		t.Fatalf("%d connections: the capability answer and the attach must share one", n)
+	}
+}
