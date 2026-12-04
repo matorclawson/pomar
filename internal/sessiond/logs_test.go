@@ -78,12 +78,18 @@ func TestLogsArePaged(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitScreen(t, c, "logme", "0123456789")
-	full, err := c.RawGet("/v1/sessions/logme/logs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(full.Data), "0123456789") {
-		t.Fatalf("the full log: %q", full.Data)
+	// The log is written apart from the screen, so it can lag it: wait on the
+	// log itself.
+	var full LogChunk
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		var err error
+		full, err = c.RawGet("/v1/sessions/logme/logs")
+		if err == nil && strings.Contains(string(full.Data), "0123456789") {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("the full log: %q, last error %v", full.Data, err)
+		}
 	}
 	q := url.Values{"from": {"0"}, "limit": {"5"}}
 	page, err := c.RawGet("/v1/sessions/logme/logs?" + q.Encode())
