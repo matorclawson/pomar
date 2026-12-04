@@ -78,12 +78,29 @@ func TestLogsArePaged(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitScreen(t, c, "logme", "0123456789")
-	full, err := c.RawGet("/v1/sessions/logme/logs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(full.Data), "0123456789") {
-		t.Fatalf("the full log: %q", full.Data)
+	// The log is written apart from the screen, so it can lag it: wait on the
+	// log itself. Each read gets only what is left of the wait, so a stalled
+	// reply can't outlast it.
+	var full LogChunk
+	var last []byte
+	var lastErr error
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		left := time.Until(end)
+		if left <= 0 { // never a zero Timeout, which would mean no bound
+			t.Fatalf("the full log: %q, last error %v", last, lastErr)
+		}
+		hc := *c.http
+		hc.Timeout = left
+		chunk, err := (&Client{Root: c.Root, http: &hc}).RawGet("/v1/sessions/logme/logs")
+		lastErr = err
+		if err != nil {
+			continue
+		}
+		last = chunk.Data
+		if strings.Contains(string(chunk.Data), "0123456789") {
+			full = chunk
+			break
+		}
 	}
 	q := url.Values{"from": {"0"}, "limit": {"5"}}
 	page, err := c.RawGet("/v1/sessions/logme/logs?" + q.Encode())
