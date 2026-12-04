@@ -44,6 +44,12 @@ There is [no published binary release](https://github.com/rodriveracom/pomar/rel
 Build from source or use an approved manager. See the
 [project status and work in review](docs/verification.md#project-status).
 
+## Develop Pomar
+
+Start with `make help` for common workflows, `make help-all` for all targets,
+and `make doctor` for read-only prerequisite checks. The full native merge
+gate is `make verify`; see the [source development guide](CONTRIBUTING.md#source-development-entry-points).
+
 ## Guides
 
 - [Install, upgrade, and roll back](docs/install.md)
