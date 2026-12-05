@@ -124,4 +124,32 @@ ln -s "$scratch/preserved-build" "$fixture/.build"
 if fixture_make clean > "$scratch/clean.log" 2>&1; then fail 'clean accepted a redirected build directory'; fi
 [ "$(cat "$scratch/preserved-build/marker")" = retained ] || fail 'clean affected another directory'
 [ ! -e "$POMAR_FIXTURE_SENTINEL" ] || fail 'read-only/refusal checks launched heavy work'
-printf '%s\n' 'PASS makefile-check: help; hook install/refusals; read-only doctor; pins/network/env refusals; candidate inputs and promotion refusal; explicit run inputs; clean redirect refusal'
+
+# Exercise swift-sign with a fake host and read back the identifier separately.
+mkdir "$scratch/swift-bin"
+export POMAR_FIXTURE_SWIFT_BIN="$scratch/swift-bin"
+printf '#!/bin/sh\n[ "$1" = version ]\n' > "$scratch/swift-bin/pomar-host"
+cat > "$fake/swift" <<'STUB'
+#!/bin/sh
+[ "$*" = 'build --package-path host --show-bin-path' ] || exit 97
+printf '%s\n' "$POMAR_FIXTURE_SWIFT_BIN"
+STUB
+cat > "$fake/codesign" <<'STUB'
+#!/bin/sh
+case "$1:$2" in
+    --force:--sign)
+        [ "$4" = --identifier ] && [ "$5" = io.github.rodriveracom.pomar.pomar-host ] ;;
+    -d:--verbose=4)
+        printf 'Identifier=%s\n' "${POMAR_FIXTURE_HOST_IDENTIFIER:-io.github.rodriveracom.pomar.pomar-host}" >&2 ;;
+    -d:--entitlements)
+        printf '%s\n' '<key>com.apple.security.virtualization</key>' ;;
+    *) exit 97 ;;
+esac
+STUB
+chmod +x "$scratch/swift-bin/pomar-host"
+fixture_make swift-sign > "$scratch/sign.log" 2>&1 || fail 'correct host signing identifier rejected'
+if POMAR_FIXTURE_HOST_IDENTIFIER=io.github.rodriveracom.pomar fixture_make swift-sign > "$scratch/wrong-sign.log" 2>&1; then
+    fail 'wrong host signing identifier accepted'
+fi
+grep -q 'Host signature must use identifier' "$scratch/wrong-sign.log" || fail 'wrong identifier lacks a diagnostic'
+printf '%s\n' 'PASS makefile-check: help; hook install/refusals; read-only doctor; pins/network/env refusals; candidate inputs and promotion refusal; explicit run inputs; clean redirect refusal; host signature identity'

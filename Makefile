@@ -104,10 +104,14 @@ swift-test: ## Run the already-built Swift tests without changing dependency pin
 	@echo "=== swift test"
 	@swift test $(SWIFT_FLAGS) --skip-build
 
-swift-sign: ## Apply and verify the host's ad-hoc Virtualization entitlement
+swift-sign: ## Apply and verify the host's signing identifier and Virtualization entitlement
 	@echo "=== swift sign (ad-hoc, virtualization entitlement)"
 	@set -eu; host_bin="$$(swift build --package-path host --show-bin-path)/pomar-host"; \
-	  codesign --force --sign - --identifier io.github.rodriveracom.pomar --entitlements host/pomar-host.entitlements "$$host_bin" && \
+	  identifier=io.github.rodriveracom.pomar.pomar-host; \
+	  codesign --force --sign - --identifier "$$identifier" --entitlements host/pomar-host.entitlements "$$host_bin" && \
+	  signature="$$(codesign -d --verbose=4 "$$host_bin" 2>&1)" && \
+	  { printf '%s\n' "$$signature" | grep -Fxq "Identifier=$$identifier" || \
+	    { printf 'Host signature must use identifier %s\n' "$$identifier" >&2; exit 1; }; } && \
 	  entitlements="$$(codesign -d --entitlements - --xml "$$host_bin" 2>/dev/null)" && \
 	  printf '%s\n' "$$entitlements" | grep -q com.apple.security.virtualization
 	@set -eu; host_bin="$$(swift build --package-path host --show-bin-path)/pomar-host"; "$$host_bin" version
