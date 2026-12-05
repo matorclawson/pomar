@@ -8,9 +8,9 @@ Bytes are written as a list of parts, joined in order. A part is a string of low
 
 A frame is one type byte, a two-byte big-endian payload length, and the payload. Version 1 (`pomar-terminal/v1`) has `d` (terminal bytes, at most 32768), `r` (resize: columns 1 to 1000 and rows 1 to 500, two big-endian two-byte numbers) and `x` (close, no payload). Version 2 (`pomar-terminal/v2`) adds `n` (notice, at most 512) and `c`, `p`, `s` (control, presence, agent state: at most 4096, one JSON object starting at the first byte).
 
-- `decode`: each reader named in `readers` (1, 2) reads one frame from `input`. `want` is the frame's `kind` and `payload` with `left` bytes unread, or the `rule` that refuses it.
+- `decode`: each reader named in `readers` (1, 2) reads one frame from `input`. `want` is the frame's `kind` and `payload`, or the `rule` that refuses it, and either way `left`, the bytes the reader leaves unread.
 - `encode`: writing `kind` and `payload` gives `want.bytes`, or is refused by `want.rule`. The writer checks only the size.
-- `messages`: writing `message` as a version 2 frame of `kind` gives exactly `want.bytes`.
+- `messages`: writing `message` as a version 2 frame of `kind` gives exactly `want.bytes`, or is refused by `want.rule` with nothing written. The encoded JSON is bounded at 4096 bytes.
 
 Rules:
 

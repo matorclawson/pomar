@@ -87,7 +87,8 @@
     }
    ],
    "want": {
-    "rule": "too_large"
+    "rule": "too_large",
+    "left": 32769
    }
   },
   {
@@ -100,7 +101,8 @@
     "64ffff"
    ],
    "want": {
-    "rule": "too_large"
+    "rule": "too_large",
+    "left": 0
    }
   },
   {
@@ -110,10 +112,11 @@
     2
    ],
    "input": [
-    "7affff"
+    "7affff616263"
    ],
    "want": {
-    "rule": "too_large"
+    "rule": "too_large",
+    "left": 3
    }
   },
   {
@@ -155,10 +158,12 @@
     2
    ],
    "input": [
-    "78000161"
+    "78000161",
+    "6400046e657874"
    ],
    "want": {
-    "rule": "close_not_empty"
+    "rule": "close_not_empty",
+    "left": 7
    }
   },
   {
@@ -219,10 +224,12 @@
     2
    ],
    "input": [
-    "72000400000018"
+    "72000400000018",
+    "6400046e657874"
    ],
    "want": {
-    "rule": "out_of_bounds"
+    "rule": "out_of_bounds",
+    "left": 7
    }
   },
   {
@@ -232,10 +239,12 @@
     2
    ],
    "input": [
-    "72000400500000"
+    "72000400500000",
+    "6400046e657874"
    ],
    "want": {
-    "rule": "out_of_bounds"
+    "rule": "out_of_bounds",
+    "left": 7
    }
   },
   {
@@ -245,10 +254,12 @@
     2
    ],
    "input": [
-    "72000403e90018"
+    "72000403e90018",
+    "6400046e657874"
    ],
    "want": {
-    "rule": "out_of_bounds"
+    "rule": "out_of_bounds",
+    "left": 7
    }
   },
   {
@@ -258,10 +269,12 @@
     2
    ],
    "input": [
-    "720004005001f5"
+    "720004005001f5",
+    "6400046e657874"
    ],
    "want": {
-    "rule": "out_of_bounds"
+    "rule": "out_of_bounds",
+    "left": 7
    }
   },
   {
@@ -271,10 +284,12 @@
     2
    ],
    "input": [
-    "720003005000"
+    "720003005000",
+    "6400046e657874"
    ],
    "want": {
-    "rule": "bad_resize"
+    "rule": "bad_resize",
+    "left": 7
    }
   },
   {
@@ -284,10 +299,12 @@
     2
    ],
    "input": [
-    "7200050050001800"
+    "7200050050001800",
+    "6400046e657874"
    ],
    "want": {
-    "rule": "bad_resize"
+    "rule": "bad_resize",
+    "left": 7
    }
   },
   {
@@ -297,10 +314,12 @@
     2
    ],
    "input": [
-    "7a000161"
+    "7a000161",
+    "6400046e657874"
    ],
    "want": {
-    "rule": "unknown_type"
+    "rule": "unknown_type",
+    "left": 7
    }
   },
   {
@@ -313,7 +332,8 @@
     "7a000261"
    ],
    "want": {
-    "rule": "truncated"
+    "rule": "truncated",
+    "left": 0
    }
   },
   {
@@ -324,7 +344,8 @@
    ],
    "input": [],
    "want": {
-    "rule": "end"
+    "rule": "end",
+    "left": 0
    }
   },
   {
@@ -337,7 +358,8 @@
     "6400"
    ],
    "want": {
-    "rule": "truncated"
+    "rule": "truncated",
+    "left": 0
    }
   },
   {
@@ -350,7 +372,8 @@
     "64000261"
    ],
    "want": {
-    "rule": "truncated"
+    "rule": "truncated",
+    "left": 0
    }
   },
   {
@@ -363,7 +386,8 @@
     "640002"
    ],
    "want": {
-    "rule": "end"
+    "rule": "end",
+    "left": 0
    }
   },
   {
@@ -372,10 +396,12 @@
     1
    ],
    "input": [
-    "6e00027b7d"
+    "6e00027b7d",
+    "6400046e657874"
    ],
    "want": {
-    "rule": "unknown_type"
+    "rule": "unknown_type",
+    "left": 7
    }
   },
   {
@@ -384,10 +410,12 @@
     1
    ],
    "input": [
-    "6300027b7d"
+    "6300027b7d",
+    "6400046e657874"
    ],
    "want": {
-    "rule": "unknown_type"
+    "rule": "unknown_type",
+    "left": 7
    }
   },
   {
@@ -396,10 +424,12 @@
     1
    ],
    "input": [
-    "7000027b7d"
+    "7000027b7d",
+    "6400046e657874"
    ],
    "want": {
-    "rule": "unknown_type"
+    "rule": "unknown_type",
+    "left": 7
    }
   },
   {
@@ -408,10 +438,12 @@
     1
    ],
    "input": [
-    "7300027b7d"
+    "7300027b7d",
+    "6400046e657874"
    ],
    "want": {
-    "rule": "unknown_type"
+    "rule": "unknown_type",
+    "left": 7
    }
   },
   {
@@ -473,10 +505,15 @@
     2
    ],
    "input": [
-    "6e0201"
+    "6e0201",
+    {
+     "repeat": "61",
+     "count": 513
+    }
    ],
    "want": {
-    "rule": "too_large"
+    "rule": "too_large",
+    "left": 513
    }
   },
   {
@@ -501,10 +538,15 @@
     2
    ],
    "input": [
-    "631001"
+    "631001",
+    {
+     "repeat": "61",
+     "count": 4097
+    }
    ],
    "want": {
-    "rule": "too_large"
+    "rule": "too_large",
+    "left": 4097
    }
   },
   {
@@ -513,10 +555,12 @@
     2
    ],
    "input": [
-    "630000"
+    "630000",
+    "6400046e657874"
    ],
    "want": {
-    "rule": "bad_meta"
+    "rule": "bad_meta",
+    "left": 7
    }
   },
   {
@@ -541,10 +585,15 @@
     2
    ],
    "input": [
-    "701001"
+    "701001",
+    {
+     "repeat": "61",
+     "count": 4097
+    }
    ],
    "want": {
-    "rule": "too_large"
+    "rule": "too_large",
+    "left": 4097
    }
   },
   {
@@ -553,10 +602,12 @@
     2
    ],
    "input": [
-    "700000"
+    "700000",
+    "6400046e657874"
    ],
    "want": {
-    "rule": "bad_meta"
+    "rule": "bad_meta",
+    "left": 7
    }
   },
   {
@@ -581,10 +632,15 @@
     2
    ],
    "input": [
-    "731001"
+    "731001",
+    {
+     "repeat": "61",
+     "count": 4097
+    }
    ],
    "want": {
-    "rule": "too_large"
+    "rule": "too_large",
+    "left": 4097
    }
   },
   {
@@ -593,10 +649,12 @@
     2
    ],
    "input": [
-    "730000"
+    "730000",
+    "6400046e657874"
    ],
    "want": {
-    "rule": "bad_meta"
+    "rule": "bad_meta",
+    "left": 7
    }
   },
   {
@@ -621,10 +679,12 @@
     2
    ],
    "input": [
-    "6300025b5d"
+    "6300025b5d",
+    "6400046e657874"
    ],
    "want": {
-    "rule": "bad_meta"
+    "rule": "bad_meta",
+    "left": 7
    }
   },
   {
@@ -633,10 +693,12 @@
     2
    ],
    "input": [
-    "630003226122"
+    "630003226122",
+    "6400046e657874"
    ],
    "want": {
-    "rule": "bad_meta"
+    "rule": "bad_meta",
+    "left": 7
    }
   },
   {
@@ -645,10 +707,12 @@
     2
    ],
    "input": [
-    "630003207b7d"
+    "630003207b7d",
+    "6400046e657874"
    ],
    "want": {
-    "rule": "bad_meta"
+    "rule": "bad_meta",
+    "left": 7
    }
   },
   {
@@ -657,10 +721,12 @@
     2
    ],
    "input": [
-    "6300047b7d7b7d"
+    "6300047b7d7b7d",
+    "6400046e657874"
    ],
    "want": {
-    "rule": "bad_meta"
+    "rule": "bad_meta",
+    "left": 7
    }
   },
   {
@@ -669,10 +735,12 @@
     2
    ],
    "input": [
-    "6300057b2261223a"
+    "6300057b2261223a",
+    "6400046e657874"
    ],
    "want": {
-    "rule": "bad_meta"
+    "rule": "bad_meta",
+    "left": 7
    }
   },
   {
@@ -681,10 +749,12 @@
     2
    ],
    "input": [
-    "6300087b2261223a312c7d"
+    "6300087b2261223a312c7d",
+    "6400046e657874"
    ],
    "want": {
-    "rule": "bad_meta"
+    "rule": "bad_meta",
+    "left": 7
    }
   },
   {
@@ -945,6 +1015,64 @@
     "bytes": [
      "70004e7b2273657373696f6e223a2273222c2276696577657273223a5b5d2c22636f6e74726f6c6c6572223a227569643a31222c2265706f6368223a322c22796f75223a22636f6e74726f6c6c6572227d"
     ]
+   }
+  },
+  {
+   "name": "state before any report omits what is empty",
+   "kind": "s",
+   "message": {
+    "state": "unknown",
+    "seq": 0,
+    "state_seq": 0
+   },
+   "want": {
+    "bytes": [
+     "7300297b227374617465223a22756e6b6e6f776e222c22736571223a302c2273746174655f736571223a307d"
+    ]
+   }
+  },
+  {
+   "name": "state with every field",
+   "kind": "s",
+   "message": {
+    "state": "waiting-input",
+    "detail": "d",
+    "seen": "2026-12-05T00:00:00Z",
+    "seq": 2,
+    "state_seq": 1,
+    "accepted_input": "op-1"
+   },
+   "want": {
+    "bytes": [
+     "7300727b227374617465223a2277616974696e672d696e707574222c2264657461696c223a2264222c227365656e223a22323032362d31322d30355430303a30303a30305a222c22736571223a322c2273746174655f736571223a312c2261636365707465645f696e707574223a226f702d31227d"
+    ]
+   }
+  },
+  {
+   "name": "a message of the largest size",
+   "kind": "c",
+   "message": {
+    "reason": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "want": {
+    "bytes": [
+     "6310007b22726561736f6e223a22",
+     {
+      "repeat": "61",
+      "count": 4083
+     },
+     "227d"
+    ]
+   }
+  },
+  {
+   "name": "a message one over the largest size",
+   "kind": "c",
+   "message": {
+    "reason": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "want": {
+    "rule": "too_large"
    }
   }
  ]
