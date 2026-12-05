@@ -102,7 +102,10 @@ func TestContractTerminalFrames(t *testing.T) {
 		Messages []struct {
 			Name, Kind string
 			Message    json.RawMessage
-			Want       struct{ Bytes contractBytes }
+			Want       struct {
+				Rule  string
+				Bytes contractBytes
+			}
 		}
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
@@ -130,8 +133,8 @@ func TestContractTerminalFrames(t *testing.T) {
 				if err != nil {
 					got = frameRule(err)
 				}
-				if got != c.Want.Rule {
-					t.Errorf("%s (version %d): rule %q, want %q", c.Name, v, got, c.Want.Rule)
+				if got != c.Want.Rule || in.Len() != c.Want.Left {
+					t.Errorf("%s (version %d): rule %q leaving %d, want %q leaving %d", c.Name, v, got, in.Len(), c.Want.Rule, c.Want.Left)
 				}
 				continue
 			}
@@ -162,6 +165,8 @@ func TestContractTerminalFrames(t *testing.T) {
 			v = &ControlMsg{}
 		case Presence:
 			v = &PresenceMsg{}
+		case State:
+			v = &AgentState{}
 		default:
 			t.Fatalf("%s: no message of kind %q", c.Name, c.Kind)
 		}
@@ -171,8 +176,17 @@ func TestContractTerminalFrames(t *testing.T) {
 			t.Fatalf("%s: %v", c.Name, err)
 		}
 		var out bytes.Buffer
-		if err := WriteMeta(&out, c.Kind[0], v); err != nil || !bytes.Equal(out.Bytes(), c.Want.Bytes) {
-			t.Errorf("%s: wrote %q, %v", c.Name, out.Bytes(), err)
+		err := WriteMeta(&out, c.Kind[0], v)
+		if c.Want.Rule != "" || err != nil {
+			got := ""
+			if err != nil {
+				got = frameRule(err)
+			}
+			if got != c.Want.Rule || out.Len() != 0 {
+				t.Errorf("%s: rule %q with %d bytes written, want %q", c.Name, got, out.Len(), c.Want.Rule)
+			}
+		} else if !bytes.Equal(out.Bytes(), c.Want.Bytes) {
+			t.Errorf("%s: wrote %q", c.Name, out.Bytes())
 		}
 	}
 }
