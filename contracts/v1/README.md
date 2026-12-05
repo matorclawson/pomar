@@ -1,0 +1,32 @@
+# Contracts, version 1
+
+Behaviour every implementation of Pomar must show, as data. A case never depends on message text: refusals are closed codes. A case changes only with the behaviour it states.
+
+Bytes are written as a list of parts, joined in order. A part is a string of lower-case hex, or `{"repeat": "2e", "count": 32768}` for one byte repeated.
+
+## `terminal/frames.json`: the terminal stream's frames
+
+A frame is one type byte, a two-byte big-endian payload length, and the payload. Version 1 (`pomar-terminal/v1`) has `d` (terminal bytes, at most 32768), `r` (resize: columns 1 to 1000 and rows 1 to 500, two big-endian two-byte numbers) and `x` (close, no payload). Version 2 (`pomar-terminal/v2`) adds `n` (notice, at most 512) and `c`, `p`, `s` (control, presence, agent state: at most 4096, one JSON object starting at the first byte).
+
+- `decode`: each reader named in `readers` (1, 2) reads one frame from `input`. `want` is the frame's `kind` and `payload` with `left` bytes unread, or the `rule` that refuses it.
+- `encode`: writing `kind` and `payload` gives `want.bytes`, or is refused by `want.rule`. The writer checks only the size.
+- `messages`: writing `message` as a version 2 frame of `kind` gives exactly `want.bytes`.
+
+Rules:
+
+| rule | meaning |
+|---|---|
+| `end` | the stream ended: nothing left, or a whole header with none of its payload |
+| `truncated` | the stream ended inside a header or a payload |
+| `too_large` | the length is over the bound for the type; refused before the payload is read |
+| `unknown_type` | the version being read has no such type |
+| `close_not_empty` | a close frame with a payload |
+| `bad_resize` | a resize payload that isn't four bytes |
+| `out_of_bounds` | a window size outside the bounds |
+| `bad_meta` | a version 2 meta payload that isn't one JSON object |
+
+A type is judged after its payload is read, so an unknown type cut short is `truncated`; a length over 32768 is `too_large` for any type that has no smaller bound.
+
+Some accepted cases are ones a stricter JSON library refuses (bytes that aren't UTF-8 inside a string, lone surrogate escapes, numbers no float holds, deep nesting). They state what the current reader does.
+
+The Go implementation runs these in `internal/seatterm/contracts_test.go`.
