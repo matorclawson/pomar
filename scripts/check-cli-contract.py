@@ -103,16 +103,31 @@ def check_ports(path, adapter):
     ids = [case["id"] for case in cases]
     if not ids or len(ids) != len(set(ids)):
         raise ValueError("missing or duplicate port policy cases")
-    requests = b"".join(
-        json_line({"operation": case["operation"], "input": case["input"]})
-        for case in cases
-    )
-    expected = b"".join(json_line(case["expected"]) for case in cases)
-    result = run(adapter, [], requests)
+    requests = []
+    expected_replies = []
+    for case in cases:
+        name = case["id"]
+        if case.get("operation") != "ports.validate":
+            raise ValueError(f"{name}: expected ports.validate operation")
+        expected = case.get("expected")
+        if not isinstance(expected, dict) or expected.keys() != {"accepted"}:
+            raise ValueError(f"{name}: expected exactly one accepted field")
+        if type(expected["accepted"]) is not bool:
+            raise ValueError(f"{name}: expected a boolean accepted field")
+        requests.append(json_line({"operation": "ports.validate", "input": case["input"]}))
+        expected_replies.append(json_line(expected))
+
+    result = run(adapter, [], b"".join(requests))
     if result.returncode != 0:
         raise ValueError(f"ports adapter returned {result.returncode}")
-    if result.stderr or result.stdout != expected:
-        raise ValueError("ports adapter did not match the frozen response bytes")
+    if result.stderr:
+        raise ValueError("ports adapter wrote to stderr")
+    replies = result.stdout.splitlines(keepends=True)
+    if len(replies) != len(cases):
+        raise ValueError(f"ports adapter returned {len(replies)} reply lines, expected {len(cases)}")
+    for name, actual, expected in zip(ids, replies, expected_replies):
+        if actual != expected:
+            raise ValueError(f"{name}: ports reply differs from the frozen bytes")
     return len(cases)
 
 

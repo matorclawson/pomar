@@ -15,6 +15,8 @@ Each invocation gets an empty temporary working directory, a fixture socket that
 
 ## Host-only port validation vectors
 
-`v1/cases/ports.json` freezes the first operation for the Rust conformance adapter. The reference is the retained Go port-policy implementation and its probe. This experimental policy has yet to land on main. The vectors neither install it nor open any ports.
+`v1/cases/ports.json` freezes the first operation for the Rust conformance adapter. The Go oracle is the retained source commit `09ee274ad1b7f26d676e15570d2dba8b1bb18ba3`, tree `5ad77b68ec428bbc3ed793d9f3af0aac183e862f`. In a separate checkout, verify both pins and build `./cmd/pomar-contract` from that source. The probe calls `portpolicy.Policy.Validate`. This experimental policy has yet to land on main. The vectors neither install it nor open any ports.
 
 Run the checker with `--ports-adapter /absolute/path/to/adapter`. The checker starts the adapter once and sends a JSON request line for each case with `operation` set to `ports.validate` and `input` holding the mode and port pairs. The adapter emits one compact JSON object per line on stdout with the boolean `accepted` and exits 0 after end of input. The checker requires the exact expected bytes and empty stderr. A rejected policy is represented by `false`. Diagnostic prose is outside this interface. The same vectors must pass against the retained Go probe and the Rust adapter. The operation has no store or persistent effects.
+
+Run `python3 scripts/test-check-cli-contract.py` to check that the runner rejects invalid port fixture protocols, missing replies and divergent output bytes.
