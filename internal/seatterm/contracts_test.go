@@ -1,0 +1,178 @@
+package seatterm
+
+import (
+	"bytes"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// contractBytes is bytes as contracts/v1 writes them: parts joined in order,
+// each a hex string or one byte repeated.
+type contractBytes []byte
+
+func (c *contractBytes) UnmarshalJSON(b []byte) error {
+	var parts []json.RawMessage
+	if err := json.Unmarshal(b, &parts); err != nil {
+		return err
+	}
+	out := []byte{}
+	for _, p := range parts {
+		var s string
+		if json.Unmarshal(p, &s) == nil {
+			d, err := hex.DecodeString(s)
+			if err != nil {
+				return err
+			}
+			out = append(out, d...)
+			continue
+		}
+		var r struct {
+			Repeat string
+			Count  int
+		}
+		if err := json.Unmarshal(p, &r); err != nil {
+			return err
+		}
+		d, err := hex.DecodeString(r.Repeat)
+		if err != nil || len(d) != 1 || r.Count < 1 {
+			return errors.New("a repeat is one byte, at least once")
+		}
+		out = append(out, bytes.Repeat(d, r.Count)...)
+	}
+	*c = out
+	return nil
+}
+
+// frameRule names this implementation's refusal. Contracts carry the rule,
+// never the text; only this runner reads the text.
+func frameRule(err error) string {
+	switch {
+	case err == io.EOF:
+		return "end"
+	case errors.Is(err, io.ErrUnexpectedEOF):
+		return "truncated"
+	}
+	m := err.Error()
+	for _, r := range []struct{ text, rule string }{
+		{"payload too large", "too_large"},
+		{"too long", "too_large"},
+		{"unknown frame type", "unknown_type"},
+		{"a close frame carries nothing", "close_not_empty"},
+		{"a resize frame carries", "bad_resize"},
+		{"is out of bounds", "out_of_bounds"},
+		{"isn't one JSON object", "bad_meta"},
+	} {
+		if strings.Contains(m, r.text) {
+			return r.rule
+		}
+	}
+	return "unnamed: " + m
+}
+
+func TestContractTerminalFrames(t *testing.T) {
+	raw, err := os.ReadFile("../../contracts/v1/terminal/frames.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases struct {
+		Decode []struct {
+			Name    string
+			Readers []int
+			Input   contractBytes
+			Want    struct {
+				Kind, Rule string
+				Payload    contractBytes
+				Left       int
+			}
+		}
+		Encode []struct {
+			Name, Kind string
+			Payload    contractBytes
+			Want       struct {
+				Rule  string
+				Bytes contractBytes
+			}
+		}
+		Messages []struct {
+			Name, Kind string
+			Message    json.RawMessage
+			Want       struct{ Bytes contractBytes }
+		}
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&cases); err != nil {
+		t.Fatal(err)
+	}
+	if len(cases.Decode) == 0 || len(cases.Encode) == 0 || len(cases.Messages) == 0 {
+		t.Fatal("a section of the contract is empty")
+	}
+	readers := map[int]func(io.Reader) (byte, []byte, error){1: ReadFrame, 2: ReadFrameV2}
+	for _, c := range cases.Decode {
+		if len(c.Readers) == 0 {
+			t.Errorf("%s: no reader", c.Name)
+		}
+		for _, v := range c.Readers {
+			read := readers[v]
+			if read == nil {
+				t.Fatalf("%s: no version %d", c.Name, v)
+			}
+			in := bytes.NewReader(c.Input)
+			kind, payload, err := read(in)
+			if c.Want.Rule != "" || err != nil {
+				got := ""
+				if err != nil {
+					got = frameRule(err)
+				}
+				if got != c.Want.Rule {
+					t.Errorf("%s (version %d): rule %q, want %q", c.Name, v, got, c.Want.Rule)
+				}
+				continue
+			}
+			if string(kind) != c.Want.Kind || !slices.Equal(payload, []byte(c.Want.Payload)) || in.Len() != c.Want.Left {
+				t.Errorf("%s (version %d): kind %q, %d payload bytes, %d left", c.Name, v, kind, len(payload), in.Len())
+			}
+		}
+	}
+	for _, c := range cases.Encode {
+		var out bytes.Buffer
+		err := WriteFrame(&out, c.Kind[0], c.Payload)
+		if c.Want.Rule != "" || err != nil {
+			got := ""
+			if err != nil {
+				got = frameRule(err)
+			}
+			if got != c.Want.Rule || out.Len() != 0 {
+				t.Errorf("%s: rule %q with %d bytes written, want %q", c.Name, got, out.Len(), c.Want.Rule)
+			}
+		} else if !bytes.Equal(out.Bytes(), c.Want.Bytes) {
+			t.Errorf("%s: wrote %x", c.Name, out.Bytes())
+		}
+	}
+	for _, c := range cases.Messages {
+		var v any
+		switch c.Kind[0] {
+		case Control:
+			v = &ControlMsg{}
+		case Presence:
+			v = &PresenceMsg{}
+		default:
+			t.Fatalf("%s: no message of kind %q", c.Name, c.Kind)
+		}
+		md := json.NewDecoder(bytes.NewReader(c.Message))
+		md.DisallowUnknownFields()
+		if err := md.Decode(v); err != nil {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
+		var out bytes.Buffer
+		if err := WriteMeta(&out, c.Kind[0], v); err != nil || !bytes.Equal(out.Bytes(), c.Want.Bytes) {
+			t.Errorf("%s: wrote %q, %v", c.Name, out.Bytes(), err)
+		}
+	}
+}
