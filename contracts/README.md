@@ -1,0 +1,20 @@
+# Pomar conformance
+
+The first Rust migration row freezes the observable behavior of Pomar's offline CLI dispatch. The current Go executable is the reference. Run the same cases against any candidate executable:
+
+```sh
+python3 scripts/check-cli-contract.py --candidate /absolute/path/to/go-pomar
+python3 scripts/check-cli-contract.py --candidate /absolute/path/to/rust-pomar --reference /absolute/path/to/go-pomar
+```
+
+Use binaries built with matching version and source metadata for the second command. The checker runs on macOS and Linux under Python 3.9 or later with no third-party modules. Run it against trusted local build outputs in an admitted test environment.
+
+The named JSON files in `v1/cases/` have ordered steps. Each step supplies an argument vector, an expected exit code and expectations for both streams. The checker captures stdout and stderr separately. The catalogue case checks the schema, required command names and documented exit-code keys. Alias steps compare the raw stdout bytes with the canonical step in the same case. With a reference binary, successful stdout is also compared byte for byte across implementations. Failed commands are compared by exit code and stream placement. Their diagnostic wording may vary.
+
+Each invocation gets an empty temporary working directory, a fixture socket that does not exist, and no inherited Pomar settings. It must leave that directory empty. These cases use no manager, runtime store or long-lived process, so there is no upgrade or rollback step for this row. Stateful rows will specify which store the second implementation opens after a switch in each direction, and the observations required after reopening.
+
+## Host-only port validation vectors
+
+`v1/cases/ports.json` freezes the first operation for the Rust conformance adapter. The reference is the retained Go port-policy implementation and its probe. This experimental policy has yet to land on main. The vectors neither install it nor open any ports.
+
+Run the checker with `--ports-adapter /absolute/path/to/adapter`. The checker starts the adapter once and sends a JSON request line for each case with `operation` set to `ports.validate` and `input` holding the mode and port pairs. The adapter emits one compact JSON object per line on stdout with the boolean `accepted` and exits 0 after end of input. The checker requires the exact expected bytes and empty stderr. A rejected policy is represented by `false`. Diagnostic prose is outside this interface. The same vectors must pass against the retained Go probe and the Rust adapter. The operation has no store or persistent effects.

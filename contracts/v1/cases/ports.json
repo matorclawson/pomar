@@ -1,0 +1,221 @@
+[
+  {
+    "id": "ports.valid",
+    "operation": "ports.validate",
+    "input": {
+      "mode": "host-only",
+      "ports": [
+        {
+          "host": 8080,
+          "guest": 80
+        }
+      ]
+    },
+    "expected": {
+      "accepted": true
+    }
+  },
+  {
+    "id": "ports.shared",
+    "operation": "ports.validate",
+    "input": {
+      "mode": "shared",
+      "ports": [
+        {
+          "host": 8080,
+          "guest": 80
+        }
+      ]
+    },
+    "expected": {
+      "accepted": false
+    }
+  },
+  {
+    "id": "ports.empty",
+    "operation": "ports.validate",
+    "input": {
+      "mode": "host-only",
+      "ports": []
+    },
+    "expected": {
+      "accepted": false
+    }
+  },
+  {
+    "id": "ports.privileged",
+    "operation": "ports.validate",
+    "input": {
+      "mode": "host-only",
+      "ports": [
+        {
+          "host": 80,
+          "guest": 80
+        }
+      ]
+    },
+    "expected": {
+      "accepted": false
+    }
+  },
+  {
+    "id": "ports.zero-guest",
+    "operation": "ports.validate",
+    "input": {
+      "mode": "host-only",
+      "ports": [
+        {
+          "host": 8080,
+          "guest": 0
+        }
+      ]
+    },
+    "expected": {
+      "accepted": false
+    }
+  },
+  {
+    "id": "ports.overflow",
+    "operation": "ports.validate",
+    "input": {
+      "mode": "host-only",
+      "ports": [
+        {
+          "host": 65536,
+          "guest": 80
+        }
+      ]
+    },
+    "expected": {
+      "accepted": false
+    }
+  },
+  {
+    "id": "ports.negative",
+    "operation": "ports.validate",
+    "input": {
+      "mode": "host-only",
+      "ports": [
+        {
+          "host": 8080,
+          "guest": -1
+        }
+      ]
+    },
+    "expected": {
+      "accepted": false
+    }
+  },
+  {
+    "id": "ports.duplicate",
+    "operation": "ports.validate",
+    "input": {
+      "mode": "host-only",
+      "ports": [
+        {
+          "host": 8080,
+          "guest": 80
+        },
+        {
+          "host": 8080,
+          "guest": 80
+        }
+      ]
+    },
+    "expected": {
+      "accepted": false
+    }
+  },
+  {
+    "id": "ports.too-many",
+    "operation": "ports.validate",
+    "input": {
+      "mode": "host-only",
+      "ports": [
+        {
+          "host": 8080,
+          "guest": 80
+        },
+        {
+          "host": 8081,
+          "guest": 80
+        },
+        {
+          "host": 8082,
+          "guest": 80
+        },
+        {
+          "host": 8083,
+          "guest": 80
+        },
+        {
+          "host": 8084,
+          "guest": 80
+        },
+        {
+          "host": 8085,
+          "guest": 80
+        },
+        {
+          "host": 8086,
+          "guest": 80
+        },
+        {
+          "host": 8087,
+          "guest": 80
+        },
+        {
+          "host": 8088,
+          "guest": 80
+        }
+      ]
+    },
+    "expected": {
+      "accepted": false
+    }
+  },
+  {
+    "id": "ports.inclusive-boundaries",
+    "operation": "ports.validate",
+    "input": {
+      "mode": "host-only",
+      "ports": [
+        {
+          "host": 1024,
+          "guest": 1
+        },
+        {
+          "host": 8080,
+          "guest": 80
+        },
+        {
+          "host": 8081,
+          "guest": 80
+        },
+        {
+          "host": 8082,
+          "guest": 80
+        },
+        {
+          "host": 8083,
+          "guest": 80
+        },
+        {
+          "host": 8084,
+          "guest": 80
+        },
+        {
+          "host": 8085,
+          "guest": 80
+        },
+        {
+          "host": 65535,
+          "guest": 65535
+        }
+      ]
+    },
+    "expected": {
+      "accepted": true
+    }
+  }
+]
