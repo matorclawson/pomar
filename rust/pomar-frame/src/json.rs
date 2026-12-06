@@ -17,7 +17,13 @@ enum Next {
 }
 
 pub(crate) fn valid(bytes: &[u8]) -> bool {
-    let mut at = 0;
+    value_end(bytes, 0) == Some(bytes.len())
+}
+
+/// The index past the one value that starts at `start`, and any space after
+/// it. Iterative, so nesting costs no stack, and nothing is built.
+pub(crate) fn value_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut at = start;
     // The closing byte of each open container.
     let mut open = Vec::new();
     let mut next = Next::Value;
@@ -25,9 +31,10 @@ pub(crate) fn valid(bytes: &[u8]) -> bool {
         while matches!(bytes.get(at), Some(b' ' | b'\t' | b'\r' | b'\n')) {
             at += 1;
         }
-        let Some(&byte) = bytes.get(at) else {
-            return matches!(next, Next::After) && open.is_empty();
-        };
+        if matches!(next, Next::After) && open.is_empty() {
+            return Some(at);
+        }
+        let byte = *bytes.get(at)?;
         match next {
             Next::FirstItem if byte == b']' => {
                 open.pop();
@@ -59,30 +66,30 @@ pub(crate) fn valid(bytes: &[u8]) -> bool {
                         b'n' => literal(bytes, at, b"null"),
                         _ => None,
                     };
-                    let Some(end) = end else { return false };
+                    let end = end?;
                     at = end;
                     next = Next::After;
                 }
             },
             Next::Name | Next::FirstName => {
                 if byte != b'"' {
-                    return false;
+                    return None;
                 }
                 let Some(mut end) = string(bytes, at) else {
-                    return false;
+                    return None;
                 };
                 while matches!(bytes.get(end), Some(b' ' | b'\t' | b'\r' | b'\n')) {
                     end += 1;
                 }
                 if bytes.get(end) != Some(&b':') {
-                    return false;
+                    return None;
                 }
                 at = end + 1;
                 next = Next::Value;
             }
             Next::After => {
                 let Some(&closing) = open.last() else {
-                    return false;
+                    return None;
                 };
                 if byte == closing {
                     open.pop();
@@ -93,7 +100,7 @@ pub(crate) fn valid(bytes: &[u8]) -> bool {
                         Next::Value
                     };
                 } else {
-                    return false;
+                    return None;
                 }
                 at += 1;
             }

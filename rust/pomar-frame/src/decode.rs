@@ -12,8 +12,11 @@
 //! - a lone surrogate escape reads as U+FFFD, and so does each byte of a
 //!   string that isn't UTF-8.
 //!
-//! What the reference does with an array element of the wrong type is not
-//! pinned by the contract: the element reads as empty and is reported.
+//! A list read where one was read already reuses its elements by position,
+//! so a null or a wrong-typed element keeps what was there.
+//!
+//! Nothing here recurses: a list is one level of text and nulls, and any other
+//! nested value is only measured, so no input costs more than its length.
 
 use crate::json;
 use crate::{AgentState, ControlMsg, PresenceMsg};
@@ -25,17 +28,22 @@ pub struct Decoded<T> {
     pub bad_field: bool,
 }
 
+/// A member's value. Only what a message can use is kept: a list is one level
+/// of text and nulls, and any other container is only measured, so nothing
+/// recurses and nothing nested is built, however deep the input.
 enum Value {
     Null,
-    Bool,
+    Other,
     Number(String),
     Text(String),
-    List(Vec<Value>),
-    Object(Vec<(String, Value)>),
+    List(Vec<Item>),
 }
 
-/// Far past what a meta frame's bound allows.
-const MAX_DEPTH: usize = 4096;
+enum Item {
+    Null,
+    Text(String),
+    Other,
+}
 
 fn skip_space(bytes: &[u8], mut at: usize) -> usize {
     while matches!(bytes.get(at), Some(b' ' | b'\t' | b'\r' | b'\n')) {
@@ -44,40 +52,25 @@ fn skip_space(bytes: &[u8], mut at: usize) -> usize {
     at
 }
 
-/// The value starting at `at` (after space), and the index past it.
-fn parse(bytes: &[u8], at: usize, depth: usize) -> Option<(Value, usize)> {
-    if depth > MAX_DEPTH {
-        return None;
-    }
-    let at = skip_space(bytes, at);
+/// A string's text, and the index past it.
+fn string(bytes: &[u8], at: usize) -> Option<(String, usize)> {
+    let end = json::string(bytes, at)?;
+    Some((unquote(&bytes[at + 1..end - 1]), end))
+}
+
+/// The member value starting at `at` (after space), and the index past it.
+fn value(bytes: &[u8], at: usize) -> Option<(Value, usize)> {
     match *bytes.get(at)? {
-        b'{' => {
-            let mut members = Vec::new();
-            let mut at = skip_space(bytes, at + 1);
-            if bytes.get(at) == Some(&b'}') {
-                return Some((Value::Object(members), at + 1));
-            }
-            loop {
-                at = skip_space(bytes, at);
-                if bytes.get(at) != Some(&b'"') {
-                    return None;
-                }
-                let end = json::string(bytes, at)?;
-                let name = unquote(&bytes[at + 1..end - 1]);
-                at = skip_space(bytes, end);
-                if bytes.get(at) != Some(&b':') {
-                    return None;
-                }
-                let (value, end) = parse(bytes, at + 1, depth + 1)?;
-                members.push((name, value));
-                at = skip_space(bytes, end);
-                match bytes.get(at)? {
-                    b',' => at += 1,
-                    b'}' => return Some((Value::Object(members), at + 1)),
-                    _ => return None,
-                }
-            }
+        b'"' => {
+            let (text, end) = string(bytes, at)?;
+            Some((Value::Text(text), end))
         }
+        b'-' | b'0'..=b'9' => {
+            let end = json::number(bytes, at)?;
+            let text = String::from_utf8_lossy(&bytes[at..end]).into_owned();
+            Some((Value::Number(text), end))
+        }
+        b'n' => Some((Value::Null, json::literal(bytes, at, b"null")?)),
         b'[' => {
             let mut items = Vec::new();
             let mut at = skip_space(bytes, at + 1);
@@ -85,8 +78,16 @@ fn parse(bytes: &[u8], at: usize, depth: usize) -> Option<(Value, usize)> {
                 return Some((Value::List(items), at + 1));
             }
             loop {
-                let (value, end) = parse(bytes, at, depth + 1)?;
-                items.push(value);
+                at = skip_space(bytes, at);
+                let (item, end) = match *bytes.get(at)? {
+                    b'"' => {
+                        let (text, end) = string(bytes, at)?;
+                        (Item::Text(text), end)
+                    }
+                    b'n' => (Item::Null, json::literal(bytes, at, b"null")?),
+                    _ => (Item::Other, json::value_end(bytes, at)?),
+                };
+                items.push(item);
                 at = skip_space(bytes, end);
                 match bytes.get(at)? {
                     b',' => at += 1,
@@ -95,19 +96,7 @@ fn parse(bytes: &[u8], at: usize, depth: usize) -> Option<(Value, usize)> {
                 }
             }
         }
-        b'"' => {
-            let end = json::string(bytes, at)?;
-            Some((Value::Text(unquote(&bytes[at + 1..end - 1])), end))
-        }
-        b'-' | b'0'..=b'9' => {
-            let end = json::number(bytes, at)?;
-            let text = String::from_utf8_lossy(&bytes[at..end]).into_owned();
-            Some((Value::Number(text), end))
-        }
-        b't' => Some((Value::Bool, json::literal(bytes, at, b"true")?)),
-        b'f' => Some((Value::Bool, json::literal(bytes, at, b"false")?)),
-        b'n' => Some((Value::Null, json::literal(bytes, at, b"null")?)),
-        _ => None,
+        _ => Some((Value::Other, json::value_end(bytes, at)?)),
     }
 }
 
@@ -228,19 +217,26 @@ fn count(slot: &mut u64, value: &Value, bad: &mut bool) {
     }
 }
 
+/// A list read into a slot that already holds one reuses its elements by
+/// position: an element that is null, or doesn't fit, keeps what was there.
 fn list(slot: &mut Option<Vec<String>>, value: &Value, bad: &mut bool) {
     match value {
         Value::Null => *slot = None,
         Value::List(items) => {
+            let before = slot.take().unwrap_or_default();
             *slot = Some(
                 items
                     .iter()
-                    .map(|item| match item {
-                        Value::Text(text) => text.clone(),
-                        Value::Null => String::new(),
-                        _ => {
-                            *bad = true;
-                            String::new()
+                    .enumerate()
+                    .map(|(index, item)| {
+                        let kept = before.get(index).cloned().unwrap_or_default();
+                        match item {
+                            Item::Text(text) => text.clone(),
+                            Item::Null => kept,
+                            Item::Other => {
+                                *bad = true;
+                                kept
+                            }
                         }
                     })
                     .collect(),
@@ -257,18 +253,52 @@ fn read<T>(
     mut member: impl FnMut(&mut T, &str, &Value, &mut bool),
 ) -> Decoded<T> {
     let mut bad = false;
-    match parse(payload, 0, 0) {
-        Some((Value::Object(members), end)) if skip_space(payload, end) == payload.len() => {
-            for (name, value) in &members {
-                member(&mut message, name, value, &mut bad);
-            }
-        }
-        // not a frame's payload: nothing is read
-        _ => bad = true,
+    if !members(payload, &mut |name, value| {
+        member(&mut message, name, value, &mut bad)
+    }) {
+        // not an object: nothing more is read
+        bad = true;
     }
     Decoded {
         message,
         bad_field: bad,
+    }
+}
+
+/// Calls `each` with every member of the object that is all of `bytes`, and
+/// says whether it was one. Members before a fault have been handed over.
+fn members(bytes: &[u8], each: &mut dyn FnMut(&str, &Value)) -> bool {
+    let mut at = skip_space(bytes, 0);
+    if bytes.get(at) != Some(&b'{') {
+        return false;
+    }
+    at = skip_space(bytes, at + 1);
+    if bytes.get(at) == Some(&b'}') {
+        return skip_space(bytes, at + 1) == bytes.len();
+    }
+    loop {
+        at = skip_space(bytes, at);
+        if bytes.get(at) != Some(&b'"') {
+            return false;
+        }
+        let Some((name, end)) = string(bytes, at) else {
+            return false;
+        };
+        at = skip_space(bytes, end);
+        if bytes.get(at) != Some(&b':') {
+            return false;
+        }
+        at = skip_space(bytes, at + 1);
+        let Some((value, end)) = value(bytes, at) else {
+            return false;
+        };
+        each(&name, &value);
+        at = skip_space(bytes, end);
+        match bytes.get(at) {
+            Some(b',') => at += 1,
+            Some(b'}') => return skip_space(bytes, at + 1) == bytes.len(),
+            _ => return false,
+        }
     }
 }
 
@@ -345,6 +375,29 @@ mod tests {
         assert_eq!(read(b"\\ud800\\u0041"), "\u{fffd}A");
         // two bytes of a cut-off character read as two replacements
         assert_eq!(read(b"a\xe2\x82b"), "a\u{fffd}\u{fffd}b");
+    }
+
+    #[test]
+    fn nesting_costs_no_stack() {
+        // far deeper than a frame can carry, in members nobody asked for
+        let depth = 1_000_000;
+        let nested = format!("{}{}", "[".repeat(depth), "]".repeat(depth));
+        let payload = format!("{{\"op\":\"take\",\"x\":{nested},\"y\":[{nested}]}}");
+        let read = read_control(payload.as_bytes());
+        assert_eq!(read.message.op, "take");
+        assert!(!read.bad_field);
+        let unclosed = format!("{{\"x\":{}", "[".repeat(depth));
+        assert!(read_control(unclosed.as_bytes()).bad_field);
+    }
+
+    #[test]
+    fn a_list_reuses_its_elements() {
+        let read = read_presence(br#"{"viewers":["a","b"],"viewers":[null,1]}"#);
+        assert_eq!(
+            read.message.viewers,
+            Some(vec!["a".to_owned(), "b".to_owned()])
+        );
+        assert!(read.bad_field);
     }
 
     #[test]
