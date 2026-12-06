@@ -1,0 +1,268 @@
+{
+ "size": [
+  60,
+  8
+ ],
+ "bound_ms": 5000,
+ "cases": [
+  {
+   "name": "what was typed before the key goes ahead of close",
+   "typed": "6162631d",
+   "before": [],
+   "hold": "none",
+   "released": false,
+   "close_releases": false,
+   "service": [],
+   "want": {
+    "detached": true,
+    "shown": "",
+    "sent": [
+     "720004003c0008",
+     "640003616263",
+     "780000"
+    ],
+    "closed": true
+   }
+  },
+  {
+   "name": "the key alone sends close and no data",
+   "typed": "1d",
+   "before": [],
+   "hold": "none",
+   "released": false,
+   "close_releases": false,
+   "service": [],
+   "want": {
+    "detached": true,
+    "shown": "",
+    "sent": [
+     "720004003c0008",
+     "780000"
+    ],
+    "closed": true
+   }
+  },
+  {
+   "name": "what follows the key in the same read is not sent",
+   "typed": "6162631d78797a",
+   "before": [],
+   "hold": "none",
+   "released": false,
+   "close_releases": false,
+   "service": [],
+   "want": {
+    "detached": true,
+    "shown": "",
+    "sent": [
+     "720004003c0008",
+     "640003616263",
+     "780000"
+    ],
+    "closed": true
+   }
+  },
+  {
+   "name": "the service hangs up before the close frame is written",
+   "typed": "6162631d",
+   "before": [],
+   "hold": "close",
+   "released": true,
+   "close_releases": false,
+   "service": [
+    "hangup"
+   ],
+   "want": {
+    "detached": true,
+    "shown": "",
+    "sent": [
+     "720004003c0008",
+     "640003616263",
+     "780000"
+    ],
+    "closed": true
+   }
+  },
+  {
+   "name": "the service closes before the close frame is written",
+   "typed": "6162631d",
+   "before": [],
+   "hold": "close",
+   "released": true,
+   "close_releases": false,
+   "service": [
+    "close"
+   ],
+   "want": {
+    "detached": true,
+    "shown": "",
+    "sent": [
+     "720004003c0008",
+     "640003616263",
+     "780000"
+    ],
+    "closed": true
+   }
+  },
+  {
+   "name": "output that arrives during the detach is read and not shown",
+   "typed": "6162631d",
+   "before": [],
+   "hold": "typed",
+   "released": true,
+   "close_releases": false,
+   "service": [
+    "output",
+    "output",
+    "output"
+   ],
+   "want": {
+    "detached": true,
+    "shown": "",
+    "sent": [
+     "720004003c0008",
+     "640003616263",
+     "780000"
+    ],
+    "closed": true
+   }
+  },
+  {
+   "name": "earlier input is never taken, service silent",
+   "typed": "6162631d",
+   "before": [],
+   "hold": "typed",
+   "released": false,
+   "close_releases": true,
+   "service": [],
+   "want": {
+    "detached": true,
+    "shown": "",
+    "closed": true
+   }
+  },
+  {
+   "name": "earlier input is never taken, service hangs up",
+   "typed": "6162631d",
+   "before": [],
+   "hold": "typed",
+   "released": false,
+   "close_releases": true,
+   "service": [
+    "hangup"
+   ],
+   "want": {
+    "detached": true,
+    "shown": "",
+    "closed": true
+   }
+  },
+  {
+   "name": "close is never taken, service silent",
+   "typed": "6162631d",
+   "before": [],
+   "hold": "close",
+   "released": false,
+   "close_releases": true,
+   "service": [],
+   "want": {
+    "detached": true,
+    "shown": "",
+    "closed": true
+   }
+  },
+  {
+   "name": "close is never taken, service hangs up, closing frees nothing",
+   "typed": "6162631d",
+   "before": [],
+   "hold": "close",
+   "released": false,
+   "close_releases": false,
+   "service": [
+    "hangup"
+   ],
+   "want": {
+    "detached": true,
+    "shown": "",
+    "closed": true
+   }
+  },
+  {
+   "name": "a hang-up without the key is not a detach",
+   "typed": "",
+   "before": [],
+   "hold": "none",
+   "released": false,
+   "close_releases": false,
+   "service": [
+    "hangup"
+   ],
+   "want": {
+    "detached": false,
+    "shown": "",
+    "sent": [
+     "720004003c0008"
+    ],
+    "closed": false
+   }
+  },
+  {
+   "name": "a close from the service without the key is not a detach",
+   "typed": "",
+   "before": [],
+   "hold": "none",
+   "released": false,
+   "close_releases": false,
+   "service": [
+    "close"
+   ],
+   "want": {
+    "detached": false,
+    "shown": "",
+    "sent": [
+     "720004003c0008"
+    ],
+    "closed": false
+   }
+  },
+  {
+   "name": "output before the key is shown, output during the detach is not",
+   "typed": "6162631d",
+   "before": [
+    "output"
+   ],
+   "hold": "typed",
+   "released": true,
+   "close_releases": false,
+   "service": [
+    "output"
+   ],
+   "want": {
+    "detached": true,
+    "shown": "6561726c79",
+    "closed": true,
+    "sent": [
+     "720004003c0008",
+     "640003616263",
+     "780000"
+    ]
+   }
+  },
+  {
+   "name": "a stream that ends late in the bound does not start it again",
+   "typed": "6162631d",
+   "before": [],
+   "hold": "close",
+   "released": false,
+   "close_releases": false,
+   "service": [
+    "most_of_bound",
+    "hangup"
+   ],
+   "want": {
+    "detached": true,
+    "shown": "",
+    "closed": true
+   }
+  }
+ ]
+}

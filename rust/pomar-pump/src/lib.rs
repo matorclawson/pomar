@@ -1,0 +1,318 @@
+//! The attach client's pump, corresponding to `Pump` and `PumpWith` in
+//! internal/sessiond/client.go: a local terminal carried over an attach
+//! stream until the session ends, the stream drops, or the detach key is
+//! typed. The detach behaviour is stated by
+//! `contracts/v1/terminal/detach.json`.
+//!
+//! Not ported yet: the `Safe` hook, which follows the output's parser state,
+//! and typed decoding of presence, state and control messages. Those hooks
+//! receive the frame's payload.
+
+use std::fmt;
+use std::io::{self, Read, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::Duration;
+
+use pomar_frame::{
+    read_frame, resize_payload, write_frame, write_meta, ControlMsg, FrameError, Message, Version,
+    CLOSE, CONTROL, DATA, MAX_COLS, MAX_ROWS, NOTICE, PRESENCE, RESIZE, STATE,
+};
+
+/// Typing this byte detaches. It is never sent.
+pub const DETACH_KEY: u8 = 0x1d;
+
+/// Bounds sending, after the detach key, what was typed before it and the
+/// close frame, counted from the key.
+pub const DETACH_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// An attach stream. Reads, writes and closes come from different threads,
+/// and closing must wake a read or write that is stuck on it, as closing a
+/// socket does.
+pub trait Stream: Send + Sync {
+    fn read(&self, buffer: &mut [u8]) -> io::Result<usize>;
+    /// Each call takes all of `bytes` or fails: a call that takes less
+    /// refuses the frame (see `pomar_frame::write_frame`).
+    fn write(&self, bytes: &[u8]) -> io::Result<usize>;
+    fn close(&self);
+}
+
+struct Wire<'a>(&'a dyn Stream);
+
+impl Read for Wire<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.0.read(buffer)
+    }
+}
+
+impl Write for Wire<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.write(bytes)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// What a pump hands its caller beside the screen. Each is called, on the
+/// pumping thread, as its frame comes. Any may be absent.
+#[derive(Default)]
+pub struct Hooks<'a> {
+    /// A notice's text.
+    pub notice: Option<Box<dyn FnMut(&[u8]) + 'a>>,
+    /// A presence frame's JSON object.
+    pub presence: Option<Box<dyn FnMut(&[u8]) + 'a>>,
+    /// A state frame's JSON object.
+    pub state: Option<Box<dyn FnMut(&[u8]) + 'a>>,
+    /// A control frame's JSON object.
+    pub control: Option<Box<dyn FnMut(&[u8]) + 'a>>,
+    /// The caller's control requests (`op` request, take or release), sent to
+    /// the session.
+    pub requests: Option<Receiver<ControlMsg>>,
+    /// Replaces [`DETACH_TIMEOUT`] in a test.
+    #[doc(hidden)]
+    pub detach_wait: Option<Duration>,
+}
+
+#[derive(Debug)]
+pub enum PumpError {
+    Frame(FrameError),
+    Io(io::Error),
+}
+
+impl fmt::Display for PumpError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Frame(error) => error.fmt(f),
+            Self::Io(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for PumpError {}
+
+impl From<FrameError> for PumpError {
+    fn from(error: FrameError) -> Self {
+        Self::Frame(error)
+    }
+}
+
+impl From<io::Error> for PumpError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+#[derive(Default)]
+struct Phase {
+    /// The writes of the detach are over.
+    detached: bool,
+    /// They outlasted their bound.
+    expired: bool,
+    /// The bound is no longer needed.
+    cancelled: bool,
+}
+
+struct Shared {
+    stream: Arc<dyn Stream>,
+    /// One frame is written at a time.
+    writing: Mutex<()>,
+    /// Set before anything of the detach is written, because the service may
+    /// hang up as soon as it has the close frame, before that write returns.
+    detaching: AtomicBool,
+    phase: Mutex<Phase>,
+    changed: Condvar,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Shared {
+    fn send(&self, kind: u8, payload: &[u8]) -> Result<(), FrameError> {
+        let _writing = lock(&self.writing);
+        write_frame(&mut Wire(&*self.stream), kind, payload)
+    }
+
+    fn send_request(&self, request: ControlMsg) -> Result<(), FrameError> {
+        let message = Message::Control(ControlMsg {
+            op: request.op,
+            ..ControlMsg::default()
+        });
+        let _writing = lock(&self.writing);
+        write_meta(&mut Wire(&*self.stream), &message)
+    }
+
+    fn set(&self, change: impl FnOnce(&mut Phase)) {
+        change(&mut lock(&self.phase));
+        self.changed.notify_all();
+    }
+
+    fn over(&self) -> bool {
+        let phase = lock(&self.phase);
+        phase.detached || phase.expired
+    }
+
+    fn wait_over(&self) {
+        let phase = lock(&self.phase);
+        drop(
+            self.changed
+                .wait_while(phase, |p| !(p.detached || p.expired))
+                .unwrap_or_else(PoisonError::into_inner),
+        );
+    }
+
+    /// A service that stops reading can't hold the caller: past the bound the
+    /// stream is closed, under the writes and the read.
+    fn expire_after(&self, wait: Duration) {
+        let phase = lock(&self.phase);
+        let (mut phase, timeout) = self
+            .changed
+            .wait_timeout_while(phase, wait, |p| !p.cancelled)
+            .unwrap_or_else(PoisonError::into_inner);
+        if timeout.timed_out() {
+            phase.expired = true;
+            drop(phase);
+            self.changed.notify_all();
+            self.stream.close();
+        }
+    }
+}
+
+fn read_input(shared: &Shared, input: &mut dyn Read, wait: Duration) {
+    let mut buffer = [0; 4096];
+    loop {
+        let (count, ended) = match input.read(&mut buffer) {
+            Ok(count) => (count, count == 0),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => (0, true),
+        };
+        if let Some(key) = buffer[..count].iter().position(|&b| b == DETACH_KEY) {
+            shared.detaching.store(true, Ordering::SeqCst);
+            thread::scope(|scope| {
+                scope.spawn(|| shared.expire_after(wait));
+                if key > 0 {
+                    let _ = shared.send(DATA, &buffer[..key]);
+                }
+                let _ = shared.send(CLOSE, &[]);
+                shared.set(|p| p.detached = true);
+                shared.stream.close();
+                shared.set(|p| p.cancelled = true);
+            });
+            return;
+        }
+        if count > 0 && shared.send(DATA, &buffer[..count]).is_err() {
+            return;
+        }
+        if ended {
+            let _ = shared.send(CLOSE, &[]);
+            return;
+        }
+    }
+}
+
+/// Carries a local terminal over `stream`: the window size first, then input,
+/// each size change, and the session's screen to `out`, until the session
+/// ends, the stream drops, or the detach key is typed. The detach key is
+/// never sent. Returns whether the client detached by its key.
+///
+/// `input` is read on a thread of its own that outlives the call if nothing
+/// more is typed, as the reference's does.
+pub fn pump(
+    stream: Arc<dyn Stream>,
+    input: impl Read + Send + 'static,
+    out: &mut impl Write,
+    cols: u16,
+    rows: u16,
+    resizes: Option<Receiver<(u16, u16)>>,
+    mut hooks: Hooks<'_>,
+) -> Result<bool, PumpError> {
+    let shared = Arc::new(Shared {
+        stream,
+        writing: Mutex::new(()),
+        detaching: AtomicBool::new(false),
+        phase: Mutex::new(Phase::default()),
+        changed: Condvar::new(),
+    });
+    shared.send(RESIZE, &resize_payload(cols, rows))?;
+    let wait = hooks.detach_wait.unwrap_or(DETACH_TIMEOUT);
+    let stop = Arc::new(AtomicBool::new(false));
+    {
+        let shared = Arc::clone(&shared);
+        let mut input = input;
+        thread::spawn(move || read_input(&shared, &mut input, wait));
+    }
+    if let Some(resizes) = resizes {
+        let shared = Arc::clone(&shared);
+        thread::spawn(move || {
+            for (cols, rows) in resizes {
+                if (1..=MAX_COLS).contains(&cols)
+                    && (1..=MAX_ROWS).contains(&rows)
+                    && shared.send(RESIZE, &resize_payload(cols, rows)).is_err()
+                {
+                    return;
+                }
+            }
+        });
+    }
+    if let Some(requests) = hooks.requests.take() {
+        let shared = Arc::clone(&shared);
+        let stop = Arc::clone(&stop);
+        thread::spawn(move || loop {
+            match requests.recv_timeout(Duration::from_millis(20)) {
+                Ok(request) => {
+                    if shared.send_request(request).is_err() {
+                        return;
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) if !stop.load(Ordering::SeqCst) => {}
+                Err(_) => return,
+            }
+        });
+    }
+    let result = relay(&shared, out, &mut hooks);
+    stop.store(true, Ordering::SeqCst);
+    result
+}
+
+fn relay(shared: &Shared, out: &mut impl Write, hooks: &mut Hooks<'_>) -> Result<bool, PumpError> {
+    loop {
+        let got = read_frame(&mut Wire(&*shared.stream), Version::V2);
+        if shared.detaching.load(Ordering::SeqCst) {
+            // Whatever was read, or failed to be, the person detached. Let what
+            // they typed before the key, and the close, go out, within the
+            // bound even if closing the stream doesn't free a stuck write.
+            match got {
+                Ok(frame) if frame.kind != CLOSE => {
+                    if !shared.over() {
+                        continue; // keep draining, so the service can keep reading
+                    }
+                }
+                _ => shared.wait_over(),
+            }
+            return Ok(true);
+        }
+        let frame = match got {
+            Err(FrameError::End) => return Ok(false),
+            Err(error) => return Err(error.into()),
+            Ok(frame) if frame.kind == CLOSE => return Ok(false),
+            Ok(frame) => frame,
+        };
+        match frame.kind {
+            DATA => out.write_all(&frame.payload)?,
+            NOTICE => call(&mut hooks.notice, &frame.payload),
+            PRESENCE => call(&mut hooks.presence, &frame.payload),
+            STATE => call(&mut hooks.state, &frame.payload),
+            CONTROL => call(&mut hooks.control, &frame.payload),
+            _ => {}
+        }
+    }
+}
+
+fn call(hook: &mut Option<Box<dyn FnMut(&[u8]) + '_>>, payload: &[u8]) {
+    if let Some(hook) = hook {
+        hook(payload);
+    }
+}

@@ -48,3 +48,20 @@ replies, snapshots) is not ported.
 ```sh
 cargo test --locked --manifest-path rust/Cargo.toml -p pomar-termstate
 ```
+
+# Attach pump
+
+`pomar-pump` carries a local terminal over an attach stream: the window size,
+input, size changes and the session's screen, with the detach key and its
+bounded shutdown. `contracts/v1/terminal/detach.json` states the detach; the
+crate runs all of its cases. It is a library with no caller yet.
+
+Not ported yet: the hook that follows the output's parser state, and typed
+decoding of presence, state and control messages (the hooks get the JSON
+object). The stream trait is the seam for a socket: its calls must each take
+all they are given, and closing it must wake a stuck read or write.
+
+```sh
+cargo test --locked --manifest-path rust/Cargo.toml -p pomar-pump
+```
+
