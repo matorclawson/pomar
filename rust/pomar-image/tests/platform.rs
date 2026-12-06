@@ -1,4 +1,6 @@
-use pomar_image::platform::{classify_platform, Platform, PlatformRole};
+use pomar_image::platform::{
+    classify_platform, unsupported_platform_error, Platform, PlatformRole,
+};
 use serde_json::Value;
 
 #[test]
@@ -27,5 +29,13 @@ fn portable_platform_roles() {
             "{}",
             case["id"]
         );
+        if expected == PlatformRole::Unsupported {
+            assert_eq!(
+                unsupported_platform_error(platform.as_ref()),
+                case["diagnostic"].as_str().unwrap(),
+                "{}",
+                case["id"]
+            );
+        }
     }
 }

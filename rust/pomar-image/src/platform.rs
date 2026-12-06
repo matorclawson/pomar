@@ -25,3 +25,13 @@ pub fn classify_platform(platform: Option<&Platform<'_>>) -> PlatformRole {
         _ => PlatformRole::Unsupported,
     }
 }
+
+/// Formats the OCI index walker's error for a rejected platform descriptor.
+pub fn unsupported_platform_error(platform: Option<&Platform<'_>>) -> String {
+    let name = match platform {
+        None => String::from("none stated"),
+        Some(p) if p.variant.is_empty() => format!("{}/{}", p.os, p.architecture),
+        Some(p) => format!("{}/{}/{}", p.os, p.architecture, p.variant),
+    };
+    format!("ocilayout: a manifest for another platform ({name}) is in the layout; only linux/arm64 is loaded")
+}

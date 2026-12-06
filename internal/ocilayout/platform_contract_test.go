@@ -3,7 +3,6 @@ package ocilayout
 import (
 	"encoding/json"
 	"os"
-	"strings"
 	"testing"
 )
 
@@ -13,9 +12,10 @@ func TestPortablePlatformRole(t *testing.T) {
 		t.Fatal(err)
 	}
 	var cases []struct {
-		ID       string
-		Platform json.RawMessage
-		Role     string
+		ID         string
+		Platform   json.RawMessage
+		Role       string
+		Diagnostic string
 	}
 	if err := json.Unmarshal(data, &cases); err != nil || len(cases) == 0 {
 		t.Fatalf("invalid fixtures: %v", err)
@@ -43,8 +43,8 @@ func TestPortablePlatformRole(t *testing.T) {
 			l.root(idx)
 			report, err := Check(l.dir, image.Digest)
 			if c.Role == "unsupported" {
-				if err == nil || !strings.Contains(err.Error(), "a manifest for another platform") {
-					t.Fatalf("expected unsupported-platform refusal, got %v", err)
+				if err == nil || err.Error() != c.Diagnostic {
+					t.Fatalf("got %v, want %q", err, c.Diagnostic)
 				}
 				return
 			}
