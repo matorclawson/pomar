@@ -1,0 +1,74 @@
+{
+  "schema": "pomar.agent-lifecycle-evidence/v1",
+  "go_reference": {
+    "commit": "443aa8a6d4e7be954181b96c7b6bd6c4a69b0df9",
+    "tree": "57a3583f53ee399c93e4429deb7ae83da6f9668b",
+    "path": "internal/agentenv/evidence_projection.go",
+    "blob": "0bf79011560a903348dcf7abb38bd3f9735d4c27"
+  },
+  "cases": [
+    {
+      "id": "error-keeps-zero-code-and-false-retry",
+      "method": "error",
+      "params_utf8": "{\"threadId\":\"t\",\"turnId\":\"u\",\"error\":{\"code\":0,\"data\":\"SYNTHETIC\"},\"willRetry\":false}",
+      "want": {
+        "params_utf8": "{\"error\":{\"code\":0,\"message\":\"provider error; private diagnostic details omitted\"},\"threadId\":\"t\",\"turnId\":\"u\",\"willRetry\":false}",
+        "params_sha256": "171020adbc0aaacb70685a2c43c879453ed2d2eaba82af407c6201d5ddf37e72"
+      }
+    },
+    {
+      "id": "digest-covers-original-whitespace",
+      "method": "error",
+      "params_utf8": "{ \"threadId\":\"t\",\"turnId\":\"u\",\"error\":{\"code\":0,\"data\":\"SYNTHETIC\"},\"willRetry\":false }",
+      "want": {
+        "params_utf8": "{\"error\":{\"code\":0,\"message\":\"provider error; private diagnostic details omitted\"},\"threadId\":\"t\",\"turnId\":\"u\",\"willRetry\":false}",
+        "params_sha256": "ec2592a6496ea4795af3d4334de54bd257d84f27499a7e61dc7a4dfd53af8de3"
+      }
+    },
+    {
+      "id": "error-omits-null-diagnostics",
+      "method": "error",
+      "params_utf8": "{\"error\":{\"code\":null},\"willRetry\":null}",
+      "want": {
+        "params_utf8": "{\"error\":{\"message\":\"provider error; private diagnostic details omitted\"}}",
+        "params_sha256": "40c1bdbf50611610d740a82c4c0172c2c71fd4037545c1182c216f06e1e21773"
+      }
+    },
+    {
+      "id": "error-omits-overflow-code-and-nonboolean-retry",
+      "method": "error",
+      "params_utf8": "{\"error\":{\"code\":9223372036854775808},\"willRetry\":\"false\"}",
+      "want": {
+        "params_utf8": "{\"error\":{\"message\":\"provider error; private diagnostic details omitted\"}}",
+        "params_sha256": "e37619eeff4d4da9db3b1ce7ce8fa51b338354078b9d1facaa09510200d000a9"
+      }
+    },
+    {
+      "id": "turn-start-keeps-nested-identity",
+      "method": "turn/started",
+      "params_utf8": "{\"threadId\":\"t\",\"turn\":{\"id\":\"u\",\"metadata\":\"SYNTHETIC\"}}",
+      "want": {
+        "params_utf8": "{\"threadId\":\"t\",\"turn\":{\"id\":\"u\"}}",
+        "params_sha256": "7e1f761e0dcdf466dde3849429b2646515c40bef45a95d0f03d4f12378e9652d"
+      }
+    },
+    {
+      "id": "turn-completion-keeps-status-and-identity",
+      "method": "turn/completed",
+      "params_utf8": "{\"threadId\":\"t\",\"turn\":{\"id\":\"u\",\"status\":\"failed\",\"error\":\"SYNTHETIC\"}}",
+      "want": {
+        "params_utf8": "{\"threadId\":\"t\",\"turn\":{\"id\":\"u\",\"status\":\"failed\"}}",
+        "params_sha256": "21c361165af5039792ee3175b06c8ccdb33bf0cb62fc1e3c67072d290aa0e557"
+      }
+    },
+    {
+      "id": "item-event-uses-existing-byte-pass-through",
+      "method": "item/completed",
+      "params_utf8": "{ \"item\":{\"id\":\"example\",\"text\":\"SYNTHETIC ITEM\"}, \"threadId\":\"t\",\"turnId\":\"u\" }",
+      "want": {
+        "params_utf8": "{ \"item\":{\"id\":\"example\",\"text\":\"SYNTHETIC ITEM\"}, \"threadId\":\"t\",\"turnId\":\"u\" }",
+        "params_sha256": ""
+      }
+    }
+  ]
+}
