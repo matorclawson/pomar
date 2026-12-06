@@ -29,4 +29,5 @@ A type is judged after its payload is read, so an unknown type cut short is `tru
 
 Some accepted cases are ones a stricter JSON library refuses (bytes that aren't UTF-8 inside a string, lone surrogate escapes, numbers no float holds, deep nesting). They state what the current reader does.
 
-The Go implementation runs these in `internal/seatterm/contracts_test.go`.
+The Go implementation runs these in `internal/seatterm/contracts_test.go`, and
+the Rust one in `rust/pomar-frame/tests/contracts.rs`.

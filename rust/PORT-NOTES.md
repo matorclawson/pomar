@@ -15,3 +15,19 @@ python3 scripts/check-cli-contract.py --ports-adapter rust/target/debug/pomar-co
 The checker compares the complete response stream byte for byte against the
 checked-in contract. See [Pomar conformance](../contracts/README.md) for how
 maintainers validate the same vectors against the independently pinned Go probe.
+
+# Terminal frame codec
+
+`pomar-frame` reads and writes the `pomar-terminal/v1` and `pomar-terminal/v2`
+frames and writes the version 2 meta messages. It is a library: no running
+process uses it, so there is nothing to switch or roll back yet. It does not
+decode meta messages into their types.
+
+A Rust string is always UTF-8, so a meta message with other bytes in a string
+can be read as a frame but cannot be built for writing.
+
+With the pinned Rust toolchain:
+
+```sh
+cargo test --locked --manifest-path rust/Cargo.toml -p pomar-frame
+```
