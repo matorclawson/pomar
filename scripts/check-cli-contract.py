@@ -98,7 +98,7 @@ def json_line(value):
     return json.dumps(value, separators=(",", ":")).encode() + b"\n"
 
 
-def check_ports(path, adapter):
+def check_ports(path, adapter, argv=()):
     cases = json.loads(path.read_bytes())
     ids = [case["id"] for case in cases]
     if not ids or len(ids) != len(set(ids)):
@@ -117,7 +117,7 @@ def check_ports(path, adapter):
         requests.append(json_line({"operation": "ports.validate", "input": case["input"]}))
         expected_replies.append(json_line(expected))
 
-    result = run(adapter, [], b"".join(requests))
+    result = run(adapter, argv, b"".join(requests))
     if result.returncode != 0:
         raise ValueError(f"ports adapter returned {result.returncode}")
     if result.stderr:
@@ -131,13 +131,42 @@ def check_ports(path, adapter):
     return len(cases)
 
 
+REQUIRED_PORTS = {
+    "ports.valid", "ports.shared", "ports.empty", "ports.privileged", "ports.zero-guest",
+    "ports.overflow", "ports.negative", "ports.duplicate", "ports.too-many", "ports.inclusive-boundaries",
+}
+
+
+def check_port_suite(adapter, argv=()):
+    path = CASES / "ports.json"
+    missing = REQUIRED_PORTS - {c["id"] for c in json.loads(path.read_bytes())}
+    if missing:
+        raise ValueError(f"missing required port cases: {sorted(missing)}")
+    count = check_ports(path, adapter, argv)
+    vectors = json.loads((CASES / "ports-decoder.json").read_bytes())
+    required = {"duplicate", "variant", "nested-duplicate", "unicode-variant", "bad-utf8", "recovery"}
+    ids = [v["id"] for v in vectors]
+    if required - set(ids) or len(ids) != len(set(ids)) or ids[-1] != "recovery":
+        raise ValueError("incomplete decoder recovery sequence")
+    lines = [bytes.fromhex(v["line_hex"]) for v in vectors]
+    if any(b"\n" in line for line in lines):
+        raise ValueError("decoder fixture spans multiple lines")
+    expected = [json_line({"error": "invalid_request"}) for _ in lines[:-1]]
+    expected.append(json_line({"accepted": True}))
+    result = run(adapter, argv, b"\n".join(lines) + b"\n")
+    if result.returncode or result.stderr or result.stdout != b"".join(expected):
+        raise ValueError("decoder refusal/recovery stream differs")
+    print(f"PASS ports ({count} policy cases, {len(lines)} decoder lines)")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--candidate", type=Path)
     parser.add_argument("--reference", type=Path)
     parser.add_argument("--ports-adapter", type=Path)
+    parser.add_argument("--ports-oracle", type=Path, help="pinned Go probe behind its gate-only input boundary")
     options = parser.parse_args()
-    if options.candidate is None and options.ports_adapter is None:
+    if options.candidate is None and options.ports_adapter is None and options.ports_oracle is None:
         parser.error("provide --candidate, --ports-adapter, or both")
     if options.reference and options.candidate is None:
         parser.error("--reference requires --candidate")
@@ -152,7 +181,10 @@ def main():
                 print(f"PASS {path.stem} ({check_case(path, candidate, reference)} steps)")
         if options.ports_adapter:
             adapter = options.ports_adapter.resolve(strict=True)
-            print(f"PASS ports ({check_ports(CASES / 'ports.json', adapter)} cases)")
+            check_port_suite(adapter)
+        if options.ports_oracle:
+            boundary = Path(__file__).resolve().with_name("ports-oracle-boundary.py")
+            check_port_suite(sys.executable, [str(boundary), str(options.ports_oracle.resolve(strict=True))])
     except (KeyError, OSError, TypeError, ValueError, subprocess.TimeoutExpired) as error:
         print(f"FAIL {error}", file=sys.stderr)
         return 1

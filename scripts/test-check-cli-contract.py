@@ -34,6 +34,13 @@ class PortCheckerTests(unittest.TestCase):
     def test_accepts_frozen_bytes(self):
         self.assertEqual(self.check(b'{"accepted":false}\n{"accepted":true}\n'), 2)
 
+    def test_suite_requires_all_policy_vectors(self):
+        checker = runpy.run_path(str(Path(__file__).with_name("check-cli-contract.py")))["check_port_suite"]
+        self.fixture.write_text(json.dumps(self.cases), encoding="utf-8")
+        with patch.dict(checker.__globals__, {"CASES": self.fixture.parent}):
+            with self.assertRaisesRegex(ValueError, "missing required port cases"):
+                checker(Path("unused"))
+
     def test_refuses_wrong_operation(self):
         self.cases[0]["operation"] = "different.operation"
         with self.assertRaisesRegex(ValueError, "first: expected ports.validate"):

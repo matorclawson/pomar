@@ -1,24 +1,17 @@
+mod decoder;
+
 use std::io::{self, BufRead, Read, Write};
 use std::process::ExitCode;
 
 use serde_json::Value;
 
-fn field<'a>(object: &'a Value, key: &str) -> Option<&'a Value> {
-    object.get(key).or_else(|| {
-        object
-            .as_object()?
-            .iter()
-            .find_map(|(name, value)| name.eq_ignore_ascii_case(key).then_some(value))
-    })
-}
-
 fn port_number(port: &Value, key: &str) -> Option<u16> {
-    u16::try_from(field(port, key)?.as_u64()?).ok()
+    u16::try_from(port.get(key)?.as_u64()?).ok()
 }
 
 fn ports_accepted(input: &Value) -> Option<bool> {
-    let mode = field(input, "mode")?.as_str()?;
-    let entries = field(input, "ports")?.as_array()?;
+    let mode = input.get("mode")?.as_str()?;
+    let entries = input.get("ports")?.as_array()?;
     if !(1..=8).contains(&entries.len()) {
         return Some(false);
     }
@@ -30,13 +23,13 @@ fn ports_accepted(input: &Value) -> Option<bool> {
 }
 
 fn reply(line: &[u8]) -> &'static str {
-    let request = match serde_json::from_slice::<Value>(line) {
-        Ok(value) if value.is_object() || value.is_null() => value,
+    let request = match decoder::request(line) {
+        Some(value) if value.is_object() || value.is_null() => value,
         _ => return r#"{"error":"invalid_request"}"#,
     };
-    match field(&request, "operation") {
+    match request.get("operation") {
         Some(Value::String(operation)) if operation == "ports.validate" => {
-            if field(&request, "input").and_then(ports_accepted) == Some(true) {
+            if request.get("input").and_then(ports_accepted) == Some(true) {
                 r#"{"accepted":true}"#
             } else {
                 r#"{"accepted":false}"#
@@ -61,10 +54,10 @@ fn run(input: &mut impl BufRead, output: &mut impl Write) -> io::Result<()> {
             return Ok(());
         }
         if line.len() == LIMIT && line.last() != Some(&b'\n') {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "request line too long",
-            ));
+            input.skip_until(b'\n')?;
+            writeln!(output, r#"{{"error":"invalid_request"}}"#)?;
+            output.flush()?;
+            continue;
         }
         writeln!(output, "{}", reply(&line))?;
         output.flush()?;
