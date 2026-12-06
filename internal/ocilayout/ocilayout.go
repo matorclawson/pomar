@@ -259,13 +259,13 @@ func (w *walker) walk() (*Report, error) {
 		for i := range idx.Manifests {
 			d := idx.Manifests[i]
 			p := d.Platform
-			switch classifyPlatform(p) {
-			case platformImage:
+			switch {
+			case p != nil && p.OS == "linux" && p.Architecture == "arm64" && (p.Variant == "" || p.Variant == "v8"):
 				if arm64 != nil {
 					return nil, errors.New("ocilayout: more than one linux/arm64 manifest")
 				}
 				arm64 = &idx.Manifests[i]
-			case platformAttestation:
+			case p != nil && p.OS == "unknown" && p.Architecture == "unknown":
 				// An attestation manifest: it and its blobs are checked (and
 				// copied, when staging) like any others, but it is never an
 				// image and its layers are not read as a filesystem.
@@ -608,27 +608,6 @@ func parseOSRelease(b []byte) map[string]string {
 		}
 	}
 	return out
-}
-
-type platformRole string
-
-const (
-	platformImage       platformRole = "image"
-	platformAttestation platformRole = "attestation"
-	platformUnsupported platformRole = "unsupported"
-)
-
-// classifyPlatform selects the index walker's handling of a descriptor.
-// Every selected descriptor still goes through its usual content checks.
-func classifyPlatform(p *Platform) platformRole {
-	switch {
-	case p != nil && p.OS == "linux" && p.Architecture == "arm64" && (p.Variant == "" || p.Variant == "v8"):
-		return platformImage
-	case p != nil && p.OS == "unknown" && p.Architecture == "unknown":
-		return platformAttestation
-	default:
-		return platformUnsupported
-	}
 }
 
 func platformString(p *Platform) string {
