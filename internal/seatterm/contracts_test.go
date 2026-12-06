@@ -49,14 +49,14 @@ func (c *contractBytes) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// shortWriter takes at most the next count of each write call.
-type shortWriter struct {
+// takingWriter takes at most the next count of each write call.
+type takingWriter struct {
 	takes []int
 	got   bytes.Buffer
 	over  bool
 }
 
-func (w *shortWriter) Write(p []byte) (int, error) {
+func (w *takingWriter) Write(p []byte) (int, error) {
 	if len(w.takes) == 0 {
 		w.over = true
 		return 0, errors.New("one write too many")
@@ -188,7 +188,7 @@ func TestContractTerminalFrames(t *testing.T) {
 		}
 	}
 	for _, c := range cases.Writes {
-		out := &shortWriter{takes: c.Takes}
+		out := &takingWriter{takes: c.Takes}
 		got := ""
 		if err := WriteFrame(out, c.Kind[0], c.Payload); err != nil {
 			got = frameRule(err)
