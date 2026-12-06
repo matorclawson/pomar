@@ -92,18 +92,19 @@ func (l *layout) root(d Descriptor) {
 // stored with the given media type, gzipped if it says so) and returns the
 // manifest's descriptor.
 type imageOpts struct {
-	os, arch    string
+	platform    *Platform
 	env         []string
 	gzip        bool
 	wrongDiffID bool
 }
 
 func (l *layout) image(o imageOpts, layers ...[]byte) Descriptor {
-	if o.os == "" {
-		o.os, o.arch = "linux", "arm64"
+	if o.platform == nil {
+		o.platform = &Platform{OS: "linux", Architecture: "arm64"}
 	}
 	var cfg config
-	cfg.OS, cfg.Architecture, cfg.Config.Env = o.os, o.arch, o.env
+	cfg.OS, cfg.Architecture, cfg.Variant = o.platform.OS, o.platform.Architecture, o.platform.Variant
+	cfg.Config.Env = o.env
 	cfg.RootFS.Type = "layers"
 	var descs []Descriptor
 	for _, raw := range layers {
@@ -185,7 +186,7 @@ func TestAnotherPinIsRefused(t *testing.T) {
 
 func TestAnAmd64ConfigIsRefused(t *testing.T) {
 	l := newLayout(t)
-	m := l.image(imageOpts{os: "linux", arch: "amd64"}, tarOf(t, osRelease))
+	m := l.image(imageOpts{platform: &Platform{OS: "linux", Architecture: "amd64"}}, tarOf(t, osRelease))
 	l.root(m)
 	_, err := Check(l.dir, m.Digest)
 	if !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "linux/amd64, not linux/arm64") {
@@ -196,7 +197,7 @@ func TestAnAmd64ConfigIsRefused(t *testing.T) {
 func TestAnotherPlatformInTheIndexIsRefused(t *testing.T) {
 	l := newLayout(t)
 	m := arm64(l.image(imageOpts{}, tarOf(t, osRelease)))
-	other := l.image(imageOpts{os: "linux", arch: "amd64"}, tarOf(t, osRelease))
+	other := l.image(imageOpts{platform: &Platform{OS: "linux", Architecture: "amd64"}}, tarOf(t, osRelease))
 	other.Platform = &Platform{OS: "linux", Architecture: "amd64"}
 	l.root(l.json(OCIIndex, index{MediaType: OCIIndex, Manifests: []Descriptor{m, other}}))
 	_, err := Check(l.dir, m.Digest)
