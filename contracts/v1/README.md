@@ -38,7 +38,7 @@ the Rust one in `rust/pomar-frame/tests/contracts.rs`.
 
 A version 2 meta frame's payload is one JSON object (see `bad_meta`). Each case here reads one into the message of its `kind` (`c` control, `p` presence, `s` agent state) from the JSON text `input`.
 
-- `want.bytes` is the message that results, written as `messages` writes it. Writing it shows every member, empty ones included.
+- `want.bytes` is the message that results, written as `messages` writes it: a member that is empty or zero is left out where the writer leaves it out, so `{}` and an explicit empty member read alike.
 - `want.rule` is `bad_field` if a member's value doesn't fit its member (a number where text goes, a fraction or a negative or a too-large number where a count goes, quotes around a count). The members around the bad one are still read, and `bytes` shows them: the session service acts on a control request's `op` even when another member of the same frame is bad.
 
-Names match without regard to case, a repeated name takes the last, a name nobody asked for is ignored, and `null` leaves a member as it was. A lone surrogate escape reads as U+FFFD.
+Names match without regard to case. A member that is given again takes the last value that fits, in the input's order, whatever case its name is in. A name nobody asked for is ignored. `null` leaves a text or count as it was, and empties a list. A lone surrogate escape reads as U+FFFD.

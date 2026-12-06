@@ -265,6 +265,11 @@ func TestContractMetaDecode(t *testing.T) {
 		default:
 			t.Fatalf("%s: no message of kind %q", c.Name, c.Kind)
 		}
+		// the frame check comes first, so a bad_field is never invalid JSON
+		in := append([]byte{c.Kind[0], byte(len(c.Input) >> 8), byte(len(c.Input))}, c.Input...)
+		if _, _, err := ReadFrameV2(bytes.NewReader(in)); err != nil {
+			t.Fatalf("%s: the input is not a frame: %v", c.Name, err)
+		}
 		rule := ""
 		if err := json.Unmarshal([]byte(c.Input), v); err != nil {
 			rule = "bad_field"

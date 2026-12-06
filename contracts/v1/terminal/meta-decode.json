@@ -62,6 +62,27 @@
    }
   },
   {
+   "name": "control: null after a value keeps the value",
+   "kind": "c",
+   "input": "{\"op\":\"take\",\"epoch\":4,\"op\":null,\"epoch\":null}",
+   "want": {
+    "bytes": [
+     "6300177b226f70223a2274616b65222c2265706f6368223a347d"
+    ]
+   }
+  },
+  {
+   "name": "control: a later repeat that doesn't fit keeps the earlier value",
+   "kind": "c",
+   "input": "{\"op\":\"take\",\"op\":1}",
+   "want": {
+    "rule": "bad_field",
+    "bytes": [
+     "63000d7b226f70223a2274616b65227d"
+    ]
+   }
+  },
+  {
    "name": "control: the largest epoch",
    "kind": "c",
    "input": "{\"epoch\":18446744073709551615}",
@@ -179,6 +200,16 @@
    }
   },
   {
+   "name": "presence: null empties a viewer list read earlier",
+   "kind": "p",
+   "input": "{\"viewers\":[\"a\"],\"viewers\":null}",
+   "want": {
+    "bytes": [
+     "7000307b2273657373696f6e223a22222c2276696577657273223a6e756c6c2c2265706f6368223a302c22796f75223a22227d"
+    ]
+   }
+  },
+  {
    "name": "presence: an empty viewer list",
    "kind": "p",
    "input": "{\"session\":\"s\",\"viewers\":[],\"you\":\"viewer\"}",
@@ -236,6 +267,26 @@
    "want": {
     "bytes": [
      "7300417b227374617465223a2272756e6e696e67222c22736571223a302c2273746174655f736571223a352c2261636365707465645f696e707574223a226f702d31227d"
+    ]
+   }
+  },
+  {
+   "name": "state: a repeated name of another case takes the later, in input order",
+   "kind": "s",
+   "input": "{\"state\":\"idle\",\"STATE\":\"running\"}",
+   "want": {
+    "bytes": [
+     "7300297b227374617465223a2272756e6e696e67222c22736571223a302c2273746174655f736571223a307d"
+    ]
+   }
+  },
+  {
+   "name": "state: the input's order decides, not the case",
+   "kind": "s",
+   "input": "{\"STATE\":\"running\",\"state\":\"idle\"}",
+   "want": {
+    "bytes": [
+     "7300267b227374617465223a2269646c65222c22736571223a302c2273746174655f736571223a307d"
     ]
    }
   },
