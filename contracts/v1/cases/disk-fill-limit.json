@@ -1,0 +1,92 @@
+[
+  {
+    "input_hex": "39390a",
+    "percent": 99,
+    "accepted": true
+  },
+  {
+    "input_hex": "3835",
+    "percent": 85,
+    "accepted": true
+  },
+  {
+    "input_hex": "31",
+    "percent": 1,
+    "accepted": true
+  },
+  {
+    "input_hex": "203938200a",
+    "percent": 98,
+    "accepted": true
+  },
+  {
+    "input_hex": "3030303130",
+    "percent": 10,
+    "accepted": true
+  },
+  {
+    "input_hex": "e280833935e28083",
+    "percent": 95,
+    "accepted": true
+  },
+  {
+    "input_hex": "3030303030303030303030303030303030303030303030303030303030303939",
+    "percent": 99,
+    "accepted": true
+  },
+  {
+    "input_hex": "",
+    "percent": 85,
+    "accepted": false
+  },
+  {
+    "input_hex": "30",
+    "percent": 85,
+    "accepted": false
+  },
+  {
+    "input_hex": "313030",
+    "percent": 85,
+    "accepted": false
+  },
+  {
+    "input_hex": "2d31",
+    "percent": 85,
+    "accepted": false
+  },
+  {
+    "input_hex": "2b3939",
+    "percent": 85,
+    "accepted": false
+  },
+  {
+    "input_hex": "3939203835",
+    "percent": 85,
+    "accepted": false
+  },
+  {
+    "input_hex": "393978",
+    "percent": 85,
+    "accepted": false
+  },
+  {
+    "input_hex": "393939393939393939393939393939393939393939393939393939393939393939",
+    "percent": 85,
+    "accepted": false
+  },
+  {
+    "input_hex": "303030303030303030303030303030303030303030303030303030303030303939",
+    "percent": 85,
+    "accepted": false
+  },
+  {
+    "input_hex": "efbc99efbc99",
+    "percent": 85,
+    "accepted": false
+  },
+  {
+    "input_hex": "ff3939",
+    "percent": 85,
+    "accepted": false
+  }
+]
