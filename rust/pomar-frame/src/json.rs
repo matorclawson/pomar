@@ -102,7 +102,7 @@ pub(crate) fn valid(bytes: &[u8]) -> bool {
 }
 
 /// The index past the string that starts at `at`.
-fn string(bytes: &[u8], at: usize) -> Option<usize> {
+pub(crate) fn string(bytes: &[u8], at: usize) -> Option<usize> {
     let mut at = at + 1;
     loop {
         match *bytes.get(at)? {
@@ -133,7 +133,7 @@ fn digits(bytes: &[u8], at: usize) -> Option<usize> {
 }
 
 /// The index past the number that starts at `at`.
-fn number(bytes: &[u8], at: usize) -> Option<usize> {
+pub(crate) fn number(bytes: &[u8], at: usize) -> Option<usize> {
     let mut at = at + usize::from(bytes.get(at) == Some(&b'-'));
     at = if bytes.get(at) == Some(&b'0') {
         at + 1
@@ -151,7 +151,7 @@ fn number(bytes: &[u8], at: usize) -> Option<usize> {
     Some(at)
 }
 
-fn literal(bytes: &[u8], at: usize, word: &[u8]) -> Option<usize> {
+pub(crate) fn literal(bytes: &[u8], at: usize, word: &[u8]) -> Option<usize> {
     bytes
         .get(at..)?
         .starts_with(word)
