@@ -58,6 +58,8 @@ pub enum FrameError {
     BadResize,
     OutOfBounds,
     BadMeta,
+    /// A write call took less than it was given.
+    ShortWrite,
     Io(io::Error),
 }
 
@@ -73,6 +75,7 @@ impl FrameError {
             Self::BadResize => "bad_resize",
             Self::OutOfBounds => "out_of_bounds",
             Self::BadMeta => "bad_meta",
+            Self::ShortWrite => "short_write",
             Self::Io(_) => return None,
         })
     }
@@ -155,8 +158,13 @@ pub fn read_frame(input: &mut (impl Read + ?Sized), version: Version) -> Result<
     Ok(Frame { kind, payload })
 }
 
-/// Writes one frame: the header, then the payload if there is one. Only the
-/// size is checked.
+/// Writes one frame: one write call for the header, then one for the payload
+/// if there is one. Only the size is checked.
+///
+/// A call that takes less than it was given refuses the frame, and nothing is
+/// retried, an interrupted call included. A stream that may take part of a
+/// write, such as a socket, must be wrapped by the caller so that each call
+/// completes or fails.
 pub fn write_frame(
     output: &mut (impl Write + ?Sized),
     kind: u8,
@@ -167,13 +175,19 @@ pub fn write_frame(
     }
     let length = u16::try_from(payload.len()).map_err(|_| FrameError::TooLarge)?;
     let [high, low] = length.to_be_bytes();
-    output
-        .write_all(&[kind, high, low])
-        .map_err(FrameError::Io)?;
+    put(output, &[kind, high, low])?;
     if !payload.is_empty() {
-        output.write_all(payload).map_err(FrameError::Io)?;
+        put(output, payload)?;
     }
     Ok(())
+}
+
+fn put(output: &mut (impl Write + ?Sized), bytes: &[u8]) -> Result<(), FrameError> {
+    match output.write(bytes) {
+        Ok(count) if count == bytes.len() => Ok(()),
+        Ok(_) => Err(FrameError::ShortWrite),
+        Err(error) => Err(FrameError::Io(error)),
+    }
 }
 
 /// A resize frame's payload.
