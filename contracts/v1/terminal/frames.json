@@ -1074,6 +1074,52 @@
    "want": {
     "rule": "too_large"
    }
+  },
+  {
+   "name": "a reason escapes quotes, backslashes and control bytes, not slash or delete",
+   "kind": "c",
+   "message": {
+    "event": "refused",
+    "reason": "\u0000\u0001\b\t\n\u000b\f\r\u001f\"\\/\u007f"
+   },
+   "want": {
+    "bytes": [
+     "6300477b226576656e74223a2272656675736564222c22726561736f6e223a225c75303030305c75303030315c625c745c6e5c75303030625c665c725c75303031665c225c5c2f7f227d"
+    ]
+   }
+  },
+  {
+   "name": "text outside ASCII is written as itself, except the two line separators",
+   "kind": "c",
+   "message": {
+    "event": "refused",
+    "reason": "\u00e9\u2028\u2029\ud83d\ude00\ufffd"
+   },
+   "want": {
+    "bytes": [
+     "6300347b226576656e74223a2272656675736564222c22726561736f6e223a22c3a95c75323032385c7532303239f09f9880efbfbd227d"
+    ]
+   }
+  },
+  {
+   "name": "presence lists viewers in the order given, repeats kept",
+   "kind": "p",
+   "message": {
+    "session": "a\"b",
+    "viewers": [
+     "uid:2",
+     "uid:1",
+     "uid:1"
+    ],
+    "controller": "<c>",
+    "epoch": 18446744073709551615,
+    "you": "viewer"
+   },
+   "want": {
+    "bytes": [
+     "70007f7b2273657373696f6e223a22615c2262222c2276696577657273223a5b227569643a32222c227569643a31222c227569643a31225d2c22636f6e74726f6c6c6572223a225c7530303363635c7530303365222c2265706f6368223a31383434363734343037333730393535313631352c22796f75223a22766965776572227d"
+    ]
+   }
   }
  ]
 }
