@@ -57,5 +57,19 @@
     "expected_hex": {
       "ID": "ff80"
     }
+  },
+  {
+    "id": "terminal-invalid-after-space",
+    "input_hex": "49443d7820ff",
+    "expected_hex": {
+      "ID": "7820ff"
+    }
+  },
+  {
+    "id": "unicode-space-after-invalid",
+    "input_hex": "49443d7820ffe28083",
+    "expected_hex": {
+      "ID": "7820ff"
+    }
   }
 ]
