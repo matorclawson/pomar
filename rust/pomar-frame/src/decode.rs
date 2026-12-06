@@ -12,8 +12,9 @@
 //! - a lone surrogate escape reads as U+FFFD, and so does each byte of a
 //!   string that isn't UTF-8.
 //!
-//! A list read where one was read already reuses its elements by position,
-//! so a null or a wrong-typed element keeps what was there.
+//! A list read where one was read already reuses its storage by position, so
+//! a null or a wrong-typed element keeps what was there, even past a shorter
+//! list read in between; only null or an empty list starts afresh.
 //!
 //! Nothing here recurses: a list is one level of text and nulls, and any other
 //! nested value is only measured, so no input costs more than its length.
@@ -217,30 +218,33 @@ fn count(slot: &mut u64, value: &Value, bad: &mut bool) {
     }
 }
 
-/// A list read into a slot that already holds one reuses its elements by
-/// position: an element that is null, or doesn't fit, keeps what was there.
-fn list(slot: &mut Option<Vec<String>>, value: &Value, bad: &mut bool) {
+/// A list read where one was read already reuses the storage by position: a
+/// slot keeps its text where the new element is null or doesn't fit, and slots
+/// past a shorter list are kept for a later longer one. Only null, or an empty
+/// list, starts storage afresh. `storage` is that storage, `slot` what is
+/// read.
+fn list(slot: &mut Option<Vec<String>>, storage: &mut Vec<String>, value: &Value, bad: &mut bool) {
     match value {
-        Value::Null => *slot = None,
+        Value::Null => {
+            *slot = None;
+            storage.clear();
+        }
+        Value::List(items) if items.is_empty() => {
+            *slot = Some(Vec::new());
+            storage.clear();
+        }
         Value::List(items) => {
-            let before = slot.take().unwrap_or_default();
-            *slot = Some(
-                items
-                    .iter()
-                    .enumerate()
-                    .map(|(index, item)| {
-                        let kept = before.get(index).cloned().unwrap_or_default();
-                        match item {
-                            Item::Text(text) => text.clone(),
-                            Item::Null => kept,
-                            Item::Other => {
-                                *bad = true;
-                                kept
-                            }
-                        }
-                    })
-                    .collect(),
-            );
+            if storage.len() < items.len() {
+                storage.resize(items.len(), String::new());
+            }
+            for (kept, item) in storage.iter_mut().zip(items) {
+                match item {
+                    Item::Text(text) => kept.clone_from(text),
+                    Item::Null => {}
+                    Item::Other => *bad = true,
+                }
+            }
+            *slot = Some(storage[..items.len()].to_vec());
         }
         _ => *bad = true,
     }
@@ -319,11 +323,12 @@ pub fn read_control(payload: &[u8]) -> Decoded<ControlMsg> {
 
 /// A presence frame's payload.
 pub fn read_presence(payload: &[u8]) -> Decoded<PresenceMsg> {
+    let mut storage = Vec::new();
     read(payload, PresenceMsg::default(), |m, name, value, bad| {
         if named(name, "session") {
             text(&mut m.session, value, bad);
         } else if named(name, "viewers") {
-            list(&mut m.viewers, value, bad);
+            list(&mut m.viewers, &mut storage, value, bad);
         } else if named(name, "controller") {
             text(&mut m.controller, value, bad);
         } else if named(name, "epoch") {
@@ -388,6 +393,22 @@ mod tests {
         assert!(!read.bad_field);
         let unclosed = format!("{{\"x\":{}", "[".repeat(depth));
         assert!(read_control(unclosed.as_bytes()).bad_field);
+    }
+
+    #[test]
+    fn a_list_keeps_its_storage_past_a_shorter_one() {
+        let read = read_presence(
+            br#"{"viewers":["a","b","c"],"viewers":["x"],"viewers":[null,null,null]}"#,
+        );
+        assert_eq!(
+            read.message.viewers,
+            Some(vec!["x".into(), "b".into(), "c".into()])
+        );
+        let read = read_presence(br#"{"viewers":["a","b"],"viewers":[],"viewers":[null,null]}"#);
+        assert_eq!(
+            read.message.viewers,
+            Some(vec![String::new(), String::new()])
+        );
     }
 
     #[test]
