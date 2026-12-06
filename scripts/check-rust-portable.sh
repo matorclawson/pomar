@@ -24,7 +24,7 @@ go version
 (cd rust && cargo --version && rustc --version)
 (cd "$oracle" && go build -mod=readonly -o "$work/go-oracle" ./cmd/pomar-contract)
 go build -mod=readonly -o "$work/go-cli" ./cmd/pomar
-go test -mod=readonly ./internal/hostpolicy ./internal/ocilayout ./internal/seatterm ./cmd/pomar-shim
+go test -mod=readonly ./internal/capacity ./internal/hostpolicy ./internal/ocilayout ./internal/seatterm ./cmd/pomar-shim
 export CARGO_TARGET_DIR="$work/target"
 unset POMAR_BUILD_SOURCE POMAR_BUILD_VERSION
 (cd rust && cargo build --locked --workspace && cargo test --locked --workspace)

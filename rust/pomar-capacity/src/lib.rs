@@ -1,4 +1,6 @@
-//! Parsing for bytes already obtained by the trusted host policy reader.
+//! Portable capacity calculations and host policy parsing.
+
+pub mod host;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct DiskLimit {

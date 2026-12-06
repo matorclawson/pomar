@@ -1,0 +1,210 @@
+[
+  {
+    "id": "smaller",
+    "hardware": [
+      16,
+      51539607552
+    ],
+    "available": [
+      14,
+      42949672960
+    ],
+    "request": [
+      12,
+      25769803776
+    ],
+    "error": null
+  },
+  {
+    "id": "exact",
+    "hardware": [
+      16,
+      51539607552
+    ],
+    "available": [
+      14,
+      42949672960
+    ],
+    "request": [
+      14,
+      42949672960
+    ],
+    "error": null
+  },
+  {
+    "id": "one-byte",
+    "hardware": [
+      3,
+      8589934593
+    ],
+    "available": [
+      1,
+      1
+    ],
+    "request": [
+      1,
+      1
+    ],
+    "error": null
+  },
+  {
+    "id": "reserve-only",
+    "hardware": [
+      2,
+      8589934592
+    ],
+    "available": [
+      0,
+      0
+    ],
+    "request": [
+      1,
+      1
+    ],
+    "error": "capacity: a budget of 1 vCPU and 0.0 GiB exceeds the host after the reserve (0 vCPU, 0.0 GiB)"
+  },
+  {
+    "id": "below-reserve",
+    "hardware": [
+      1,
+      1073741824
+    ],
+    "available": [
+      0,
+      0
+    ],
+    "request": [
+      1,
+      1073741824
+    ],
+    "error": "capacity: a budget of 1 vCPU and 1.0 GiB exceeds the host after the reserve (0 vCPU, 0.0 GiB)"
+  },
+  {
+    "id": "cpu-only-short",
+    "hardware": [
+      2,
+      51539607552
+    ],
+    "available": [
+      0,
+      42949672960
+    ],
+    "request": [
+      1,
+      1073741824
+    ],
+    "error": "capacity: a budget of 1 vCPU and 1.0 GiB exceeds the host after the reserve (0 vCPU, 40.0 GiB)"
+  },
+  {
+    "id": "memory-only-short",
+    "hardware": [
+      16,
+      7516192768
+    ],
+    "available": [
+      14,
+      0
+    ],
+    "request": [
+      1,
+      1073741824
+    ],
+    "error": "capacity: a budget of 1 vCPU and 1.0 GiB exceeds the host after the reserve (14 vCPU, 0.0 GiB)"
+  },
+  {
+    "id": "cpu-over",
+    "hardware": [
+      16,
+      51539607552
+    ],
+    "available": [
+      14,
+      42949672960
+    ],
+    "request": [
+      15,
+      1073741824
+    ],
+    "error": "capacity: a budget of 15 vCPU and 1.0 GiB exceeds the host after the reserve (14 vCPU, 40.0 GiB)"
+  },
+  {
+    "id": "one-byte-over",
+    "hardware": [
+      16,
+      51539607552
+    ],
+    "available": [
+      14,
+      42949672960
+    ],
+    "request": [
+      14,
+      42949672961
+    ],
+    "error": "capacity: a budget of 14 vCPU and 40.0 GiB exceeds the host after the reserve (14 vCPU, 40.0 GiB)"
+  },
+  {
+    "id": "invalid-0-1",
+    "hardware": [
+      16,
+      51539607552
+    ],
+    "available": [
+      14,
+      42949672960
+    ],
+    "request": [
+      0,
+      1
+    ],
+    "error": "capacity: a budget needs vCPUs and memory (0, 1)"
+  },
+  {
+    "id": "invalid-1-0",
+    "hardware": [
+      16,
+      51539607552
+    ],
+    "available": [
+      14,
+      42949672960
+    ],
+    "request": [
+      1,
+      0
+    ],
+    "error": "capacity: a budget needs vCPUs and memory (1, 0)"
+  },
+  {
+    "id": "invalid--1-1",
+    "hardware": [
+      16,
+      51539607552
+    ],
+    "available": [
+      14,
+      42949672960
+    ],
+    "request": [
+      -1,
+      1
+    ],
+    "error": "capacity: a budget needs vCPUs and memory (-1, 1)"
+  },
+  {
+    "id": "invalid-15--1",
+    "hardware": [
+      16,
+      51539607552
+    ],
+    "available": [
+      14,
+      42949672960
+    ],
+    "request": [
+      15,
+      -1
+    ],
+    "error": "capacity: a budget needs vCPUs and memory (15, -1)"
+  }
+]
