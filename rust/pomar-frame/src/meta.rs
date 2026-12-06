@@ -20,7 +20,8 @@ pub struct ControlMsg {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct PresenceMsg {
     pub session: String,
-    pub viewers: Vec<String>,
+    /// `None` is written as `null`, `Some` of nothing as `[]`.
+    pub viewers: Option<Vec<String>>,
     pub controller: String,
     pub epoch: u64,
     pub you: String,
@@ -60,7 +61,7 @@ pub fn write_meta(output: &mut (impl Write + ?Sized), message: &Message) -> Resu
         }
         Message::Presence(m) => {
             object.text("session", &m.session);
-            object.list("viewers", &m.viewers);
+            object.list("viewers", m.viewers.as_deref());
             object.optional_text("controller", &m.controller);
             object.number("epoch", m.epoch);
             object.text("you", &m.you);
@@ -112,8 +113,12 @@ impl Object {
         self.0.push_str(&value.to_string());
     }
 
-    fn list(&mut self, name: &str, values: &[String]) {
+    fn list(&mut self, name: &str, values: Option<&[String]>) {
         self.name(name);
+        let Some(values) = values else {
+            self.0.push_str("null");
+            return;
+        };
         self.0.push('[');
         for (index, value) in values.iter().enumerate() {
             if index > 0 {
