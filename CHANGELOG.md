@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added an offline Rust adapter for the host-only TCP port policy and
+  portable CLI and port-policy contract checks.
 - Relicensed Dreamhuggers-owned Pomar code and documentation from Apache-2.0
   to MIT under the Pomar rights record dated 22 November 2026
   (SHA-256 `2ef5e29dbefd4db0cafd57f23277b6b5f77f44dbf5e75bdd4dc77d0a707dc45c`).
