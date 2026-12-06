@@ -1,0 +1,27 @@
+//! Classification of the platform declared by an OCI index descriptor.
+
+pub struct Platform<'a> {
+    pub os: &'a str,
+    pub architecture: &'a str,
+    pub variant: &'a str,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PlatformRole {
+    Image,
+    Attestation,
+    Unsupported,
+}
+
+/// Describes how to handle the descriptor during traversal. A role by itself
+/// says nothing about the integrity of the referenced manifest or blobs.
+pub fn classify_platform(platform: Option<&Platform<'_>>) -> PlatformRole {
+    let Some(p) = platform else {
+        return PlatformRole::Unsupported;
+    };
+    match (p.os, p.architecture, p.variant) {
+        ("linux", "arm64", "" | "v8") => PlatformRole::Image,
+        ("unknown", "unknown", _) => PlatformRole::Attestation,
+        _ => PlatformRole::Unsupported,
+    }
+}

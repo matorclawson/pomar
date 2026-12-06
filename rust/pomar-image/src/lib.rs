@@ -110,3 +110,4 @@ mod tests {
 }
 
 pub mod os_release;
+pub mod platform;
