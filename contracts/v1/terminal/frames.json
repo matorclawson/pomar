@@ -932,6 +932,101 @@
    }
   }
  ],
+ "writes": [
+  {
+   "name": "the header and the payload are one write each",
+   "kind": "d",
+   "payload": [
+    "6869"
+   ],
+   "takes": [
+    3,
+    2
+   ],
+   "want": {
+    "written": [
+     "6400026869"
+    ]
+   }
+  },
+  {
+   "name": "an empty payload is not written",
+   "kind": "x",
+   "payload": [],
+   "takes": [
+    3
+   ],
+   "want": {
+    "written": [
+     "780000"
+    ]
+   }
+  },
+  {
+   "name": "a header taken short is not retried",
+   "kind": "d",
+   "payload": [
+    "6869"
+   ],
+   "takes": [
+    2
+   ],
+   "want": {
+    "rule": "short_write",
+    "written": [
+     "6400"
+    ]
+   }
+  },
+  {
+   "name": "a header not taken at all is not retried",
+   "kind": "d",
+   "payload": [
+    "6869"
+   ],
+   "takes": [
+    0
+   ],
+   "want": {
+    "rule": "short_write",
+    "written": []
+   }
+  },
+  {
+   "name": "a payload taken short is not retried",
+   "kind": "d",
+   "payload": [
+    "6869"
+   ],
+   "takes": [
+    3,
+    1
+   ],
+   "want": {
+    "rule": "short_write",
+    "written": [
+     "64000268"
+    ]
+   }
+  },
+  {
+   "name": "a payload not taken at all is not retried",
+   "kind": "d",
+   "payload": [
+    "6869"
+   ],
+   "takes": [
+    3,
+    0
+   ],
+   "want": {
+    "rule": "short_write",
+    "written": [
+     "640002"
+    ]
+   }
+  }
+ ],
  "messages": [
   {
    "name": "control request",
@@ -1118,6 +1213,21 @@
    "want": {
     "bytes": [
      "70007f7b2273657373696f6e223a22615c2262222c2276696577657273223a5b227569643a32222c227569643a31222c227569643a31225d2c22636f6e74726f6c6c6572223a225c7530303363635c7530303365222c2265706f6368223a31383434363734343037333730393535313631352c22796f75223a22766965776572227d"
+    ]
+   }
+  },
+  {
+   "name": "presence with no viewer list writes null",
+   "kind": "p",
+   "message": {
+    "session": "s",
+    "viewers": null,
+    "epoch": 0,
+    "you": "viewer"
+   },
+   "want": {
+    "bytes": [
+     "7000377b2273657373696f6e223a2273222c2276696577657273223a6e756c6c2c2265706f6368223a302c22796f75223a22766965776572227d"
     ]
    }
   }

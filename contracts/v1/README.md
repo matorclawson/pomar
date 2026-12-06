@@ -10,6 +10,7 @@ A frame is one type byte, a two-byte big-endian payload length, and the payload.
 
 - `decode`: each reader named in `readers` (1, 2) reads one frame from `input`. `want` is the frame's `kind` and `payload`, or the `rule` that refuses it, and either way `left`, the bytes the reader leaves unread.
 - `encode`: writing `kind` and `payload` gives `want.bytes`, or is refused by `want.rule`. The writer checks only the size.
+- `writes`: writing `kind` and `payload` to a stream whose successive write calls take at most the counts in `takes`. `want.written` is all the stream took, with `want.rule` if the frame is refused. The writer makes exactly as many calls as there are counts.
 - `messages`: writing `message` as a version 2 frame of `kind` gives exactly `want.bytes`, or is refused by `want.rule` with nothing written. The encoded JSON is bounded at 4096 bytes.
 
 Rules:
@@ -24,6 +25,7 @@ Rules:
 | `bad_resize` | a resize payload that isn't four bytes |
 | `out_of_bounds` | a window size outside the bounds |
 | `bad_meta` | a version 2 meta payload that isn't one JSON object |
+| `short_write` | a write call took less than it was given; it isn't retried |
 
 A type is judged after its payload is read, so an unknown type cut short is `truncated`; a length over 32768 is `too_large` for any type that has no smaller bound.
 

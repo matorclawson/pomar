@@ -49,6 +49,24 @@ func (c *contractBytes) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// shortWriter takes at most the next count of each write call.
+type shortWriter struct {
+	takes []int
+	got   bytes.Buffer
+	over  bool
+}
+
+func (w *shortWriter) Write(p []byte) (int, error) {
+	if len(w.takes) == 0 {
+		w.over = true
+		return 0, errors.New("one write too many")
+	}
+	n := min(w.takes[0], len(p))
+	w.takes = w.takes[1:]
+	w.got.Write(p[:n])
+	return n, nil
+}
+
 // frameRule names this implementation's refusal. Contracts carry the rule,
 // never the text; only this runner reads the text.
 func frameRule(err error) string {
@@ -57,6 +75,8 @@ func frameRule(err error) string {
 		return "end"
 	case errors.Is(err, io.ErrUnexpectedEOF):
 		return "truncated"
+	case errors.Is(err, io.ErrShortWrite):
+		return "short_write"
 	}
 	m := err.Error()
 	for _, r := range []struct{ text, rule string }{
@@ -99,6 +119,15 @@ func TestContractTerminalFrames(t *testing.T) {
 				Bytes contractBytes
 			}
 		}
+		Writes []struct {
+			Name, Kind string
+			Payload    contractBytes
+			Takes      []int
+			Want       struct {
+				Rule    string
+				Written contractBytes
+			}
+		}
 		Messages []struct {
 			Name, Kind string
 			Message    json.RawMessage
@@ -113,7 +142,7 @@ func TestContractTerminalFrames(t *testing.T) {
 	if err := d.Decode(&cases); err != nil {
 		t.Fatal(err)
 	}
-	if len(cases.Decode) == 0 || len(cases.Encode) == 0 || len(cases.Messages) == 0 {
+	if len(cases.Decode) == 0 || len(cases.Encode) == 0 || len(cases.Writes) == 0 || len(cases.Messages) == 0 {
 		t.Fatal("a section of the contract is empty")
 	}
 	readers := map[int]func(io.Reader) (byte, []byte, error){1: ReadFrame, 2: ReadFrameV2}
@@ -156,6 +185,16 @@ func TestContractTerminalFrames(t *testing.T) {
 			}
 		} else if !bytes.Equal(out.Bytes(), c.Want.Bytes) {
 			t.Errorf("%s: wrote %x", c.Name, out.Bytes())
+		}
+	}
+	for _, c := range cases.Writes {
+		out := &shortWriter{takes: c.Takes}
+		got := ""
+		if err := WriteFrame(out, c.Kind[0], c.Payload); err != nil {
+			got = frameRule(err)
+		}
+		if got != c.Want.Rule || !bytes.Equal(out.got.Bytes(), c.Want.Written) || out.over || len(out.takes) != 0 {
+			t.Errorf("%s: rule %q, took %x, %d calls unmade, too many %t", c.Name, got, out.got.Bytes(), len(out.takes), out.over)
 		}
 	}
 	for _, c := range cases.Messages {
