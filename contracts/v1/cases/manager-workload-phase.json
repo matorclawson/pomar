@@ -1,0 +1,125 @@
+[
+  {
+    "id": "empty-window",
+    "window": "",
+    "partial": false,
+    "expected": null
+  },
+  {
+    "id": "ordinary-output",
+    "window": "building outputs",
+    "partial": false,
+    "expected": null
+  },
+  {
+    "id": "marker-dependencies",
+    "window": "POMAR_PROGRESS_V1 {\"phase\":\"DEPENDENCIES\",\"sequence\":1}",
+    "partial": false,
+    "expected": {
+      "phase": "DEPENDENCIES",
+      "sequence": 1,
+      "source": "UNTRUSTED_WORKLOAD_LOG",
+      "coverage": "TAIL_WINDOW"
+    }
+  },
+  {
+    "id": "marker-validation",
+    "window": "POMAR_PROGRESS_V1 {\"phase\":\"VALIDATION\",\"sequence\":1}",
+    "partial": false,
+    "expected": {
+      "phase": "VALIDATION",
+      "sequence": 1,
+      "source": "UNTRUSTED_WORKLOAD_LOG",
+      "coverage": "TAIL_WINDOW"
+    }
+  },
+  {
+    "id": "marker-build",
+    "window": "POMAR_PROGRESS_V1 {\"phase\":\"BUILD\",\"sequence\":1}",
+    "partial": false,
+    "expected": {
+      "phase": "BUILD",
+      "sequence": 1,
+      "source": "UNTRUSTED_WORKLOAD_LOG",
+      "coverage": "TAIL_WINDOW"
+    }
+  },
+  {
+    "id": "marker-packaging",
+    "window": "POMAR_PROGRESS_V1 {\"phase\":\"PACKAGING\",\"sequence\":1}",
+    "partial": false,
+    "expected": {
+      "phase": "PACKAGING",
+      "sequence": 1,
+      "source": "UNTRUSTED_WORKLOAD_LOG",
+      "coverage": "TAIL_WINDOW"
+    }
+  },
+  {
+    "id": "marker-finalizing",
+    "window": "POMAR_PROGRESS_V1 {\"phase\":\"FINALIZING\",\"sequence\":1}",
+    "partial": false,
+    "expected": {
+      "phase": "FINALIZING",
+      "sequence": 1,
+      "source": "UNTRUSTED_WORKLOAD_LOG",
+      "coverage": "TAIL_WINDOW"
+    }
+  },
+  {
+    "id": "greatest-sequence",
+    "window": "POMAR_PROGRESS_V1 {\"phase\":\"BUILD\",\"sequence\":4}\nPOMAR_PROGRESS_V1 {\"phase\":\"VALIDATION\",\"sequence\":2}",
+    "partial": false,
+    "expected": {
+      "phase": "BUILD",
+      "sequence": 4,
+      "source": "UNTRUSTED_WORKLOAD_LOG",
+      "coverage": "TAIL_WINDOW"
+    }
+  },
+  {
+    "id": "repeated-report",
+    "window": "POMAR_PROGRESS_V1 {\"phase\":\"BUILD\",\"sequence\":4}\nPOMAR_PROGRESS_V1 {\"phase\":\"BUILD\",\"sequence\":4}",
+    "partial": false,
+    "expected": {
+      "phase": "BUILD",
+      "sequence": 4,
+      "source": "UNTRUSTED_WORKLOAD_LOG",
+      "coverage": "TAIL_WINDOW"
+    }
+  },
+  {
+    "id": "conflicting-sequence",
+    "window": "POMAR_PROGRESS_V1 {\"phase\":\"BUILD\",\"sequence\":4}\nPOMAR_PROGRESS_V1 {\"phase\":\"FINALIZING\",\"sequence\":5}\nPOMAR_PROGRESS_V1 {\"phase\":\"PACKAGING\",\"sequence\":4}",
+    "partial": false,
+    "expected": null
+  },
+  {
+    "id": "partial-first-line",
+    "window": "POMAR_PROGRESS_V1 {\"phase\":\"FINALIZING\",\"sequence\":4}\nPOMAR_PROGRESS_V1 {\"phase\":\"BUILD\",\"sequence\":2}",
+    "partial": true,
+    "expected": {
+      "phase": "BUILD",
+      "sequence": 2,
+      "source": "UNTRUSTED_WORKLOAD_LOG",
+      "coverage": "TAIL_WINDOW"
+    }
+  },
+  {
+    "id": "sequence-bounds",
+    "window": "POMAR_PROGRESS_V1 {\"phase\":\"BUILD\",\"sequence\":0}\nPOMAR_PROGRESS_V1 {\"phase\":\"BUILD\",\"sequence\":9007199254740991}\nPOMAR_PROGRESS_V1 {\"phase\":\"FINALIZING\",\"sequence\":9007199254740992}",
+    "partial": false,
+    "expected": {
+      "phase": "BUILD",
+      "sequence": 9007199254740991,
+      "source": "UNTRUSTED_WORKLOAD_LOG",
+      "coverage": "TAIL_WINDOW"
+    }
+  },
+  {
+    "id": "unknown-phase",
+    "window": "POMAR_PROGRESS_V1 {\"phase\":\"UNKNOWN\",\"sequence\":10}",
+    "partial": false,
+    "expected": null
+  }
+]
