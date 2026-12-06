@@ -93,6 +93,10 @@
   },
   {
     "id": "absent",
+    "role": "unsupported"
+  },
+  {
+    "id": "null-platform",
     "platform": null,
     "role": "unsupported"
   },

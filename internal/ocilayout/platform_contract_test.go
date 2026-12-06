@@ -14,7 +14,7 @@ func TestPortablePlatformRole(t *testing.T) {
 	}
 	var cases []struct {
 		ID       string
-		Platform *Platform
+		Platform json.RawMessage
 		Role     string
 	}
 	if err := json.Unmarshal(data, &cases); err != nil || len(cases) == 0 {
@@ -25,7 +25,7 @@ func TestPortablePlatformRole(t *testing.T) {
 			l := newLayout(t)
 			image := arm64(l.image(imageOpts{}, tarOf(t, osRelease)))
 			candidate := image
-			entries := []Descriptor{}
+			var entries []any
 			switch c.Role {
 			case "image":
 			case "attestation", "unsupported":
@@ -34,9 +34,12 @@ func TestPortablePlatformRole(t *testing.T) {
 			default:
 				t.Fatalf("unknown fixture role %q", c.Role)
 			}
-			candidate.Platform = c.Platform
-			entries = append(entries, candidate)
-			idx := l.json(OCIIndex, index{MediaType: OCIIndex, Manifests: entries})
+			// Keep the fixture object intact until Check decodes the index.
+			entries = append(entries, struct {
+				Descriptor
+				Platform json.RawMessage `json:"platform,omitempty"`
+			}{candidate, c.Platform})
+			idx := l.json(OCIIndex, map[string]any{"mediaType": OCIIndex, "manifests": entries})
 			l.root(idx)
 			report, err := Check(l.dir, image.Digest)
 			if c.Role == "unsupported" {
