@@ -1,0 +1,60 @@
+[
+  {
+    "id": "neither",
+    "annotations": {},
+    "expected": ""
+  },
+  {
+    "id": "other",
+    "annotations": {
+      "name": "ignored"
+    },
+    "expected": ""
+  },
+  {
+    "id": "oci-only",
+    "annotations": {
+      "org.opencontainers.image.ref.name": "example:v1"
+    },
+    "expected": "example:v1"
+  },
+  {
+    "id": "containerd-only",
+    "annotations": {
+      "io.containerd.image.name": "registry/image:v1"
+    },
+    "expected": "registry/image:v1"
+  },
+  {
+    "id": "both",
+    "annotations": {
+      "io.containerd.image.name": "preferred",
+      "org.opencontainers.image.ref.name": "secondary"
+    },
+    "expected": "preferred"
+  },
+  {
+    "id": "empty-containerd",
+    "annotations": {
+      "io.containerd.image.name": "",
+      "org.opencontainers.image.ref.name": "secondary"
+    },
+    "expected": "secondary"
+  },
+  {
+    "id": "empty-values",
+    "annotations": {
+      "io.containerd.image.name": "",
+      "org.opencontainers.image.ref.name": ""
+    },
+    "expected": ""
+  },
+  {
+    "id": "whitespace-is-literal",
+    "annotations": {
+      "io.containerd.image.name": " ",
+      "org.opencontainers.image.ref.name": "secondary"
+    },
+    "expected": " "
+  }
+]
