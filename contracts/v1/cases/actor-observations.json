@@ -1,0 +1,128 @@
+[
+  {
+    "id": "completed-with-start",
+    "terminal_status": "completed",
+    "steps": [
+      {
+        "method": "accept",
+        "state": "accepted",
+        "acknowledged": false,
+        "completion": ""
+      },
+      {
+        "method": "turn/started",
+        "state": "accepted",
+        "acknowledged": true,
+        "completion": ""
+      },
+      {
+        "method": "turn/completed",
+        "state": "finished",
+        "acknowledged": true,
+        "completion": "completed"
+      }
+    ]
+  },
+  {
+    "id": "completed-without-start",
+    "terminal_status": "completed",
+    "steps": [
+      {
+        "method": "accept",
+        "state": "accepted",
+        "acknowledged": false,
+        "completion": ""
+      },
+      {
+        "method": "turn/completed",
+        "state": "finished",
+        "acknowledged": false,
+        "completion": "completed"
+      }
+    ]
+  },
+  {
+    "id": "failed-with-start",
+    "terminal_status": "failed",
+    "steps": [
+      {
+        "method": "accept",
+        "state": "accepted",
+        "acknowledged": false,
+        "completion": ""
+      },
+      {
+        "method": "turn/started",
+        "state": "accepted",
+        "acknowledged": true,
+        "completion": ""
+      },
+      {
+        "method": "turn/completed",
+        "state": "finished",
+        "acknowledged": true,
+        "completion": "failed"
+      }
+    ]
+  },
+  {
+    "id": "failed-without-start",
+    "terminal_status": "failed",
+    "steps": [
+      {
+        "method": "accept",
+        "state": "accepted",
+        "acknowledged": false,
+        "completion": ""
+      },
+      {
+        "method": "turn/completed",
+        "state": "finished",
+        "acknowledged": false,
+        "completion": "failed"
+      }
+    ]
+  },
+  {
+    "id": "interrupted-with-start",
+    "terminal_status": "interrupted",
+    "steps": [
+      {
+        "method": "accept",
+        "state": "accepted",
+        "acknowledged": false,
+        "completion": ""
+      },
+      {
+        "method": "turn/started",
+        "state": "accepted",
+        "acknowledged": true,
+        "completion": ""
+      },
+      {
+        "method": "turn/completed",
+        "state": "finished",
+        "acknowledged": true,
+        "completion": "interrupted"
+      }
+    ]
+  },
+  {
+    "id": "interrupted-without-start",
+    "terminal_status": "interrupted",
+    "steps": [
+      {
+        "method": "accept",
+        "state": "accepted",
+        "acknowledged": false,
+        "completion": ""
+      },
+      {
+        "method": "turn/completed",
+        "state": "finished",
+        "acknowledged": false,
+        "completion": "interrupted"
+      }
+    ]
+  }
+]
