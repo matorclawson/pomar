@@ -64,4 +64,3 @@ all they are given, and closing it must wake a stuck read or write.
 ```sh
 cargo test --locked --manifest-path rust/Cargo.toml -p pomar-pump
 ```
-

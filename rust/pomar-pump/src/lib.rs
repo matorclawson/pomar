@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use pomar_frame::{
     read_frame, resize_payload, write_frame, write_meta, ControlMsg, FrameError, Message, Version,
@@ -164,13 +164,19 @@ impl Shared {
         );
     }
 
-    /// A service that stops reading can't hold the caller: past the bound the
-    /// stream is closed, under the writes and the read.
-    fn expire_after(&self, wait: Duration) {
+    /// A service that stops reading can't hold the caller: at the deadline,
+    /// counted from the key, the stream is closed under the writes and the
+    /// read. The deadline is fixed by the caller, so a late start of this
+    /// thread shortens its wait instead of extending the bound.
+    fn expire_at(&self, deadline: Instant) {
         let phase = lock(&self.phase);
         let (mut phase, timeout) = self
             .changed
-            .wait_timeout_while(phase, wait, |p| !p.cancelled)
+            .wait_timeout_while(
+                phase,
+                deadline.saturating_duration_since(Instant::now()),
+                |p| !p.cancelled,
+            )
             .unwrap_or_else(PoisonError::into_inner);
         if timeout.timed_out() {
             phase.expired = true;
@@ -191,8 +197,9 @@ fn read_input(shared: &Shared, input: &mut dyn Read, wait: Duration) {
         };
         if let Some(key) = buffer[..count].iter().position(|&b| b == DETACH_KEY) {
             shared.detaching.store(true, Ordering::SeqCst);
+            let deadline = Instant::now() + wait;
             thread::scope(|scope| {
-                scope.spawn(|| shared.expire_after(wait));
+                scope.spawn(|| shared.expire_at(deadline));
                 if key > 0 {
                     let _ = shared.send(DATA, &buffer[..key]);
                 }
@@ -261,13 +268,16 @@ pub fn pump(
         let shared = Arc::clone(&shared);
         let stop = Arc::clone(&stop);
         thread::spawn(move || loop {
+            if stop.load(Ordering::SeqCst) {
+                return;
+            }
             match requests.recv_timeout(Duration::from_millis(20)) {
                 Ok(request) => {
                     if shared.send_request(request).is_err() {
                         return;
                     }
                 }
-                Err(RecvTimeoutError::Timeout) if !stop.load(Ordering::SeqCst) => {}
+                Err(RecvTimeoutError::Timeout) => {}
                 Err(_) => return,
             }
         });
@@ -314,5 +324,52 @@ fn relay(shared: &Shared, out: &mut impl Write, hooks: &mut Hooks<'_>) -> Result
 fn call(hook: &mut Option<Box<dyn FnMut(&[u8]) + '_>>, payload: &[u8]) {
     if let Some(hook) = hook {
         hook(payload);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Closing(AtomicBool);
+
+    impl Stream for Closing {
+        fn read(&self, _: &mut [u8]) -> io::Result<usize> {
+            Ok(0)
+        }
+        fn write(&self, bytes: &[u8]) -> io::Result<usize> {
+            Ok(bytes.len())
+        }
+        fn close(&self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    fn shared() -> Arc<Shared> {
+        Arc::new(Shared {
+            stream: Arc::new(Closing(AtomicBool::new(false))),
+            writing: Mutex::new(()),
+            detaching: AtomicBool::new(false),
+            phase: Mutex::new(Phase::default()),
+            changed: Condvar::new(),
+        })
+    }
+
+    #[test]
+    fn a_deadline_already_past_expires_at_once() {
+        let shared = shared();
+        let started = Instant::now();
+        // the bound's thread starts a minute after the key it counts from
+        shared.expire_at(started - Duration::from_secs(60));
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(shared.over());
+    }
+
+    #[test]
+    fn a_cancelled_bound_does_not_expire() {
+        let shared = shared();
+        shared.set(|p| p.cancelled = true);
+        shared.expire_at(Instant::now() + Duration::from_secs(60));
+        assert!(!shared.over());
     }
 }
