@@ -1,0 +1,235 @@
+[
+  {
+    "id": "plan.ready",
+    "operation": "project.plan",
+    "input": {
+      "project": {
+        "schema": "pomar.project/v1",
+        "target": "linux/arm64",
+        "class": "ci",
+        "mirror": "source",
+        "ref": "main",
+        "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "tasks": {
+          "test": [
+            "/bin/echo",
+            "a b"
+          ]
+        }
+      },
+      "digest": "fixture",
+      "task": "test",
+      "id": "attempt-1",
+      "socket": "/explicit/manager.sock"
+    },
+    "expected": {
+      "ready": true,
+      "issues": [],
+      "argv": [
+        "attempt",
+        "start",
+        "-socket",
+        "/explicit/manager.sock",
+        "-id",
+        "attempt-1",
+        "-class",
+        "ci",
+        "-mirror",
+        "source",
+        "-ref",
+        "main",
+        "-sha",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "--",
+        "/bin/echo",
+        "a b"
+      ]
+    }
+  },
+  {
+    "id": "plan.target",
+    "operation": "project.plan",
+    "input": {
+      "project": {
+        "schema": "pomar.project/v1",
+        "target": "linux/amd64",
+        "class": "ci",
+        "mirror": "source",
+        "ref": "main",
+        "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "tasks": {
+          "test": [
+            "/bin/echo",
+            "a b"
+          ]
+        }
+      },
+      "digest": "fixture",
+      "task": "test",
+      "id": "attempt-1",
+      "socket": "/explicit/manager.sock"
+    },
+    "expected": {
+      "ready": false,
+      "issues": [
+        "target_unavailable"
+      ],
+      "argv": null
+    }
+  },
+  {
+    "id": "plan.sha",
+    "operation": "project.plan",
+    "input": {
+      "project": {
+        "schema": "pomar.project/v1",
+        "target": "linux/arm64",
+        "class": "ci",
+        "mirror": "source",
+        "ref": "main",
+        "sha": "",
+        "tasks": {
+          "test": [
+            "/bin/echo",
+            "a b"
+          ]
+        }
+      },
+      "digest": "fixture",
+      "task": "test",
+      "id": "attempt-1",
+      "socket": "/explicit/manager.sock"
+    },
+    "expected": {
+      "ready": false,
+      "issues": [
+        "source_pin_required"
+      ],
+      "argv": null
+    }
+  },
+  {
+    "id": "plan.mirror",
+    "operation": "project.plan",
+    "input": {
+      "project": {
+        "schema": "pomar.project/v1",
+        "target": "linux/arm64",
+        "class": "ci",
+        "mirror": "",
+        "ref": "main",
+        "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "tasks": {
+          "test": [
+            "/bin/echo",
+            "a b"
+          ]
+        }
+      },
+      "digest": "fixture",
+      "task": "test",
+      "id": "attempt-1",
+      "socket": "/explicit/manager.sock"
+    },
+    "expected": {
+      "ready": false,
+      "issues": [
+        "mirror_required"
+      ],
+      "argv": null
+    }
+  },
+  {
+    "id": "plan.class",
+    "operation": "project.plan",
+    "input": {
+      "project": {
+        "schema": "pomar.project/v1",
+        "target": "linux/arm64",
+        "class": "",
+        "mirror": "source",
+        "ref": "main",
+        "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "tasks": {
+          "test": [
+            "/bin/echo",
+            "a b"
+          ]
+        }
+      },
+      "digest": "fixture",
+      "task": "test",
+      "id": "attempt-1",
+      "socket": "/explicit/manager.sock"
+    },
+    "expected": {
+      "ready": false,
+      "issues": [
+        "class_required"
+      ],
+      "argv": null
+    }
+  },
+  {
+    "id": "plan.schema",
+    "operation": "project.plan",
+    "input": {
+      "project": {
+        "schema": "pomar.project/v99",
+        "target": "linux/arm64",
+        "class": "ci",
+        "mirror": "source",
+        "ref": "main",
+        "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "tasks": {
+          "test": [
+            "/bin/echo",
+            "a b"
+          ]
+        }
+      },
+      "digest": "fixture",
+      "task": "test",
+      "id": "attempt-1",
+      "socket": "/explicit/manager.sock"
+    },
+    "expected": {
+      "ready": false,
+      "issues": [
+        "schema_unsupported"
+      ],
+      "argv": null
+    }
+  },
+  {
+    "id": "plan.ref",
+    "operation": "project.plan",
+    "input": {
+      "project": {
+        "schema": "pomar.project/v1",
+        "target": "linux/arm64",
+        "class": "ci",
+        "mirror": "source",
+        "ref": "",
+        "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "tasks": {
+          "test": [
+            "/bin/echo",
+            "a b"
+          ]
+        }
+      },
+      "digest": "fixture",
+      "task": "test",
+      "id": "attempt-1",
+      "socket": "/explicit/manager.sock"
+    },
+    "expected": {
+      "ready": false,
+      "issues": [
+        "ref_required"
+      ],
+      "argv": null
+    }
+  }
+]

@@ -79,6 +79,60 @@ fn arguments(input: &Value) -> Option<Vec<String>> {
     ))
 }
 
+fn string_field<'a>(object: &'a Value, key: &str) -> Option<&'a str> {
+    match field(object, key) {
+        None | Some(Value::Null) => Some(""),
+        Some(v) => v.as_str(),
+    }
+}
+
+fn project_plan(input: &Value) -> Option<Value> {
+    if !input.is_object() && !input.is_null() {
+        return None;
+    }
+    let p = field(input, "project").unwrap_or(&Value::Null);
+    if !p.is_object() && !p.is_null() {
+        return None;
+    }
+    let project = pomar_contract::project::Project {
+        schema: string_field(p, "schema")?,
+        target: string_field(p, "target")?,
+        class: string_field(p, "class")?,
+        mirror: string_field(p, "mirror")?,
+        reference: string_field(p, "ref")?,
+        sha: string_field(p, "sha")?,
+    };
+    let task = string_field(input, "task")?;
+    string_field(input, "digest")?;
+    let mut command = Vec::new();
+    if let Some(tasks) = field(p, "tasks").filter(|v| !v.is_null()) {
+        for (key, value) in tasks.as_object()? {
+            let args = strings(Some(value))?;
+            if key == task {
+                command = args;
+            }
+        }
+    }
+    let plan = project.plan(
+        &command,
+        string_field(input, "id")?,
+        string_field(input, "socket")?,
+    );
+    Some(
+        serde_json::json!({"ready":plan.issues.is_empty(), "issues":plan.issues, "argv":plan.argv}),
+    )
+}
+
+fn encode(value: Value) -> String {
+    value
+        .to_string()
+        .replace('&', "\\u0026")
+        .replace('<', "\\u003c")
+        .replace('>', "\\u003e")
+        .replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029")
+}
+
 fn reply(line: &[u8]) -> String {
     let request = match serde_json::from_slice::<Value>(line) {
         Ok(value) if value.is_object() || value.is_null() => value,
@@ -97,9 +151,13 @@ fn reply(line: &[u8]) -> String {
         }
         Some(Value::String(operation)) if operation == "image.arguments" => {
             match field(&request,"input").and_then(arguments) {
-                Some(argv) => serde_json::json!({"argv": argv}).to_string().replace('&', "\\u0026").replace('<', "\\u003c").replace('>', "\\u003e").replace(char::from_u32(0x2028).unwrap(),"\\u2028").replace(char::from_u32(0x2029).unwrap(),"\\u2029"),
+                Some(argv) => encode(serde_json::json!({"argv": argv})),
                 None => r#"{"error":"invalid_input"}"#.to_owned(),
             }
+        }
+        Some(Value::String(operation)) if operation == "project.plan" => {
+            field(&request,"input").and_then(project_plan).map(encode)
+                .unwrap_or_else(|| r#"{"error":"invalid_input"}"#.to_owned())
         }
         None | Some(Value::Null | Value::String(_)) => r#"{"error":"unsupported_operation"}"#.to_owned(),
         _ => r#"{"error":"invalid_request"}"#.to_owned(),
