@@ -18,6 +18,15 @@ pub enum BudgetError {
     ExceedsHost { cpu: i64, memory: i64, host: Host },
 }
 
+impl BudgetError {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::NonPositive { .. } => "budget_nonpositive",
+            Self::ExceedsHost { .. } => "budget_exceeds_host",
+        }
+    }
+}
+
 impl fmt::Display for BudgetError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

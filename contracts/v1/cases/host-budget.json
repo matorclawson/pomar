@@ -13,7 +13,8 @@
       12,
       25769803776
     ],
-    "error": null
+    "error": null,
+    "code": "ok"
   },
   {
     "id": "exact",
@@ -29,7 +30,8 @@
       14,
       42949672960
     ],
-    "error": null
+    "error": null,
+    "code": "ok"
   },
   {
     "id": "one-byte",
@@ -45,7 +47,8 @@
       1,
       1
     ],
-    "error": null
+    "error": null,
+    "code": "ok"
   },
   {
     "id": "reserve-only",
@@ -61,7 +64,8 @@
       1,
       1
     ],
-    "error": "capacity: a budget of 1 vCPU and 0.0 GiB exceeds the host after the reserve (0 vCPU, 0.0 GiB)"
+    "error": "capacity: a budget of 1 vCPU and 0.0 GiB exceeds the host after the reserve (0 vCPU, 0.0 GiB)",
+    "code": "budget_exceeds_host"
   },
   {
     "id": "below-reserve",
@@ -77,7 +81,8 @@
       1,
       1073741824
     ],
-    "error": "capacity: a budget of 1 vCPU and 1.0 GiB exceeds the host after the reserve (0 vCPU, 0.0 GiB)"
+    "error": "capacity: a budget of 1 vCPU and 1.0 GiB exceeds the host after the reserve (0 vCPU, 0.0 GiB)",
+    "code": "budget_exceeds_host"
   },
   {
     "id": "cpu-only-short",
@@ -93,7 +98,8 @@
       1,
       1073741824
     ],
-    "error": "capacity: a budget of 1 vCPU and 1.0 GiB exceeds the host after the reserve (0 vCPU, 40.0 GiB)"
+    "error": "capacity: a budget of 1 vCPU and 1.0 GiB exceeds the host after the reserve (0 vCPU, 40.0 GiB)",
+    "code": "budget_exceeds_host"
   },
   {
     "id": "memory-only-short",
@@ -109,7 +115,8 @@
       1,
       1073741824
     ],
-    "error": "capacity: a budget of 1 vCPU and 1.0 GiB exceeds the host after the reserve (14 vCPU, 0.0 GiB)"
+    "error": "capacity: a budget of 1 vCPU and 1.0 GiB exceeds the host after the reserve (14 vCPU, 0.0 GiB)",
+    "code": "budget_exceeds_host"
   },
   {
     "id": "cpu-over",
@@ -125,7 +132,8 @@
       15,
       1073741824
     ],
-    "error": "capacity: a budget of 15 vCPU and 1.0 GiB exceeds the host after the reserve (14 vCPU, 40.0 GiB)"
+    "error": "capacity: a budget of 15 vCPU and 1.0 GiB exceeds the host after the reserve (14 vCPU, 40.0 GiB)",
+    "code": "budget_exceeds_host"
   },
   {
     "id": "one-byte-over",
@@ -141,7 +149,8 @@
       14,
       42949672961
     ],
-    "error": "capacity: a budget of 14 vCPU and 40.0 GiB exceeds the host after the reserve (14 vCPU, 40.0 GiB)"
+    "error": "capacity: a budget of 14 vCPU and 40.0 GiB exceeds the host after the reserve (14 vCPU, 40.0 GiB)",
+    "code": "budget_exceeds_host"
   },
   {
     "id": "invalid-0-1",
@@ -157,7 +166,8 @@
       0,
       1
     ],
-    "error": "capacity: a budget needs vCPUs and memory (0, 1)"
+    "error": "capacity: a budget needs vCPUs and memory (0, 1)",
+    "code": "budget_nonpositive"
   },
   {
     "id": "invalid-1-0",
@@ -173,7 +183,8 @@
       1,
       0
     ],
-    "error": "capacity: a budget needs vCPUs and memory (1, 0)"
+    "error": "capacity: a budget needs vCPUs and memory (1, 0)",
+    "code": "budget_nonpositive"
   },
   {
     "id": "invalid--1-1",
@@ -189,7 +200,8 @@
       -1,
       1
     ],
-    "error": "capacity: a budget needs vCPUs and memory (-1, 1)"
+    "error": "capacity: a budget needs vCPUs and memory (-1, 1)",
+    "code": "budget_nonpositive"
   },
   {
     "id": "invalid-15--1",
@@ -205,6 +217,92 @@
       15,
       -1
     ],
-    "error": "capacity: a budget needs vCPUs and memory (15, -1)"
+    "error": "capacity: a budget needs vCPUs and memory (15, -1)",
+    "code": "budget_nonpositive"
+  },
+  {
+    "id": "signed-max-exact",
+    "hardware": [
+      9223372036854775807,
+      9223372036854775807
+    ],
+    "available": [
+      9223372036854775805,
+      9223372028264841215
+    ],
+    "request": [
+      9223372036854775805,
+      9223372028264841215
+    ],
+    "code": "ok",
+    "error": null
+  },
+  {
+    "id": "signed-max-cpu-over",
+    "hardware": [
+      9223372036854775807,
+      9223372036854775807
+    ],
+    "available": [
+      9223372036854775805,
+      9223372028264841215
+    ],
+    "request": [
+      9223372036854775806,
+      9223372028264841215
+    ],
+    "code": "budget_exceeds_host",
+    "error": "capacity: a budget of 9223372036854775806 vCPU and 8589934584.0 GiB exceeds the host after the reserve (9223372036854775805 vCPU, 8589934584.0 GiB)"
+  },
+  {
+    "id": "signed-max-memory-over",
+    "hardware": [
+      9223372036854775807,
+      9223372036854775807
+    ],
+    "available": [
+      9223372036854775805,
+      9223372028264841215
+    ],
+    "request": [
+      9223372036854775805,
+      9223372028264841216
+    ],
+    "code": "budget_exceeds_host",
+    "error": "capacity: a budget of 9223372036854775805 vCPU and 8589934584.0 GiB exceeds the host after the reserve (9223372036854775805 vCPU, 8589934584.0 GiB)"
+  },
+  {
+    "id": "negative-observation",
+    "hardware": [
+      -1,
+      -1
+    ],
+    "available": [
+      0,
+      0
+    ],
+    "request": [
+      1,
+      1
+    ],
+    "code": "budget_exceeds_host",
+    "error": "capacity: a budget of 1 vCPU and 0.0 GiB exceeds the host after the reserve (0 vCPU, 0.0 GiB)"
+  },
+  {
+    "id": "signed-min-observation",
+    "hardware": [
+      -9223372036854775808,
+      -9223372036854775808
+    ],
+    "available": [
+      9223372036854775806,
+      9223372028264841216
+    ],
+    "request": [
+      1,
+      1
+    ],
+    "code": "ok",
+    "error": null
   }
 ]

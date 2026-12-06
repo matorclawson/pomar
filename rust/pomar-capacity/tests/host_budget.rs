@@ -23,6 +23,7 @@ fn go_host_budget_cases() {
         let (cpu, memory) = pair("request");
         match host.with_budget(cpu, memory) {
             Ok(limited) => {
+                assert_eq!(case["code"], "ok");
                 assert!(case["error"].is_null(), "{}", case["id"]);
                 assert_eq!(
                     limited,
@@ -33,12 +34,15 @@ fn go_host_budget_cases() {
                     }
                 );
             }
-            Err(error) => assert_eq!(
-                error.to_string(),
-                case["error"].as_str().expect("unexpected refusal"),
-                "{}",
-                case["id"]
-            ),
+            Err(error) => {
+                assert_eq!(Some(error.code()), case["code"].as_str(), "{}", case["id"]);
+                assert_eq!(
+                    error.to_string(),
+                    case["error"].as_str().expect("unexpected refusal"),
+                    "{}",
+                    case["id"]
+                );
+            }
         }
     }
 }

@@ -230,16 +230,29 @@ func gib(b int64) string { return strconv.FormatFloat(float64(b)/float64(GiB), '
 // CI budget, in vCPUs or memory, across every class.
 const ReasonHostBudget = "host-budget"
 
+// BudgetError classifies host budget configuration errors separately from admission refusals.
+type BudgetError struct {
+	Code   string
+	detail string
+}
+
+const (
+	BudgetNonPositive = "budget_nonpositive"
+	BudgetExceedsHost = "budget_exceeds_host"
+)
+
+func (e *BudgetError) Error() string { return e.detail }
+
 // WithBudget returns the host's slots cut to a CI budget of vcpu and mem. The
 // budget must fit in what the host has after Pomar's reserve (ReservedCPUs,
 // ReservedMemory), so the reserve stays a stated part of it.
 func (h Host) WithBudget(vcpu int, mem int64) (Host, error) {
 	if vcpu < 1 || mem < 1 {
-		return Host{}, fmt.Errorf("capacity: a budget needs vCPUs and memory (%d, %d)", vcpu, mem)
+		return Host{}, &BudgetError{BudgetNonPositive, fmt.Sprintf("capacity: a budget needs vCPUs and memory (%d, %d)", vcpu, mem)}
 	}
 	if vcpu > h.CPUSlots || mem > h.MemoryBytes {
-		return Host{}, fmt.Errorf("capacity: a budget of %d vCPU and %s exceeds the host after the reserve (%d vCPU, %s)",
-			vcpu, gib(mem), h.CPUSlots, gib(h.MemoryBytes))
+		return Host{}, &BudgetError{BudgetExceedsHost, fmt.Sprintf("capacity: a budget of %d vCPU and %s exceeds the host after the reserve (%d vCPU, %s)",
+			vcpu, gib(mem), h.CPUSlots, gib(h.MemoryBytes))}
 	}
 	return Host{CPUSlots: vcpu, MemoryBytes: mem, Budget: true}, nil
 }
