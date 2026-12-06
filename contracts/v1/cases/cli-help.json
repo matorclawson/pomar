@@ -27,6 +27,7 @@
     {"id": "version-flag", "argv": ["--version"], "expect": {"exit": 0, "stdout": "text", "stderr": "empty", "same_stdout_as": "version"}},
     {"id": "unknown-command", "argv": ["unknown-command"], "expect": {"exit": 2, "stdout": "empty", "stderr": "text"}},
     {"id": "unknown-topic", "argv": ["help", "unknown-topic"], "expect": {"exit": 2, "stdout": "empty", "stderr": "text"}},
-    {"id": "extra-topic", "argv": ["help", "all", "extra"], "expect": {"exit": 2, "stdout": "empty", "stderr": "text"}}
+    {"id": "extra-topic", "argv": ["help", "all", "extra"], "expect": {"exit": 2, "stdout": "empty", "stderr": "text"}},
+    {"id": "unknown-command-control", "argv": ["bad\u0001"], "expect": {"exit": 2, "stdout": "empty", "stderr": "text"}}
   ]
 }
