@@ -310,6 +310,26 @@
      "7300267b227374617465223a2269646c65222c22736571223a302c2273746174655f736571223a307d"
     ]
    }
+  },
+  {
+   "name": "state: a name folds by simple case, so the long s matches",
+   "kind": "s",
+   "input": "{\"\u017ftate\":\"idle\"}",
+   "want": {
+    "bytes": [
+     "7300267b227374617465223a2269646c65222c22736571223a302c2273746174655f736571223a307d"
+    ]
+   }
+  },
+  {
+   "name": "state: dashes and underscores count in a name",
+   "kind": "s",
+   "input": "{\"state\":\"idle\",\"state-seq\":9,\"STATESEQ\":8}",
+   "want": {
+    "bytes": [
+     "7300267b227374617465223a2269646c65222c22736571223a302c2273746174655f736571223a307d"
+    ]
+   }
   }
  ]
 }
