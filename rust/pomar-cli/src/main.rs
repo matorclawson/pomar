@@ -1,3 +1,6 @@
+mod go_printable;
+mod quote;
+
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::process::ExitCode;
@@ -25,7 +28,11 @@ fn dispatch(args: &[OsString], out: &mut impl Write, err: &mut impl Write) -> io
         return Ok(0);
     }
     if !args.is_empty() && !matches!(command, Some("help" | "-h" | "--help")) {
-        writeln!(err, "pomar: unknown command {:?}; run pomar help", args[0])?;
+        writeln!(
+            err,
+            "pomar: unknown command {}; run pomar help",
+            quote::argument(&args[0])
+        )?;
         return Ok(2);
     }
     if args.len() > 2 {
@@ -55,7 +62,11 @@ fn dispatch(args: &[OsString], out: &mut impl Write, err: &mut impl Write) -> io
             )?;
         }
         _ => {
-            writeln!(err, "unknown help topic {topic:?}; use pomar help all")?;
+            writeln!(
+                err,
+                "unknown help topic {}; use pomar help all",
+                quote::argument(&args[1])
+            )?;
             return Ok(2);
         }
     }
