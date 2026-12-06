@@ -330,6 +330,68 @@
      "7300267b227374617465223a2269646c65222c22736571223a302c2273746174655f736571223a307d"
     ]
    }
+  },
+  {
+   "name": "presence: a list read again reuses its elements by position, and null keeps one",
+   "kind": "p",
+   "input": "{\"viewers\":[\"a\",\"b\"],\"viewers\":[null,\"x\"]}",
+   "want": {
+    "bytes": [
+     "7000357b2273657373696f6e223a22222c2276696577657273223a5b2261222c2278225d2c2265706f6368223a302c22796f75223a22227d"
+    ]
+   }
+  },
+  {
+   "name": "presence: a list read again can be shorter",
+   "kind": "p",
+   "input": "{\"viewers\":[\"a\",\"b\"],\"viewers\":[\"x\"]}",
+   "want": {
+    "bytes": [
+     "7000317b2273657373696f6e223a22222c2276696577657273223a5b2278225d2c2265706f6368223a302c22796f75223a22227d"
+    ]
+   }
+  },
+  {
+   "name": "presence: a list read again can be longer",
+   "kind": "p",
+   "input": "{\"viewers\":[\"a\"],\"viewers\":[null,\"x\"]}",
+   "want": {
+    "bytes": [
+     "7000357b2273657373696f6e223a22222c2276696577657273223a5b2261222c2278225d2c2265706f6368223a302c22796f75223a22227d"
+    ]
+   }
+  },
+  {
+   "name": "presence: a list read again keeps an element that doesn't fit",
+   "kind": "p",
+   "input": "{\"viewers\":[\"a\"],\"viewers\":[1]}",
+   "want": {
+    "rule": "bad_field",
+    "bytes": [
+     "7000317b2273657373696f6e223a22222c2276696577657273223a5b2261225d2c2265706f6368223a302c22796f75223a22227d"
+    ]
+   }
+  },
+  {
+   "name": "presence: an element that doesn't fit, read first, is empty",
+   "kind": "p",
+   "input": "{\"viewers\":[1]}",
+   "want": {
+    "rule": "bad_field",
+    "bytes": [
+     "7000307b2273657373696f6e223a22222c2276696577657273223a5b22225d2c2265706f6368223a302c22796f75223a22227d"
+    ]
+   }
+  },
+  {
+   "name": "presence: null forgets the elements, so none are reused",
+   "kind": "p",
+   "input": "{\"viewers\":[\"a\"],\"viewers\":null,\"viewers\":[null]}",
+   "want": {
+    "bytes": [
+     "7000307b2273657373696f6e223a22222c2276696577657273223a5b22225d2c2265706f6368223a302c22796f75223a22227d"
+    ]
+   }
   }
  ]
 }
