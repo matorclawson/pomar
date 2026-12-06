@@ -392,6 +392,26 @@
      "7000307b2273657373696f6e223a22222c2276696577657273223a5b22225d2c2265706f6368223a302c22796f75223a22227d"
     ]
    }
+  },
+  {
+   "name": "presence: a shorter list read in between doesn't forget the slots past it",
+   "kind": "p",
+   "input": "{\"viewers\":[\"a\",\"b\",\"c\"],\"viewers\":[\"x\"],\"viewers\":[null,null,null]}",
+   "want": {
+    "bytes": [
+     "7000397b2273657373696f6e223a22222c2276696577657273223a5b2278222c2262222c2263225d2c2265706f6368223a302c22796f75223a22227d"
+    ]
+   }
+  },
+  {
+   "name": "presence: an empty list starts the slots afresh",
+   "kind": "p",
+   "input": "{\"viewers\":[\"a\",\"b\"],\"viewers\":[],\"viewers\":[null,null]}",
+   "want": {
+    "bytes": [
+     "7000337b2273657373696f6e223a22222c2276696577657273223a5b22222c22225d2c2265706f6368223a302c22796f75223a22227d"
+    ]
+   }
   }
  ]
 }
