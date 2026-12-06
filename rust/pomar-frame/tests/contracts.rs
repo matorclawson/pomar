@@ -58,7 +58,7 @@ fn bytes(value: Option<&Value>) -> Vec<u8> {
 
 fn sections() -> Value {
     let contract: Value = serde_json::from_str(CONTRACT).expect("the contract is JSON");
-    for name in ["decode", "encode", "messages"] {
+    for name in ["decode", "encode", "writes", "messages"] {
         assert!(!list(&contract[name]).is_empty(), "{name} is empty");
     }
     contract
@@ -146,10 +146,12 @@ fn message(kind: &str, value: &Value) -> Message {
             let m = object(value, &["session", "viewers", "controller", "epoch", "you"]);
             Message::Presence(PresenceMsg {
                 session: string(m, "session"),
-                viewers: list(&m["viewers"])
-                    .iter()
-                    .map(|v| text(v).to_owned())
-                    .collect(),
+                viewers: (!m["viewers"].is_null()).then(|| {
+                    list(&m["viewers"])
+                        .iter()
+                        .map(|v| text(v).to_owned())
+                        .collect()
+                }),
                 controller: string(m, "controller"),
                 epoch: number(m, "epoch"),
                 you: string(m, "you"),
@@ -189,5 +191,53 @@ fn messages() {
         let mut written = Vec::new();
         let got = write_meta(&mut written, &message);
         check_written(name, got, &written, &case["want"]);
+    }
+}
+
+/// Takes at most the next count of each write call.
+struct Short {
+    takes: std::vec::IntoIter<usize>,
+    got: Vec<u8>,
+}
+
+impl std::io::Write for Short {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let count = self
+            .takes
+            .next()
+            .expect("one write too many")
+            .min(bytes.len());
+        self.got.extend_from_slice(&bytes[..count]);
+        Ok(count)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn writes() {
+    for case in list(&sections()["writes"]) {
+        let case = object(case, &["name", "kind", "payload", "takes", "want"]);
+        let name = text(&case["name"]);
+        let want = object(&case["want"], &["rule", "written"]);
+        let takes: Vec<usize> = list(&case["takes"])
+            .iter()
+            .map(|n| usize::try_from(n.as_u64().expect("a count")).expect("a count"))
+            .collect();
+        let mut output = Short {
+            takes: takes.into_iter(),
+            got: Vec::new(),
+        };
+        let kind = text(&case["kind"]).as_bytes()[0];
+        let got = write_frame(&mut output, kind, &bytes(case.get("payload")));
+        assert_eq!(
+            got.err().and_then(|error| error.rule()),
+            want.get("rule").map(text),
+            "{name}"
+        );
+        assert_eq!(output.got, bytes(want.get("written")), "{name}");
+        assert_eq!(output.takes.len(), 0, "{name}: calls unmade");
     }
 }

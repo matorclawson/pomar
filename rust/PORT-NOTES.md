@@ -23,6 +23,10 @@ frames and writes the version 2 meta messages. It is a library: no running
 process uses it, so there is nothing to switch or roll back yet. It does not
 decode meta messages into their types.
 
+As the reference does, the writer makes one call for the header and one for the
+payload, and refuses a call that takes less than it was given. Whoever puts it
+on a socket wraps the socket so that each call completes or fails.
+
 A Rust string is always UTF-8, so a meta message with other bytes in a string
 can be read as a frame but cannot be built for writing.
 
