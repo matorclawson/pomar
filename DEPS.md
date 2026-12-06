@@ -1,6 +1,7 @@
 # Rust contract adapter
 
-The adapter uses serde_json to read the portable request format. The workspace lockfile records the crates.io source and checksum for each package, including optional dependencies.
+The adapter uses serde_json to read the portable request format. The terminal
+frame codec (`rust/pomar-frame`) uses it only to read contract fixtures in its tests. The workspace lockfile records the crates.io source and checksum for each package, including optional dependencies.
 
 | Crate | Version | License | Purpose |
 | --- | --- | --- | --- |
