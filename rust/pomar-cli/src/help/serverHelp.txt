@@ -1,0 +1,11 @@
+Usage:
+  pomar server prepare -root ABSOLUTE_PRIVATE_DIR [-image CATALOGUE_NAME]
+  pomar server kernel  -root ABSOLUTE_PRIVATE_DIR
+  pomar server start  -root ABSOLUTE_PRIVATE_DIR -kernel-sha256 HEX [MANAGER_OPTIONS]
+
+Use a new, dedicated development root. prepare builds the pinned catalogue base;
+kernel fetches the catalogue-pinned kernel and prints its digest. start runs the
+manager in the foreground using this release's signed host and Linux shim.
+Stop the foreground manager normally with Ctrl-C after jobs finish.
+Use pomar help all for class, mirror, capacity and control-socket options.
+This command does not install a launch daemon or provision accounts.
