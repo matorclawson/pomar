@@ -1,5 +1,6 @@
 //! Portable capacity calculations and host policy parsing.
 
+pub mod disk;
 pub mod host;
 
 #[derive(Debug, PartialEq, Eq)]

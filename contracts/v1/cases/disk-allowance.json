@@ -1,0 +1,155 @@
+[
+  {
+    "id": "dedicated",
+    "used": 70,
+    "available": 30,
+    "shared": false,
+    "percent": 50,
+    "source": "owner",
+    "expected": {
+      "floor": 0,
+      "allowance": 30,
+      "percent": 50,
+      "source": "owner"
+    }
+  },
+  {
+    "id": "shared",
+    "used": 70,
+    "available": 30,
+    "shared": true,
+    "percent": 85,
+    "source": "owner",
+    "expected": {
+      "floor": 15,
+      "allowance": 15,
+      "percent": 85,
+      "source": "owner"
+    }
+  },
+  {
+    "id": "at-limit",
+    "used": 85,
+    "available": 15,
+    "shared": true,
+    "percent": 85,
+    "source": "",
+    "expected": {
+      "floor": 15,
+      "allowance": 0,
+      "percent": 85,
+      "source": "explicit host setting"
+    }
+  },
+  {
+    "id": "above-limit",
+    "used": 90,
+    "available": 10,
+    "shared": true,
+    "percent": 85,
+    "source": "policy",
+    "expected": {
+      "floor": 15,
+      "allowance": -5,
+      "percent": 85,
+      "source": "policy"
+    }
+  },
+  {
+    "id": "round-down",
+    "used": 1,
+    "available": 2,
+    "shared": true,
+    "percent": 50,
+    "source": "owner",
+    "expected": {
+      "floor": 2,
+      "allowance": 0,
+      "percent": 50,
+      "source": "owner"
+    }
+  },
+  {
+    "id": "empty",
+    "used": 0,
+    "available": 0,
+    "shared": true,
+    "percent": 0,
+    "source": "",
+    "expected": {
+      "floor": 0,
+      "allowance": 0,
+      "percent": 85,
+      "source": "built-in default"
+    }
+  },
+  {
+    "id": "invalid-setting",
+    "used": 1,
+    "available": 99,
+    "shared": true,
+    "percent": 100,
+    "source": "discarded",
+    "expected": {
+      "floor": 15,
+      "allowance": 84,
+      "percent": 85,
+      "source": "built-in default"
+    }
+  },
+  {
+    "id": "minimum-setting",
+    "used": 0,
+    "available": 100,
+    "shared": true,
+    "percent": 1,
+    "source": "",
+    "expected": {
+      "floor": 99,
+      "allowance": 1,
+      "percent": 1,
+      "source": "explicit host setting"
+    }
+  },
+  {
+    "id": "max-total",
+    "used": 9223372036854775707,
+    "available": 100,
+    "shared": true,
+    "percent": 99,
+    "source": "trusted",
+    "expected": {
+      "floor": 92233720368547759,
+      "allowance": -92233720368547659,
+      "percent": 99,
+      "source": "trusted"
+    }
+  },
+  {
+    "id": "invalid-used",
+    "used": -1,
+    "available": 1,
+    "shared": true,
+    "percent": 85,
+    "source": "",
+    "expected": null
+  },
+  {
+    "id": "invalid-available",
+    "used": 1,
+    "available": -1,
+    "shared": false,
+    "percent": 85,
+    "source": "",
+    "expected": null
+  },
+  {
+    "id": "total-overflow",
+    "used": 9223372036854775807,
+    "available": 1,
+    "shared": false,
+    "percent": 85,
+    "source": "",
+    "expected": null
+  }
+]
