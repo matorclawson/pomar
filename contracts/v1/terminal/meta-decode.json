@@ -1,0 +1,264 @@
+{
+ "about": "Reading a version 2 meta frame's JSON object into its message. A refusal keeps what was read around the bad member. want.bytes is the message that results, written as the frame writer writes it.",
+ "cases": [
+  {
+   "name": "control: members are read",
+   "kind": "c",
+   "input": "{\"op\":\"request\"}",
+   "want": {
+    "bytes": [
+     "6300107b226f70223a2272657175657374227d"
+    ]
+   }
+  },
+  {
+   "name": "control: missing members are empty or zero",
+   "kind": "c",
+   "input": "{}",
+   "want": {
+    "bytes": [
+     "6300027b7d"
+    ]
+   }
+  },
+  {
+   "name": "control: members nobody asked for are ignored",
+   "kind": "c",
+   "input": "{\"op\":\"take\",\"extra\":[1,2,{\"a\":null}]}",
+   "want": {
+    "bytes": [
+     "63000d7b226f70223a2274616b65227d"
+    ]
+   }
+  },
+  {
+   "name": "control: names match without regard to case",
+   "kind": "c",
+   "input": "{\"OP\":\"release\",\"Epoch\":4}",
+   "want": {
+    "bytes": [
+     "63001a7b226f70223a2272656c65617365222c2265706f6368223a347d"
+    ]
+   }
+  },
+  {
+   "name": "control: a repeated name takes the last",
+   "kind": "c",
+   "input": "{\"op\":\"take\",\"op\":\"release\"}",
+   "want": {
+    "bytes": [
+     "6300107b226f70223a2272656c65617365227d"
+    ]
+   }
+  },
+  {
+   "name": "control: null leaves a member empty",
+   "kind": "c",
+   "input": "{\"event\":null,\"epoch\":null}",
+   "want": {
+    "bytes": [
+     "6300027b7d"
+    ]
+   }
+  },
+  {
+   "name": "control: the largest epoch",
+   "kind": "c",
+   "input": "{\"epoch\":18446744073709551615}",
+   "want": {
+    "bytes": [
+     "63001e7b2265706f6368223a31383434363734343037333730393535313631357d"
+    ]
+   }
+  },
+  {
+   "name": "control: escapes are decoded",
+   "kind": "c",
+   "input": "{\"reason\":\"\\u003cb\\u003e\\n\"}",
+   "want": {
+    "bytes": [
+     "63001c7b22726561736f6e223a225c7530303363625c75303033655c6e227d"
+    ]
+   }
+  },
+  {
+   "name": "control: a lone surrogate escape becomes U+FFFD",
+   "kind": "c",
+   "input": "{\"reason\":\"\\ud800\"}",
+   "want": {
+    "bytes": [
+     "6300107b22726561736f6e223a22efbfbd227d"
+    ]
+   }
+  },
+  {
+   "name": "control: an epoch over the largest",
+   "kind": "c",
+   "input": "{\"epoch\":18446744073709551616}",
+   "want": {
+    "rule": "bad_field",
+    "bytes": [
+     "6300027b7d"
+    ]
+   }
+  },
+  {
+   "name": "control: a negative epoch",
+   "kind": "c",
+   "input": "{\"epoch\":-1}",
+   "want": {
+    "rule": "bad_field",
+    "bytes": [
+     "6300027b7d"
+    ]
+   }
+  },
+  {
+   "name": "control: a fractional epoch",
+   "kind": "c",
+   "input": "{\"epoch\":1.5}",
+   "want": {
+    "rule": "bad_field",
+    "bytes": [
+     "6300027b7d"
+    ]
+   }
+  },
+  {
+   "name": "control: an epoch in quotes",
+   "kind": "c",
+   "input": "{\"epoch\":\"3\"}",
+   "want": {
+    "rule": "bad_field",
+    "bytes": [
+     "6300027b7d"
+    ]
+   }
+  },
+  {
+   "name": "control: an op that is a number",
+   "kind": "c",
+   "input": "{\"op\":1}",
+   "want": {
+    "rule": "bad_field",
+    "bytes": [
+     "6300027b7d"
+    ]
+   }
+  },
+  {
+   "name": "control: what was read before a bad member is kept",
+   "kind": "c",
+   "input": "{\"op\":\"take\",\"epoch\":\"x\"}",
+   "want": {
+    "rule": "bad_field",
+    "bytes": [
+     "63000d7b226f70223a2274616b65227d"
+    ]
+   }
+  },
+  {
+   "name": "control: what is read after a bad member is kept too",
+   "kind": "c",
+   "input": "{\"epoch\":\"x\",\"op\":\"take\"}",
+   "want": {
+    "rule": "bad_field",
+    "bytes": [
+     "63000d7b226f70223a2274616b65227d"
+    ]
+   }
+  },
+  {
+   "name": "presence: no viewer list stays empty",
+   "kind": "p",
+   "input": "{\"session\":\"s\",\"viewers\":null,\"epoch\":2,\"you\":\"viewer\"}",
+   "want": {
+    "bytes": [
+     "7000377b2273657373696f6e223a2273222c2276696577657273223a6e756c6c2c2265706f6368223a322c22796f75223a22766965776572227d"
+    ]
+   }
+  },
+  {
+   "name": "presence: an empty viewer list",
+   "kind": "p",
+   "input": "{\"session\":\"s\",\"viewers\":[],\"you\":\"viewer\"}",
+   "want": {
+    "bytes": [
+     "7000357b2273657373696f6e223a2273222c2276696577657273223a5b5d2c2265706f6368223a302c22796f75223a22766965776572227d"
+    ]
+   }
+  },
+  {
+   "name": "presence: a null viewer is an empty name",
+   "kind": "p",
+   "input": "{\"viewers\":[\"a\",null,\"b\"]}",
+   "want": {
+    "bytes": [
+     "7000387b2273657373696f6e223a22222c2276696577657273223a5b2261222c22222c2262225d2c2265706f6368223a302c22796f75223a22227d"
+    ]
+   }
+  },
+  {
+   "name": "presence: viewers that are a string",
+   "kind": "p",
+   "input": "{\"session\":\"s\",\"viewers\":\"x\",\"you\":\"viewer\"}",
+   "want": {
+    "rule": "bad_field",
+    "bytes": [
+     "7000377b2273657373696f6e223a2273222c2276696577657273223a6e756c6c2c2265706f6368223a302c22796f75223a22766965776572227d"
+    ]
+   }
+  },
+  {
+   "name": "presence: a controller",
+   "kind": "p",
+   "input": "{\"session\":\"s\",\"viewers\":[\"uid:1\"],\"controller\":\"uid:1\",\"epoch\":3,\"you\":\"controller\"}",
+   "want": {
+    "bytes": [
+     "7000557b2273657373696f6e223a2273222c2276696577657273223a5b227569643a31225d2c22636f6e74726f6c6c6572223a227569643a31222c2265706f6368223a332c22796f75223a22636f6e74726f6c6c6572227d"
+    ]
+   }
+  },
+  {
+   "name": "state: members are read",
+   "kind": "s",
+   "input": "{\"state\":\"idle\",\"seq\":3,\"state_seq\":2,\"detail\":\"d\"}",
+   "want": {
+    "bytes": [
+     "7300337b227374617465223a2269646c65222c2264657461696c223a2264222c22736571223a332c2273746174655f736571223a327d"
+    ]
+   }
+  },
+  {
+   "name": "state: names match without regard to case",
+   "kind": "s",
+   "input": "{\"STATE\":\"running\",\"Accepted_Input\":\"op-1\",\"STATE_SEQ\":5}",
+   "want": {
+    "bytes": [
+     "7300417b227374617465223a2272756e6e696e67222c22736571223a302c2273746174655f736571223a352c2261636365707465645f696e707574223a226f702d31227d"
+    ]
+   }
+  },
+  {
+   "name": "state: a name that only looks alike is ignored",
+   "kind": "s",
+   "input": "{\"state\":\"idle\",\"stateseq\":9}",
+   "want": {
+    "bytes": [
+     "7300267b227374617465223a2269646c65222c22736571223a302c2273746174655f736571223a307d"
+    ]
+   }
+  },
+  {
+   "name": "state: a negative count",
+   "kind": "s",
+   "input": "{\"state\":\"idle\",\"seq\":-1}",
+   "want": {
+    "rule": "bad_field",
+    "bytes": [
+     "7300267b227374617465223a2269646c65222c22736571223a302c2273746174655f736571223a307d"
+    ]
+   }
+  }
+ ]
+}
