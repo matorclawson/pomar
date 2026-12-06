@@ -11,7 +11,8 @@
       "allowance": 30,
       "percent": 50,
       "source": "owner"
-    }
+    },
+    "code": "ok"
   },
   {
     "id": "shared",
@@ -25,7 +26,8 @@
       "allowance": 15,
       "percent": 85,
       "source": "owner"
-    }
+    },
+    "code": "ok"
   },
   {
     "id": "at-limit",
@@ -39,7 +41,8 @@
       "allowance": 0,
       "percent": 85,
       "source": "explicit host setting"
-    }
+    },
+    "code": "ok"
   },
   {
     "id": "above-limit",
@@ -53,7 +56,8 @@
       "allowance": -5,
       "percent": 85,
       "source": "policy"
-    }
+    },
+    "code": "ok"
   },
   {
     "id": "round-down",
@@ -67,7 +71,8 @@
       "allowance": 0,
       "percent": 50,
       "source": "owner"
-    }
+    },
+    "code": "ok"
   },
   {
     "id": "empty",
@@ -81,7 +86,8 @@
       "allowance": 0,
       "percent": 85,
       "source": "built-in default"
-    }
+    },
+    "code": "ok"
   },
   {
     "id": "invalid-setting",
@@ -95,7 +101,8 @@
       "allowance": 84,
       "percent": 85,
       "source": "built-in default"
-    }
+    },
+    "code": "ok"
   },
   {
     "id": "minimum-setting",
@@ -109,7 +116,8 @@
       "allowance": 1,
       "percent": 1,
       "source": "explicit host setting"
-    }
+    },
+    "code": "ok"
   },
   {
     "id": "max-total",
@@ -123,7 +131,8 @@
       "allowance": -92233720368547659,
       "percent": 99,
       "source": "trusted"
-    }
+    },
+    "code": "ok"
   },
   {
     "id": "invalid-used",
@@ -132,7 +141,8 @@
     "shared": true,
     "percent": 85,
     "source": "",
-    "expected": null
+    "expected": null,
+    "code": "disk_invalid_counters"
   },
   {
     "id": "invalid-available",
@@ -141,7 +151,8 @@
     "shared": false,
     "percent": 85,
     "source": "",
-    "expected": null
+    "expected": null,
+    "code": "disk_invalid_counters"
   },
   {
     "id": "total-overflow",
@@ -150,6 +161,7 @@
     "shared": false,
     "percent": 85,
     "source": "",
-    "expected": null
+    "expected": null,
+    "code": "disk_total_overflow"
   }
 ]

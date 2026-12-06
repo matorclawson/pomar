@@ -29,6 +29,21 @@ pub struct DiskAllowance {
     pub fill_limit: DiskLimit,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiskCounterError {
+    InvalidCounters,
+    TotalOverflow,
+}
+
+impl DiskCounterError {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::InvalidCounters => "disk_invalid_counters",
+            Self::TotalOverflow => "disk_total_overflow",
+        }
+    }
+}
+
 impl DiskAllowance {
     /// A negative allowance records an observed fill above the limit.
     /// Invalid counters produce no observation.
@@ -38,11 +53,13 @@ impl DiskAllowance {
         shared: bool,
         percent: i64,
         source: &str,
-    ) -> Option<Self> {
+    ) -> Result<Self, DiskCounterError> {
         if used < 0 || available < 0 {
-            return None;
+            return Err(DiskCounterError::InvalidCounters);
         }
-        let total = used.checked_add(available)?;
+        let total = used
+            .checked_add(available)
+            .ok_or(DiskCounterError::TotalOverflow)?;
         let fill_limit = DiskLimit::from_setting(percent, source);
         let floor_bytes = if shared {
             let max_used = i128::from(total) * i128::from(fill_limit.percent) / 100;
@@ -50,7 +67,7 @@ impl DiskAllowance {
         } else {
             0
         };
-        Some(Self {
+        Ok(Self {
             allowance_bytes: available - floor_bytes,
             floor_bytes,
             fill_limit,

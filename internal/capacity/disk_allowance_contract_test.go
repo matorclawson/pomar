@@ -2,6 +2,7 @@ package capacity
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"testing"
 
@@ -14,11 +15,11 @@ func TestPortableDiskAllowance(t *testing.T) {
 		t.Fatal(err)
 	}
 	var cases []struct {
-		ID, Source      string
-		Used, Available int64
-		Shared          bool
-		Percent         int
-		Expected        *struct {
+		ID, Source, Code string
+		Used, Available  int64
+		Shared           bool
+		Percent          int
+		Expected         *struct {
 			Floor, Allowance int64
 			Percent          int
 			Source           string
@@ -32,13 +33,14 @@ func TestPortableDiskAllowance(t *testing.T) {
 			d := Disk{Used: c.Used, Avail: c.Available, Shared: c.Shared, FillLimit: hostpolicy.DiskLimit{Percent: c.Percent, Source: c.Source}}
 			got, err := Evaluate(CI, nil, Host{CPUSlots: 16, MemoryBytes: 48 * GiB}, d)
 			if c.Expected == nil {
-				if err == nil {
-					t.Fatal("expected invalid counters")
+				var refusal DiskCounterError
+				if !errors.As(err, &refusal) || string(refusal) != c.Code || err.Error() != "capacity: invalid host or disk counters" {
+					t.Fatalf("got %v (%q), want %q", err, refusal, c.Code)
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
+			if err != nil || c.Code != "ok" {
+				t.Fatalf("expected success, got %v; fixture code %q", err, c.Code)
 			}
 			want := c.Expected
 			if got.DiskFloor != want.Floor || got.DiskAllowance != want.Allowance || got.FillLimit.Percent != want.Percent || got.FillLimit.Source != want.Source {

@@ -16,7 +16,9 @@ fn go_disk_allowance_cases() {
             c["percent"].as_i64().unwrap(),
             c["source"].as_str().unwrap(),
         );
-        let result = allowance.map(|d| {
+        let code = allowance.as_ref().err().map_or("ok", |e| e.code());
+        assert_eq!(Some(code), c["code"].as_str(), "{}", c["id"]);
+        let result = allowance.ok().map(|d| {
             json!({
                 "allowance":d.allowance_bytes, "floor":d.floor_bytes,
                 "percent":d.fill_limit.percent, "source":d.fill_limit.source

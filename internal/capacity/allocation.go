@@ -55,6 +55,17 @@ func add(a, b Resources) (Resources, error) {
 	return Resources{a.CPUMillicores + b.CPUMillicores, a.MemoryBytes + b.MemoryBytes, a.DiskBytes + b.DiskBytes}, nil
 }
 
+// DiskCounterError identifies invalid disk observations while preserving the
+// historical diagnostic returned to callers of Evaluate.
+type DiskCounterError string
+
+const (
+	DiskInvalidCounters DiskCounterError = "disk_invalid_counters"
+	DiskTotalOverflow   DiskCounterError = "disk_total_overflow"
+)
+
+func (DiskCounterError) Error() string { return "capacity: invalid host or disk counters" }
+
 // Evaluate is the common accounting for admission and current status. Class
 // ceilings count only that class on THIS host, never all jobs or other hosts.
 // It does not reserve anything; callers perform check + durable reservation under
@@ -65,8 +76,14 @@ func Evaluate(c Class, live []Class, h Host, d Disk) (Allocation, error) {
 	if a.Demand, err = resources(c); err != nil {
 		return a, err
 	}
-	if h.CPUSlots < 0 || int64(h.CPUSlots) > math.MaxInt64/1000 || h.MemoryBytes < 0 || d.Used < 0 || d.Avail < 0 || d.Used > math.MaxInt64-d.Avail {
+	if h.CPUSlots < 0 || int64(h.CPUSlots) > math.MaxInt64/1000 || h.MemoryBytes < 0 {
 		return a, fmt.Errorf("capacity: invalid host or disk counters")
+	}
+	if d.Used < 0 || d.Avail < 0 {
+		return a, DiskInvalidCounters
+	}
+	if d.Used > math.MaxInt64-d.Avail {
+		return a, DiskTotalOverflow
 	}
 	same := int64(0)
 	for _, other := range live {
