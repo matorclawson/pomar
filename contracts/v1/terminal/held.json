@@ -1,0 +1,799 @@
+{
+ "about": "What a terminal model holds unapplied after each chunk of the program's output: n bytes, and ok when a snapshot followed by those bytes renders the same screen. An attach client may write its own sequences (a window title) only when nothing is held (n is 0 and ok).",
+ "cases": [
+  {
+   "name": "text holds nothing",
+   "chunks": [
+    [
+     "616263"
+    ]
+   ],
+   "want": [
+    [
+     0,
+     true
+    ]
+   ]
+  },
+  {
+   "name": "a character cut in the middle",
+   "chunks": [
+    [
+     "e2"
+    ],
+    [
+     "82"
+    ],
+    [
+     "ac"
+    ]
+   ],
+   "want": [
+    [
+     1,
+     true
+    ],
+    [
+     2,
+     true
+    ],
+    [
+     0,
+     true
+    ]
+   ]
+  },
+  {
+   "name": "a four-byte character cut in the middle",
+   "chunks": [
+    [
+     "f0"
+    ],
+    [
+     "9f98"
+    ],
+    [
+     "80"
+    ]
+   ],
+   "want": [
+    [
+     1,
+     true
+    ],
+    [
+     3,
+     true
+    ],
+    [
+     0,
+     true
+    ]
+   ]
+  },
+  {
+   "name": "a cut character followed by text",
+   "chunks": [
+    [
+     "e2"
+    ],
+    [
+     "61"
+    ]
+   ],
+   "want": [
+    [
+     1,
+     true
+    ],
+    [
+     0,
+     true
+    ]
+   ]
+  },
+  {
+   "name": "a cut character followed by escape",
+   "chunks": [
+    [
+     "e2"
+    ],
+    [
+     "1b"
+    ]
+   ],
+   "want": [
+    [
+     1,
+     true
+    ],
+    [
+     1,
+     true
+    ]
+   ]
+  },
+  {
+   "name": "a stray continuation byte",
+   "chunks": [
+    [
+     "80"
+    ]
+   ],
+   "want": [
+    [
+     0,
+     true
+    ]
+   ]
+  },
+  {
+   "name": "a lead byte that is never valid completes with the next continuation",
+   "chunks": [
+    [
+     "c0"
+    ],
+    [
+     "80"
+    ]
+   ],
+   "want": [
+    [
+     1,
+     true
+    ],
+    [
+     0,
+     true
+    ]
+   ]
+  },
+  {
+   "name": "a lead byte whose range excludes the continuation completes at once",
+   "chunks": [
+    [
+     "f0"
+    ],
+    [
+     "80"
+    ]
+   ],
+   "want": [
+    [
+     1,
+     true
+    ],
+    [
+     0,
+     true
+    ]
+   ]
+  },
+  {
+   "name": "a lead byte past the last valid one is held like any other",
+   "chunks": [
+    [
+     "f7"
+    ],
+    [
+     "80"
+    ]
+   ],
+   "want": [
+    [
+     1,
+     true
+    ],
+    [
+     0,
+     true
+    ]
+   ]
+  },
+  {
+   "name": "a control sequence in parts",
+   "chunks": [
+    [
+     "1b"
+    ],
+    [
+     "5b"
+    ],
+    [
+     "3331"
+    ],
+    [
+     "6d"
+    ]
+   ],
+   "want": [
+    [
+     1,
+     true
+    ],
+    [
+     2,
+     true
+    ],
+    [
+     4,
+     true
+    ],
+    [
+     0,
+     true
+    ]
+   ]
+  },
+  {
+   "name": "a control inside a control sequence is held, not exact",
+   "chunks": [
+    [
+     "1b5b0a"
+    ],
+    [
+     "6d"
+    ]
+   ],
+   "want": [
+    [
+     3,
+     false
+    ],
+    [
+     0,
+     true
+    ]
+   ]
+  },
+  {
+   "name": "a control sequence cancelled",
+   "chunks": [
+    [
+     "1b5b33"
+    ],
+    [
+     "18"
+    ]
+   ],
+   "want": [
+    [
+     3,
+     true
+    ],
+    [
+     0,
+     true
+    ]
+   ]
+  },
+  {
+   "name": "a control sequence with a delete and a high byte",
+   "chunks": [
+    [
+     "1b5b7f"
+    ],
+    [
+     "ff"
+    ]
+   ],
+   "want": [
+    [
+     3,
+     true
+    ],
+    [
+     4,
+     true
+    ]
+   ]
+  },
+  {
+   "name": "an escape inside a control sequence",
+   "chunks": [
+    [
+     "1b5b"
+    ],
+    [
+     "1b"
+    ]
+   ],
+   "want": [
+    [
+     2,
+     true
+    ],
+    [
+     3,
+     false
+    ]
+   ]
+  },
+  {
+   "name": "an escape sequence with intermediates",
+   "chunks": [
+    [
+     "1b28"
+    ],
+    [
+     "42"
+    ]
+   ],
+   "want": [
+    [
+     2,
+     true
+    ],
+    [
+     0,
+     true
+    ]
+   ]
+  },
+  {
+   "name": "escape then escape",
+   "chunks": [
+    [
+     "1b"
+    ],
+    [
+     "1b"
+    ]
+   ],
+   "want": [
+    [
+     1,
+     true
+    ],
+    [
+     2,
+     false
+    ]
+   ]
+  },
+  {
+   "name": "escape then a byte past ASCII",
+   "chunks": [
+    [
+     "1b"
+    ],
+    [
+     "e2"
+    ]
+   ],
+   "want": [
+    [
+     1,
+     true
+    ],
+    [
+     0,
+     true
+    ]
+   ]
+  },
+  {
+   "name": "escape then cancel",
+   "chunks": [
+    [
+     "1b"
+    ],
+    [
+     "18"
+    ]
+   ],
+   "want": [
+    [
+     1,
+     true
+    ],
+    [
+     0,
+     true
+    ]
+   ]
+  },
+  {
+   "name": "a control sequence of the longest size",
+   "chunks": [
+    [
+     "1b5b"
+    ],
+    [
+     {
+      "repeat": "30",
+      "count": 510
+     }
+    ],
+    [
+     {
+      "repeat": "30",
+      "count": 1
+     }
+    ]
+   ],
+   "want": [
+    [
+     2,
+     true
+    ],
+    [
+     512,
+     true
+    ],
+    [
+     0,
+     true
+    ]
+   ]
+  },
+  {
+   "name": "an operating system command in parts",
+   "chunks": [
+    [
+     "1b5d303b74"
+    ],
+    [
+     "07"
+    ]
+   ],
+   "want": [
+    [
+     5,
+     true
+    ],
+    [
+     0,
+     true
+    ]
+   ]
+  },
+  {
+   "name": "an operating system command ended by escape and backslash",
+   "chunks": [
+    [
+     "1b5d303b74"
+    ],
+    [
+     "1b"
+    ],
+    [
+     "5c"
+    ]
+   ],
+   "want": [
+    [
+     5,
+     true
+    ],
+    [
+     6,
+     true
+    ],
+    [
+     0,
+     true
+    ]
+   ]
+  },
+  {
+   "name": "an escape in a command that isn't a terminator starts afresh",
+   "chunks": [
+    [
+     "1b5d303b74"
+    ],
+    [
+     "1b"
+    ],
+    [
+     "78"
+    ]
+   ],
+   "want": [
+    [
+     5,
+     true
+    ],
+    [
+     6,
+     true
+    ],
+    [
+     0,
+     true
+    ]
+   ]
+  },
+  {
+   "name": "an escape in a command, then a bracket, opens a sequence",
+   "chunks": [
+    [
+     "1b5d303b74"
+    ],
+    [
+     "1b"
+    ],
+    [
+     "5b31"
+    ]
+   ],
+   "want": [
+    [
+     5,
+     true
+    ],
+    [
+     6,
+     true
+    ],
+    [
+     3,
+     true
+    ]
+   ]
+  },
+  {
+   "name": "a bell doesn't end a device control string",
+   "chunks": [
+    [
+     "1b5071"
+    ],
+    [
+     "07"
+    ],
+    [
+     "61"
+    ]
+   ],
+   "want": [
+    [
+     3,
+     true
+    ],
+    [
+     4,
+     true
+    ],
+    [
+     5,
+     true
+    ]
+   ]
+  },
+  {
+   "name": "a device control string ended by escape and backslash",
+   "chunks": [
+    [
+     "1b5071"
+    ],
+    [
+     "1b"
+    ],
+    [
+     "5c"
+    ]
+   ],
+   "want": [
+    [
+     3,
+     true
+    ],
+    [
+     4,
+     true
+    ],
+    [
+     0,
+     true
+    ]
+   ]
+  },
+  {
+   "name": "a command cancelled",
+   "chunks": [
+    [
+     "1b5d303b74"
+    ],
+    [
+     "1a"
+    ]
+   ],
+   "want": [
+    [
+     5,
+     true
+    ],
+    [
+     0,
+     true
+    ]
+   ]
+  },
+  {
+   "name": "a command one byte past the longest held size is passed on",
+   "chunks": [
+    [
+     "1b5d"
+    ],
+    [
+     {
+      "repeat": "61",
+      "count": 65534
+     }
+    ],
+    [
+     {
+      "repeat": "61",
+      "count": 1
+     }
+    ]
+   ],
+   "want": [
+    [
+     2,
+     true
+    ],
+    [
+     65536,
+     true
+    ],
+    [
+     0,
+     false
+    ]
+   ]
+  },
+  {
+   "name": "past the longest, a command is passed on and never held",
+   "chunks": [
+    [
+     "1b5d"
+    ],
+    [
+     {
+      "repeat": "61",
+      "count": 65535
+     }
+    ],
+    [
+     "616263"
+    ],
+    [
+     "1b"
+    ],
+    [
+     "5c"
+    ]
+   ],
+   "want": [
+    [
+     2,
+     true
+    ],
+    [
+     0,
+     false
+    ],
+    [
+     0,
+     false
+    ],
+    [
+     0,
+     false
+    ],
+    [
+     0,
+     true
+    ]
+   ]
+  },
+  {
+   "name": "a passed command ends at bell",
+   "chunks": [
+    [
+     "1b5d"
+    ],
+    [
+     {
+      "repeat": "61",
+      "count": 65535
+     }
+    ],
+    [
+     "07"
+    ]
+   ],
+   "want": [
+    [
+     2,
+     true
+    ],
+    [
+     0,
+     false
+    ],
+    [
+     0,
+     true
+    ]
+   ]
+  },
+  {
+   "name": "a passed command aborted by escape and another byte",
+   "chunks": [
+    [
+     "1b5d"
+    ],
+    [
+     {
+      "repeat": "61",
+      "count": 65535
+     }
+    ],
+    [
+     "1b"
+    ],
+    [
+     "78"
+    ]
+   ],
+   "want": [
+    [
+     2,
+     true
+    ],
+    [
+     0,
+     false
+    ],
+    [
+     0,
+     false
+    ],
+    [
+     0,
+     true
+    ]
+   ]
+  },
+  {
+   "name": "a passed command aborted, then a sequence",
+   "chunks": [
+    [
+     "1b5d"
+    ],
+    [
+     {
+      "repeat": "61",
+      "count": 65535
+     }
+    ],
+    [
+     "1b"
+    ],
+    [
+     "5b31"
+    ]
+   ],
+   "want": [
+    [
+     2,
+     true
+    ],
+    [
+     0,
+     false
+    ],
+    [
+     0,
+     false
+    ],
+    [
+     3,
+     true
+    ]
+   ]
+  }
+ ]
+}
