@@ -84,7 +84,7 @@ func sessionCmd(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("session "+verb, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	root := fs.String("root", "", "the session service's root (default $POMAR_SESSION_ROOT, or ~/.local/state/pomar/sessions)")
-	op := fs.String("id", "", "the operation's ID: a retry with the same ID returns what it did, and never acts twice")
+	op := fs.String("id", "", "the operation's ID: a retry with the same ID returns what it did, and never acts twice while the same service runs")
 	// Everything after the first -- is never a flag: new's program, or
 	// send's text, which may begin with a dash.
 	var tail []string
@@ -144,7 +144,7 @@ func sessionCmd(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 	}
 	needOp := func() bool {
 		if *op == "" {
-			fmt.Fprintf(stderr, "pomar session %s: -id names the operation, so a retry never acts twice\n", verb)
+			fmt.Fprintf(stderr, "pomar session %s: -id names the operation, so a retry to the same service never acts twice\n", verb)
 			return false
 		}
 		return true
@@ -419,7 +419,7 @@ func sessionExit(verb, op string, err error, stderr io.Writer) int {
 		return exitNoService
 	case errors.Is(err, sessiond.ErrNoReply):
 		if op != "" {
-			fmt.Fprintf(stderr, "Ask again with the same -id %s: it returns what the operation did, and never acts twice.\n", op)
+			fmt.Fprintf(stderr, "Ask again with the same -id %s: it returns what the operation did, and never acts twice. If the service has restarted (ls -json: serve), do not retry.\n", op)
 		}
 		return 1
 	case errors.As(err, &r):
