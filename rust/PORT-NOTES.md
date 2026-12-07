@@ -35,3 +35,16 @@ With the pinned Rust toolchain:
 ```sh
 cargo test --locked --manifest-path rust/Cargo.toml -p pomar-frame
 ```
+
+# Terminal model: held bytes
+
+`pomar-termstate` is the parser of the program's output, as far as the attach
+client needs it: how many bytes are held unapplied after each chunk, and
+whether the model is between characters and sequences, so a client may write
+a window title. `contracts/v1/terminal/held.json` states it and the crate runs
+all of its cases. It is a library with no caller yet. The emulator (grid,
+replies, snapshots) is not ported.
+
+```sh
+cargo test --locked --manifest-path rust/Cargo.toml -p pomar-termstate
+```
