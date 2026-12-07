@@ -1,0 +1,290 @@
+{
+ "about": "A session client's JSON call: what a service's reply, or its absence, becomes. A reply that never came leaves the request's effect unknown: it is looked up by its operation ID, never resent under a new one.",
+ "calls": [
+  {
+   "name": "a success is decoded into what the caller gave",
+   "method": "GET",
+   "path": "/v1/sessions/x",
+   "body": null,
+   "out": true,
+   "socket": "ok",
+   "want": {
+    "result": "ok",
+    "out": {
+     "id": "abc",
+     "running": true
+    }
+   },
+   "service": {
+    "status": 200,
+    "body": "{\"id\":\"abc\",\"running\":true}"
+   }
+  },
+  {
+   "name": "a success with nothing to decode into is just success",
+   "method": "GET",
+   "path": "/v1/sessions/x",
+   "body": null,
+   "out": false,
+   "socket": "ok",
+   "want": {
+    "result": "ok"
+   },
+   "service": {
+    "status": 200,
+    "body": "not json"
+   }
+  },
+  {
+   "name": "a request body goes as JSON, in one piece",
+   "method": "POST",
+   "path": "/v1/sessions/x/stop",
+   "body": "{\"operation\":\"op-1\"}",
+   "out": true,
+   "socket": "ok",
+   "want": {
+    "result": "ok",
+    "out": {
+     "ok": true
+    }
+   },
+   "service": {
+    "status": 200,
+    "body": "{\"ok\":true}"
+   },
+   "request": {
+    "method": "POST",
+    "path": "/v1/sessions/x/stop",
+    "content_type": "application/json",
+    "body": "{\"operation\":\"op-1\"}"
+   }
+  },
+  {
+   "name": "a success that isn't JSON, with somewhere to put it, is a decode error",
+   "method": "GET",
+   "path": "/v1/sessions/x",
+   "body": null,
+   "out": true,
+   "socket": "ok",
+   "want": {
+    "result": "decode_error"
+   },
+   "service": {
+    "status": 200,
+    "body": "not json"
+   }
+  },
+  {
+   "name": "a refusal carries its status, kind and message",
+   "method": "POST",
+   "path": "/v1/sessions/x/stop",
+   "body": "{\"operation\":\"op-1\"}",
+   "out": true,
+   "socket": "ok",
+   "want": {
+    "result": "refused",
+    "status": 409,
+    "kind": "stale",
+    "message": "the session is now another"
+   },
+   "service": {
+    "status": 409,
+    "body": "{\"error\":\"the session is now another\",\"kind\":\"stale\"}"
+   }
+  },
+  {
+   "name": "a refusal of any other status",
+   "method": "GET",
+   "path": "/v1/sessions/x",
+   "body": null,
+   "out": true,
+   "socket": "ok",
+   "want": {
+    "result": "refused",
+    "status": 404,
+    "kind": "not_found",
+    "message": "no session named x"
+   },
+   "service": {
+    "status": 404,
+    "body": "{\"error\":\"no session named x\",\"kind\":\"not_found\"}"
+   }
+  },
+  {
+   "name": "a redirect is a refusal too",
+   "method": "GET",
+   "path": "/v1/sessions/x",
+   "body": null,
+   "out": true,
+   "socket": "ok",
+   "want": {
+    "result": "refused",
+    "status": 302,
+    "kind": "internal",
+    "message": "302 Found"
+   },
+   "service": {
+    "status": 302,
+    "body": ""
+   }
+  },
+  {
+   "name": "a refusal with no kind is internal, named by its status line",
+   "method": "GET",
+   "path": "/v1/sessions/x",
+   "body": null,
+   "out": true,
+   "socket": "ok",
+   "want": {
+    "result": "refused",
+    "status": 409,
+    "kind": "internal",
+    "message": "409 Conflict"
+   },
+   "service": {
+    "status": 409,
+    "body": "{\"error\":\"x\"}"
+   }
+  },
+  {
+   "name": "a refusal that isn't JSON is internal",
+   "method": "GET",
+   "path": "/v1/sessions/x",
+   "body": null,
+   "out": true,
+   "socket": "ok",
+   "want": {
+    "result": "refused",
+    "status": 500,
+    "kind": "internal",
+    "message": "500 Internal Server Error"
+   },
+   "service": {
+    "status": 500,
+    "body": "oops"
+   }
+  },
+  {
+   "name": "a refusal that reports an outcome is uncertain, and fills what the caller gave",
+   "method": "POST",
+   "path": "/v1/sessions/x/send",
+   "body": "{\"operation\":\"op-2\"}",
+   "out": true,
+   "socket": "ok",
+   "want": {
+    "result": "refused",
+    "status": 409,
+    "kind": "uncertain",
+    "message": "partial: wrote 3 of 5",
+    "out": {
+     "session": "s",
+     "outcome": "partial",
+     "detail": "wrote 3 of 5",
+     "queued": true
+    }
+   },
+   "service": {
+    "status": 409,
+    "body": "{\"session\":\"s\",\"outcome\":\"partial\",\"detail\":\"wrote 3 of 5\",\"queued\":true}"
+   }
+  },
+  {
+   "name": "a reply that never comes is a missing reply, whose effect is unknown",
+   "method": "POST",
+   "path": "/v1/sessions/x/stop",
+   "body": "{\"operation\":\"op-1\"}",
+   "out": true,
+   "socket": "ok",
+   "want": {
+    "result": "no_reply"
+   },
+   "service": {
+    "drop": true
+   }
+  },
+  {
+   "name": "a reply cut short is a missing reply",
+   "method": "POST",
+   "path": "/v1/sessions/x/stop",
+   "body": "{\"operation\":\"op-1\"}",
+   "out": true,
+   "socket": "ok",
+   "want": {
+    "result": "no_reply"
+   },
+   "service": {
+    "short_body": true
+   }
+  },
+  {
+   "name": "no socket is no service",
+   "method": "GET",
+   "path": "/v1/sessions/x",
+   "body": null,
+   "out": true,
+   "socket": "missing",
+   "want": {
+    "result": "no_service"
+   }
+  },
+  {
+   "name": "a socket nobody listens on is no service",
+   "method": "GET",
+   "path": "/v1/sessions/x",
+   "body": null,
+   "out": true,
+   "socket": "not_listening",
+   "want": {
+    "result": "no_service"
+   }
+  },
+  {
+   "name": "a socket others may use is no service",
+   "method": "GET",
+   "path": "/v1/sessions/x",
+   "body": null,
+   "out": true,
+   "socket": "open_mode",
+   "want": {
+    "result": "no_service"
+   }
+  }
+ ],
+ "timeouts": [
+  {
+   "name": "a call with no body",
+   "body": "none",
+   "want_ms": 30000
+  },
+  {
+   "name": "a call with a body that waits for nothing",
+   "body": "stop",
+   "want_ms": 30000
+  },
+  {
+   "name": "a send that waits for nothing",
+   "body": "send",
+   "want_ms": 30000
+  },
+  {
+   "name": "a send that waits three seconds, its own bound plus a margin, even though that is under the default",
+   "body": {
+    "send": {
+     "ready_wait_ms": 1000,
+     "accept_wait_ms": 2000
+    }
+   },
+   "want_ms": 18000
+  },
+  {
+   "name": "a send that waits longer than the default",
+   "body": {
+    "send": {
+     "ready_wait_ms": 40000,
+     "accept_wait_ms": 0
+    }
+   },
+   "want_ms": 55000
+  }
+ ]
+}
