@@ -700,12 +700,17 @@ enum End {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::thread;
 
     /// A connection over bytes a service has already sent, and then ended.
     fn conn_over(bytes: &[u8]) -> Conn {
         let (client, mut service) = UnixStream::pair().expect("a pair");
-        service.write_all(bytes).expect("written");
-        drop(service);
+        // written from another thread: more than a socket buffer holds would
+        // block the writer before the reader starts
+        let bytes = bytes.to_vec();
+        thread::spawn(move || {
+            let _ = service.write_all(&bytes);
+        });
         Conn {
             socket: client,
             ahead: Vec::new(),
