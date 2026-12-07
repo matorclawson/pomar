@@ -215,3 +215,38 @@ fn a_reply_with_a_member_that_does_not_fit_is_read_with_the_rest_kept() {
     assert_eq!(answer.read.message.host, "h");
     assert!(!answer.read.message.running);
 }
+
+#[test]
+fn health_asks_for_the_report() {
+    let (root, seen) = once(
+        "health",
+        200,
+        r#"{"possible_panic":true,"last_output":"panic: x","pattern_version":"v1"}"#,
+    );
+    let answer = Client::new(root).health("w").expect("an answer");
+    let seen = seen.recv().expect("a request");
+    assert_eq!(
+        (seen.method.as_str(), seen.path.as_str()),
+        ("GET", "/v1/sessions/w/health")
+    );
+    assert!(answer.read.message.possible_panic);
+    assert!(!answer.read.message.possible_approval_prompt);
+    assert_eq!(answer.read.message.last_output, "panic: x");
+}
+
+#[test]
+fn input_status_escapes_the_name_and_the_id() {
+    let (root, seen) = once(
+        "input",
+        200,
+        r#"{"input_id":"op 1&x","accepted":"pending"}"#,
+    );
+    let answer = Client::new(root)
+        .input_status("a b", "op 1&x")
+        .expect("an answer");
+    let seen = seen.recv().expect("a request");
+    assert_eq!(seen.method, "GET");
+    assert_eq!(seen.path, "/v1/sessions/a%20b/input?id=op+1%26x");
+    assert_eq!(answer.read.message.input_id, "op 1&x");
+    assert_eq!(answer.read.message.accepted, "pending");
+}

@@ -18,9 +18,9 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use pomar_frame::{
-    read_api_error, read_capabilities, read_created, read_listing, read_op_result, read_outcome,
-    read_session_view, CreateRequest, Created, Decoded, Listing, OpResult, SendRequest,
-    SessionView, StopRequest,
+    read_api_error, read_capabilities, read_created, read_health, read_input_status, read_listing,
+    read_op_result, read_outcome, read_session_view, CreateRequest, Created, Decoded, Health,
+    InputStatus, Listing, OpResult, SendRequest, SessionView, StopRequest,
 };
 use pomar_local::{dial, effective_uid};
 use pomar_pump::Stream;
@@ -449,6 +449,31 @@ impl Client {
         let body = request.to_json();
         let reply = self.call("POST", &path, Some(body.as_bytes()), send_timeout(request))?;
         Ok(answer(reply, read_op_result))
+    }
+
+    /// `GET /v1/sessions/{name}/health`: a passive, heuristic read of the
+    /// screen and its recent scrollback. Diagnostic only, never authoritative.
+    pub fn health(&self, name: &str) -> Result<Answer<Health>, CallError> {
+        let path = format!("/v1/sessions/{}/health", path_escape(name));
+        let reply = self.call("GET", &path, None, CALL_TIMEOUT)?;
+        Ok(answer(reply, read_health))
+    }
+
+    /// `GET /v1/sessions/{name}/input?id=ID`: whether the program has
+    /// accepted an input, as its adapter reports it now (yes, pending,
+    /// unsupported or unknown).
+    pub fn input_status(
+        &self,
+        name: &str,
+        input_id: &str,
+    ) -> Result<Answer<InputStatus>, CallError> {
+        let path = format!(
+            "/v1/sessions/{}/input?id={}",
+            path_escape(name),
+            query_escape(input_id)
+        );
+        let reply = self.call("GET", &path, None, CALL_TIMEOUT)?;
+        Ok(answer(reply, read_input_status))
     }
 
     /// `POST /v1/sessions/{name}/stop`: stops a session.
