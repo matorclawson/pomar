@@ -59,10 +59,20 @@ pomar session serve [-root DIR]
   `$ZEO_ROOT/state/pomar/USER/sessions` on a host that sets `ZEO_ROOT`, else
   `~/.local/state/pomar/sessions`. If `ZEO_ROOT` is set while only the home
   root exists, commands refuse: stop that service and move the root, or set
-  `POMAR_SESSION_ROOT`. `USER` is the account name. On a host shared by several
-  users, its owner creates each user's directory under `$ZEO_ROOT/state/pomar`,
-  because the first user to start the service otherwise creates that parent
-  private to themselves. The root:
+  `POMAR_SESSION_ROOT`. `USER` is the account name.
+  - **Give the service and every client the same `ZEO_ROOT`,** or all of them
+    `POMAR_SESSION_ROOT`. A command run without `ZEO_ROOT` uses the home root
+    and cannot see a service under the shared one; a `serve` run that way starts
+    a separate history there. After moving a root, move the old home directory
+    aside, so no command mistakes it for the current one.
+  - **On a host shared by several users,** its owner creates `$ZEO_ROOT/state`
+    and `$ZEO_ROOT/state/pomar` so each user can pass through them, and each
+    user's own directory under it. Otherwise the first user to start the
+    service creates those parents private to themselves.
+  - **Keep the root within 79 bytes.** A Unix socket path holds 103, and a state
+    socket adds 24. A longer root is refused when the socket is opened.
+
+  The root:
   - it is made 0700 if it's missing;
   - it is refused if it is a link, isn't owned by the user, or is open to
     its group or others.
