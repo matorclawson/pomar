@@ -48,5 +48,6 @@ codesign -d --entitlements - --xml "$scratch/bin/pomar-host" 2>/dev/null | grep 
 [ -z "$(git status --porcelain)" ] || { echo 'Source changed during build.' >&2; exit 1; }
 [ "$(git rev-parse HEAD)" = "$commit" ] || { echo 'Source HEAD changed during build.' >&2; exit 1; }
 # The manifest binds exactly the source and bundled tools; it is not a CI receipt.
-go run -p 2 ./cmd/pomar-dist -version "$version" -commit "$commit" -bin-dir "$scratch/bin" -source "$root" -out "$out"
+go build -p 2 -o "$scratch/pomar-dist" ./cmd/pomar-dist
+"$scratch/pomar-dist" -version "$version" -commit "$commit" -bin-dir "$scratch/bin" -source "$root" -out "$out"
 printf 'Prepared %s at %s; no tag, release, installation or service created.\n' "$version" "$out"
