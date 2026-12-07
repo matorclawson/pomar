@@ -419,7 +419,7 @@ func sessionExit(verb, op string, err error, stderr io.Writer) int {
 		return exitNoService
 	case errors.Is(err, sessiond.ErrNoReply):
 		if op != "" {
-			fmt.Fprintf(stderr, "Ask again with the same -id %s: it returns what the operation did, and never acts twice. If the service has restarted (ls -json: serve), do not retry.\n", op)
+			fmt.Fprintf(stderr, "Ask again with the same -id %s only if `pomar session ls -json` still shows the serve value you noted before this operation: that service returns what the operation did. If it differs or you did not note it, do not retry.\n", op)
 		}
 		return 1
 	case errors.As(err, &r):

@@ -42,8 +42,8 @@ protocol, so a client written to this document speaks to both.
  "cols": 120, "rows": 40, "state_channel": true}
 ```
 
-- **`operation`** is the caller's own ID. A retry with the same ID and the
-  same spec returns the same session. A different spec under it is refused
+- **`operation`** is the caller's own ID. A retry to the same service with the
+  same ID and the same spec returns the same session. A different spec under it is refused
   (`conflict`).
 - **`name`** is a lower-case word of up to 32 letters, digits and dashes.
 - **`path`** is absolute, and **`env`** is the program's whole environment:
@@ -204,8 +204,12 @@ this closes.
 
 ### An operation result
 
-A send or a stop answers with an operation result, the same for every retry
-of its operation:
+A send (a paste is one) or a stop answers with an operation result, the same
+for every retry of its operation to the same service.
+
+**Operation IDs are held in memory by one running service.** Read `serve` from
+`GET /v1/sessions` before an operation, and retry only while it is unchanged.
+If it differs or is unknown, don't retry: a restarted service acts again.
 
 ```json
 {"session": "ID", "outcome": "written", "detail": "…",
