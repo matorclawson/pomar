@@ -296,7 +296,7 @@ exist: once the leader is reaped and the group is empty, its id may be reused.
 | 2 | a flag or argument is wrong |
 | 3 | no session service answers for the root |
 | 4 | no session has that name |
-| 5 | refused as it stands: the name is running, another client controls it, or the operation is still running (ask again with the same ID) |
+| 5 | refused as it stands: the name is running, another client controls it, or the operation is still running (ask the same service again with the same ID: check `serve`) |
 | 6 | the session's program has exited |
 | 7 | stale: the send named a generation or epoch the session no longer has; nothing was written |
 | 8 | unsupported: a `-when-ready` send to a session without a state channel; nothing was written |

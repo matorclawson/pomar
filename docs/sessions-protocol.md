@@ -230,8 +230,8 @@ If it differs or is unknown, don't retry: a restarted service acts again.
 - **`mode`** is `raw` or `when-ready`.
 - **A stop's readback** is `leader` (`reaped`, or `running` when uncertain)
   and `group` (`gone` or `remaining`).
-- **An operation still running** is refused as `in_progress`. Ask again with
-  the same ID.
+- **An operation still running** is refused as `in_progress`. Ask the same
+  service again with the same ID (see the `serve` check above).
 - **An operation refused before it acted** (`stale`, `unsupported`,
   `not_ready`, `held`, `exited`, `not_found`) did nothing. Its ID decides
   afresh on a retry.
@@ -254,8 +254,9 @@ A refusal's body is `{"error": "…", "kind": "…"}`:
 | `uncertain` | 409 | the outcome couldn't be confirmed: a take's fence, or a stop |
 | `internal` | 500 | anything else |
 
-A lost reply's effect is unknown. Ask again with the same operation ID;
-never retry under a new one.
+A lost reply's effect is unknown. Ask again with the same operation ID only
+when `serve` shows the same service is still running; otherwise don't retry.
+Never retry under a new one.
 
 ## The attach stream: `pomar-terminal/v2`
 
