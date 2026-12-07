@@ -17,7 +17,11 @@ use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use pomar_frame::{read_api_error, read_capabilities, read_outcome};
+use pomar_frame::{
+    read_api_error, read_capabilities, read_created, read_listing, read_op_result, read_outcome,
+    read_session_view, CreateRequest, Created, Decoded, Listing, OpResult, SendRequest,
+    SessionView, StopRequest,
+};
 use pomar_local::{dial, effective_uid};
 use pomar_pump::Stream;
 
@@ -377,6 +381,75 @@ impl Client {
             message,
             body: data,
         }))
+    }
+}
+
+/// A call that was answered with a status below 300, and what its body read
+/// as: a member that didn't fit is `bad_field`, the rest is kept.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Answer<T> {
+    pub status: u16,
+    pub read: Decoded<T>,
+}
+
+fn answer<T>(reply: Reply, read: impl FnOnce(&[u8]) -> Decoded<T>) -> Answer<T> {
+    Answer {
+        status: reply.status,
+        read: read(&reply.body),
+    }
+}
+
+/// How long a send may take: as the reference sums its two waits (an `int`,
+/// so a sum that is not above zero is no wait) and adds the margin.
+fn send_timeout(request: &SendRequest) -> Duration {
+    let sum = request.ready_wait_ms.wrapping_add(request.accept_wait_ms);
+    match u64::try_from(sum) {
+        Ok(waits) if waits > 0 => call_timeout(Some((waits, 0))),
+        _ => CALL_TIMEOUT,
+    }
+}
+
+/// The calls of the session service, each as the reference makes it. A
+/// refusal is `CallError::Refused`, whose body the caller reads as
+/// [`read_op_result`] for a send or a stop that still carries a result. A
+/// request whose reply never came is looked up by its operation ID, never
+/// resent under a new one.
+impl Client {
+    /// `GET /v1/sessions`: the listing.
+    pub fn list(&self) -> Result<Answer<Listing>, CallError> {
+        let reply = self.call("GET", "/v1/sessions", None, CALL_TIMEOUT)?;
+        Ok(answer(reply, read_listing))
+    }
+
+    /// `GET /v1/sessions/{name}`: one session as `show` gives it.
+    pub fn show(&self, name: &str) -> Result<Answer<SessionView>, CallError> {
+        let path = format!("/v1/sessions/{}", path_escape(name));
+        let reply = self.call("GET", &path, None, CALL_TIMEOUT)?;
+        Ok(answer(reply, read_session_view))
+    }
+
+    /// `POST /v1/sessions`: creates a session.
+    pub fn create(&self, request: &CreateRequest) -> Result<Answer<Created>, CallError> {
+        let body = request.to_json();
+        let reply = self.call("POST", "/v1/sessions", Some(body.as_bytes()), CALL_TIMEOUT)?;
+        Ok(answer(reply, read_created))
+    }
+
+    /// `POST /v1/sessions/{name}/send`: sends text to a session. A send that
+    /// waits is given its waits plus a margin.
+    pub fn send(&self, name: &str, request: &SendRequest) -> Result<Answer<OpResult>, CallError> {
+        let path = format!("/v1/sessions/{}/send", path_escape(name));
+        let body = request.to_json();
+        let reply = self.call("POST", &path, Some(body.as_bytes()), send_timeout(request))?;
+        Ok(answer(reply, read_op_result))
+    }
+
+    /// `POST /v1/sessions/{name}/stop`: stops a session.
+    pub fn stop(&self, name: &str, request: &StopRequest) -> Result<Answer<OpResult>, CallError> {
+        let path = format!("/v1/sessions/{}/stop", path_escape(name));
+        let body = request.to_json();
+        let reply = self.call("POST", &path, Some(body.as_bytes()), CALL_TIMEOUT)?;
+        Ok(answer(reply, read_op_result))
     }
 }
 
