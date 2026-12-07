@@ -34,7 +34,11 @@ const EnvRoot = "POMAR_SESSION_ROOT"
 // SocketName is the service's socket, in its root.
 const SocketName = "sessions.sock"
 
-// DefaultRoot is $POMAR_SESSION_ROOT, or ~/.local/state/pomar/sessions.
+// DefaultRoot is $POMAR_SESSION_ROOT. Without it, a host that declares
+// ZEO_ROOT uses $ZEO_ROOT/state/pomar/sessions, and any other host uses
+// ~/.local/state/pomar/sessions. A host that declares ZEO_ROOT but still has
+// only the home root is refused: switching silently would lose sight of a
+// running service and its logs.
 func DefaultRoot() (string, error) {
 	if r := os.Getenv(EnvRoot); r != "" {
 		if !filepath.IsAbs(r) {
@@ -42,11 +46,34 @@ func DefaultRoot() (string, error) {
 		}
 		return filepath.Clean(r), nil
 	}
+	var inHome string
 	home, err := os.UserHomeDir()
-	if err != nil || !filepath.IsAbs(home) {
-		return "", fmt.Errorf("no home directory: set %s", EnvRoot)
+	if err == nil && filepath.IsAbs(home) {
+		inHome = filepath.Join(home, ".local", "state", "pomar", "sessions")
 	}
-	return filepath.Join(home, ".local", "state", "pomar", "sessions"), nil
+	shared := os.Getenv("ZEO_ROOT")
+	if shared == "" {
+		if inHome == "" {
+			return "", fmt.Errorf("no home directory: set %s", EnvRoot)
+		}
+		return inHome, nil
+	}
+	if !filepath.IsAbs(shared) {
+		return "", errors.New("ZEO_ROOT must be an absolute path")
+	}
+	root := filepath.Join(shared, "state", "pomar", "sessions")
+	if _, err := os.Lstat(root); !errors.Is(err, os.ErrNotExist) {
+		return root, err
+	}
+	if inHome != "" {
+		if _, err := os.Lstat(inHome); !errors.Is(err, os.ErrNotExist) {
+			if err != nil {
+				return "", err
+			}
+			return "", fmt.Errorf("sessions still live in %s: stop that service and move it to %s, or set %s", inHome, root, EnvRoot)
+		}
+	}
+	return root, nil
 }
 
 // PrepareRoot makes the root if it is missing, mode 0700, and refuses one

@@ -56,7 +56,10 @@ pomar session serve [-root DIR]
   prints one JSON line with its socket.
 - **When it ends, it stops every session it holds,** and journals each end.
 - **The root** is `-root`, else `$POMAR_SESSION_ROOT`, else
-  `~/.local/state/pomar/sessions`:
+  `$ZEO_ROOT/state/pomar/sessions` on a host that sets `ZEO_ROOT`, else
+  `~/.local/state/pomar/sessions`. If `ZEO_ROOT` is set while only the home
+  root exists, commands refuse: stop that service and move the root, or set
+  `POMAR_SESSION_ROOT`. The root:
   - it is made 0700 if it's missing;
   - it is refused if it is a link, isn't owned by the user, or is open to
     its group or others.
