@@ -72,7 +72,7 @@ const sessionUsage = `usage:
   pomar session attach [-view] [-take] [-title=false] NAME
                                     the session's terminal; Ctrl-] detaches, and the program keeps running
   pomar session stop -id OP NAME    the program's leader and process group are read back
-Every command takes -root DIR; the root defaults to $POMAR_SESSION_ROOT, then $ZEO_ROOT/state/pomar/sessions, or ~/.local/state/pomar/sessions.
+Every command takes -root DIR; the root defaults to $POMAR_SESSION_ROOT, then $ZEO_ROOT/state/pomar/USER/sessions, or ~/.local/state/pomar/sessions.
 `
 
 func sessionCmd(args []string, stdin *os.File, stdout, stderr io.Writer) int {
@@ -83,7 +83,7 @@ func sessionCmd(args []string, stdin *os.File, stdout, stderr io.Writer) int {
 	verb, args := args[0], args[1:]
 	fs := flag.NewFlagSet("session "+verb, flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	root := fs.String("root", "", "the session service's root (default $POMAR_SESSION_ROOT, then $ZEO_ROOT/state/pomar/sessions, or ~/.local/state/pomar/sessions)")
+	root := fs.String("root", "", "the session service's root (default $POMAR_SESSION_ROOT, then $ZEO_ROOT/state/pomar/USER/sessions, or ~/.local/state/pomar/sessions)")
 	op := fs.String("id", "", "the operation's ID: a retry with the same ID returns what it did, and never acts twice")
 	// Everything after the first -- is never a flag: new's program, or
 	// send's text, which may begin with a dash.
