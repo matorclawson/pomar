@@ -449,12 +449,27 @@ fn parse_int(header: Option<&str>) -> i64 {
         Some(b'+') => (false, &text[1..]),
         _ => (false, text),
     };
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+    if digits.is_empty() {
         return 0;
     }
-    match digits.parse::<u64>() {
-        Ok(n) if negative && n <= 1 << 63 => i64::MIN.wrapping_add_unsigned((1 << 63) - n),
-        Ok(n) if !negative && n <= i64::MAX as u64 => n as i64,
+    // the digits are read in order, so an overflow met before a bad byte is
+    // the range error (the nearest bound), after it a syntax error (zero)
+    let mut n: u64 = 0;
+    for byte in digits.bytes() {
+        if !byte.is_ascii_digit() {
+            return 0;
+        }
+        match n
+            .checked_mul(10)
+            .and_then(|n| n.checked_add(u64::from(byte - b'0')))
+        {
+            Some(next) => n = next,
+            None => return if negative { i64::MIN } else { i64::MAX },
+        }
+    }
+    match n {
+        n if negative && n <= 1 << 63 => i64::MIN.wrapping_add_unsigned((1 << 63) - n),
+        n if !negative && n <= i64::MAX as u64 => n as i64,
         _ if negative => i64::MIN,
         _ => i64::MAX,
     }
@@ -716,8 +731,10 @@ impl Conn {
         };
         for line in lines {
             let (name, value) = line.split_once(':').ok_or_else(bad)?;
+            // as the reference's header parsing trims: spaces and tabs only
+            let held = value.trim_matches(|c| c == ' ' || c == '\t');
+            head.headers.push((name.to_owned(), held.to_owned()));
             let value = value.trim();
-            head.headers.push((name.to_owned(), value.to_owned()));
             if name.eq_ignore_ascii_case("connection") {
                 for token in value.split(',').map(|t| t.trim().to_ascii_lowercase()) {
                     match token.as_str() {

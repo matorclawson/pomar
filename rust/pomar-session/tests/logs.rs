@@ -130,3 +130,24 @@ fn logs() {
         }
     }
 }
+
+/// A chunk whose size header is `value`, read.
+fn size_of(tag: &str, value: &str) -> i64 {
+    let reply =
+        format!("HTTP/1.1 200 OK\r\nX-Pomar-Log-Size: {value}\r\nContent-Length: 1\r\n\r\nq");
+    let root = once(tag, reply.into_bytes());
+    Client::new(root)
+        .raw_get("/v1/sessions/w/logs")
+        .expect("a chunk")
+        .size
+}
+
+/// Two probes CX ran against Go 1.27.0 (mail 72164), beyond the contract's cases.
+#[test]
+fn logs_probed_against_go() {
+    // the range error comes before the bad byte
+    assert_eq!(size_of("p1", "184467440737095516160x"), i64::MAX);
+    // only spaces and tabs are trimmed from a header's value
+    assert_eq!(size_of("p2", "\u{a0}5\u{a0}"), 0);
+    assert_eq!(size_of("p3", " \t5\t "), 5);
+}
