@@ -44,3 +44,12 @@ pub fn parse_os_release(bytes: &[u8]) -> BTreeMap<&'static str, &[u8]> {
     }
     result
 }
+
+/// Whether this tar entry supplies the next os-release report. The caller
+/// passes the normalized archive path and tracks selection even when parsing
+/// an earlier file produced an empty map.
+pub fn selects_os_release(path: &str, regular: bool, size: u64, already_selected: bool) -> bool {
+    regular
+        && size <= 64 * 1024
+        && (path == "etc/os-release" || (path == "usr/lib/os-release" && !already_selected))
+}
