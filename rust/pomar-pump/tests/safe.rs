@@ -26,6 +26,23 @@ impl Stream for Script {
     fn close(&self) {}
 }
 
+/// The screen, which the hook can read back.
+#[derive(Clone, Default)]
+struct Screen(Arc<Mutex<Vec<u8>>>);
+
+impl io::Write for Screen {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 #[test]
 fn safe_follows_the_outputs_parser_state() {
     let mut service = Vec::new();
@@ -34,14 +51,23 @@ fn safe_follows_the_outputs_parser_state() {
     }
     write_frame(&mut service, CLOSE, &[]).expect("a frame");
     let stream = Arc::new(Script(Mutex::new(service.into())));
-    let mut screen = Vec::new();
+    let mut screen = Screen::default();
+    let seen_screen = screen.clone();
     let mut seen = Vec::new();
     let hooks = Hooks {
-        safe: Some(Box::new(|safe| seen.push(safe))),
+        // called after the write, so the screen already holds the chunk
+        safe: Some(Box::new(|safe| {
+            let written = seen_screen.0.lock().unwrap_or_else(PoisonError::into_inner);
+            seen.push((written.len(), safe));
+        })),
         ..Hooks::default()
     };
     let detached = pump(stream, io::empty(), &mut screen, 80, 24, None, hooks).expect("a pump");
     assert!(!detached);
-    assert_eq!(screen, b"ab\x1b[31m\xe2\x82\xac");
-    assert_eq!(seen, [true, false, true, false, true]);
+    let written = screen.0.lock().unwrap_or_else(PoisonError::into_inner);
+    assert_eq!(*written, b"ab\x1b[31m\xe2\x82\xac");
+    assert_eq!(
+        seen,
+        [(2, true), (5, false), (7, true), (9, false), (10, true)]
+    );
 }

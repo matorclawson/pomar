@@ -56,10 +56,11 @@ input, size changes and the session's screen, with the detach key and its
 bounded shutdown. `contracts/v1/terminal/detach.json` states the detach; the
 crate runs all of its cases. It is a library with no caller yet.
 
-Not ported yet: typed decoding of presence, state and control messages (the
-hooks get the JSON object; `pomar_frame::read_presence` and its siblings read
-it). The `safe` hook follows the output with `pomar-termstate`. The stream trait is the seam for a socket: its calls must each take
-all they are given, and closing it must wake a stuck read or write.
+Everything of the reference's pump is ported. The presence, state and control
+hooks get typed messages, and only those that read without a bad member; the
+`safe` hook follows the output with `pomar-termstate`. The stream trait is the
+seam for a socket: its calls must each take all they are given, and closing it
+must wake a stuck read or write.
 
 ```sh
 cargo test --locked --manifest-path rust/Cargo.toml -p pomar-pump

@@ -4,9 +4,9 @@
 //! typed. The detach behaviour is stated by
 //! `contracts/v1/terminal/detach.json`.
 //!
-//! Not ported yet: typed decoding of presence, state and control messages.
-//! Those hooks receive the frame's payload; `pomar_frame::read_presence` and
-//! its siblings read it.
+//! Everything of the reference's pump is ported. As there, the presence, state
+//! and control hooks are called only with a message that read without a bad
+//! member; a frame with one is dropped.
 
 use std::fmt;
 use std::io::{self, Read, Write};
@@ -19,8 +19,9 @@ use std::time::{Duration, Instant};
 use pomar_termstate::Model;
 
 use pomar_frame::{
-    read_frame, resize_payload, write_frame, write_meta, ControlMsg, FrameError, Message, Version,
-    CLOSE, CONTROL, DATA, MAX_COLS, MAX_ROWS, NOTICE, PRESENCE, RESIZE, STATE,
+    read_control, read_frame, read_presence, read_state, resize_payload, write_frame, write_meta,
+    AgentState, ControlMsg, FrameError, Message, PresenceMsg, Version, CLOSE, CONTROL, DATA,
+    MAX_COLS, MAX_ROWS, NOTICE, PRESENCE, RESIZE, STATE,
 };
 
 /// Typing this byte detaches. It is never sent.
@@ -64,12 +65,12 @@ impl Write for Wire<'_> {
 pub struct Hooks<'a> {
     /// A notice's text.
     pub notice: Option<Box<dyn FnMut(&[u8]) + 'a>>,
-    /// A presence frame's JSON object.
-    pub presence: Option<Box<dyn FnMut(&[u8]) + 'a>>,
-    /// A state frame's JSON object.
-    pub state: Option<Box<dyn FnMut(&[u8]) + 'a>>,
-    /// A control frame's JSON object.
-    pub control: Option<Box<dyn FnMut(&[u8]) + 'a>>,
+    /// The session's presence.
+    pub presence: Option<Box<dyn FnMut(PresenceMsg) + 'a>>,
+    /// The agent state its adapter last reported.
+    pub state: Option<Box<dyn FnMut(AgentState) + 'a>>,
+    /// A control answer or change.
+    pub control: Option<Box<dyn FnMut(ControlMsg) + 'a>>,
     /// The caller's control requests (`op` request, take or release), sent to
     /// the session.
     pub requests: Option<Receiver<ControlMsg>>,
@@ -327,9 +328,30 @@ fn relay(shared: &Shared, out: &mut impl Write, hooks: &mut Hooks<'_>) -> Result
                 }
             }
             NOTICE => call(&mut hooks.notice, &frame.payload),
-            PRESENCE => call(&mut hooks.presence, &frame.payload),
-            STATE => call(&mut hooks.state, &frame.payload),
-            CONTROL => call(&mut hooks.control, &frame.payload),
+            PRESENCE => {
+                if let Some(hook) = &mut hooks.presence {
+                    let read = read_presence(&frame.payload);
+                    if !read.bad_field {
+                        hook(read.message);
+                    }
+                }
+            }
+            STATE => {
+                if let Some(hook) = &mut hooks.state {
+                    let read = read_state(&frame.payload);
+                    if !read.bad_field {
+                        hook(read.message);
+                    }
+                }
+            }
+            CONTROL => {
+                if let Some(hook) = &mut hooks.control {
+                    let read = read_control(&frame.payload);
+                    if !read.bad_field {
+                        hook(read.message);
+                    }
+                }
+            }
             _ => {}
         }
     }
