@@ -30,6 +30,8 @@ pub const HANDSHAKE_BOUND: Duration = Duration::from_secs(30);
 
 /// How much of a reply's body is read.
 const BODY_LIMIT: usize = 4 << 10;
+/// How many trailer lines a chunked reply may carry.
+const TRAILER_LIMIT: usize = 64;
 /// How much of a reply's head is read.
 const HEAD_LIMIT: usize = 64 << 10;
 
@@ -177,7 +179,7 @@ impl Client {
         }
         let mut query = Vec::new();
         if !id.is_empty() {
-            query.push(format!("session={id}"));
+            query.push(format!("session={}", query_escape(id)));
         }
         if take {
             query.push("take=1".to_owned());
@@ -214,6 +216,22 @@ impl Client {
             message,
         }))
     }
+}
+
+/// `url.QueryEscape`: everything but unreserved characters is escaped, in
+/// upper-case hex, and a space is a plus.
+fn query_escape(value: &str) -> String {
+    let mut out = String::new();
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
+            out.push(char::from(byte));
+        } else if byte == b' ' {
+            out.push('+');
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
 }
 
 /// `url.PathEscape`: everything but unreserved characters and `$&+=:@` is
@@ -301,8 +319,17 @@ impl Conn {
         let bad = || io::Error::new(io::ErrorKind::InvalidData, "malformed reply");
         let status_line = lines.next().ok_or_else(bad)?;
         let (version, status_text) = status_line.split_once(' ').ok_or_else(bad)?;
-        let code = status_text.get(..3).ok_or_else(bad)?;
-        let status: u16 = code.parse().map_err(|_| bad())?;
+        if version != "HTTP/1.0" && version != "HTTP/1.1" {
+            return Err(bad());
+        }
+        // three digits, then the end of the line or a space and a reason
+        let code = status_text.as_bytes().get(..3).ok_or_else(bad)?;
+        if !code.iter().all(u8::is_ascii_digit)
+            || status_text.as_bytes().get(3).is_some_and(|&b| b != b' ')
+        {
+            return Err(bad());
+        }
+        let status: u16 = status_text[..3].parse().map_err(|_| bad())?;
         let mut head = Head {
             status,
             status_text: status_text.to_owned(),
@@ -383,14 +410,31 @@ impl Conn {
         }
     }
 
+    /// Consumes what follows the last chunk, up to the empty line that ends the
+    /// reply, so the next reply on the connection starts clean.
+    fn read_trailers(&mut self) -> io::Result<()> {
+        for _ in 0..TRAILER_LIMIT {
+            if self.read_line()?.is_empty() {
+                return Ok(());
+            }
+        }
+        Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "too many trailers",
+        ))
+    }
+
     fn read_chunks(&mut self, body: &mut Vec<u8>) -> io::Result<()> {
         let bad = || io::Error::new(io::ErrorKind::InvalidData, "malformed chunk");
         while body.len() < BODY_LIMIT {
             let line = self.read_line()?;
             let size = line.split(';').next().unwrap_or_default().trim();
+            if size.is_empty() || size.len() > 8 || !size.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(bad());
+            }
             let size = usize::from_str_radix(size, 16).map_err(|_| bad())?;
             if size == 0 {
-                return Ok(());
+                return self.read_trailers();
             }
             let want = size.min(BODY_LIMIT - body.len());
             self.read_exactly(body, want)?;
@@ -409,6 +453,73 @@ impl Conn {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A connection over bytes a service has already sent, and then ended.
+    fn conn_over(bytes: &[u8]) -> Conn {
+        let (client, mut service) = UnixStream::pair().expect("a pair");
+        service.write_all(bytes).expect("written");
+        drop(service);
+        Conn {
+            socket: client,
+            ahead: Vec::new(),
+            deadline: Some(Instant::now() + Duration::from_secs(5)),
+        }
+    }
+
+    #[test]
+    fn a_chunked_reply_is_consumed_whole_before_the_next() {
+        let mut conn = conn_over(
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\nX-Trailer: a\r\n\r\nHTTP/1.1 409\r\nContent-Length: 2\r\n\r\nok",
+        );
+        let first = conn.read_head().expect("a head");
+        let (body, whole) = conn.read_body(&first);
+        assert!(whole);
+        assert_eq!(body, b"hello");
+        let second = conn.read_head().expect("the next reply's head");
+        assert_eq!(second.status, 409);
+        assert_eq!(second.status_text, "409");
+        assert_eq!(conn.read_body(&second), (b"ok".to_vec(), true));
+    }
+
+    #[test]
+    fn a_status_line_is_validated() {
+        for bad in [
+            "HTTP/2.0 200 OK",
+            "HTTP/1.1 2000 OK",
+            "HTTP/1.1 20 OK",
+            "HTTP/1.1 2x0 OK",
+            "HTP/1.1 200 OK",
+            "HTTP/1.1200 OK",
+        ] {
+            let mut conn = conn_over(format!("{bad}\r\n\r\n").as_bytes());
+            assert!(conn.read_head().is_err(), "{bad}");
+        }
+        for good in [
+            "HTTP/1.1 200 OK",
+            "HTTP/1.0 404",
+            "HTTP/1.1 101 Switching Protocols",
+        ] {
+            let mut conn = conn_over(format!("{good}\r\n\r\n").as_bytes());
+            assert!(conn.read_head().is_ok(), "{good}");
+        }
+    }
+
+    #[test]
+    fn a_chunk_size_is_hex_digits() {
+        for bad in ["+5", "-1", "", "g", "123456789"] {
+            let mut conn = conn_over(
+                format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{bad}\r\nhello\r\n0\r\n\r\n").as_bytes(),
+            );
+            let head = conn.read_head().expect("a head");
+            assert!(!conn.read_body(&head).1, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_query_value_is_encoded_as_the_reference_encodes() {
+        assert_eq!(query_escape("0123456789abcdef"), "0123456789abcdef");
+        assert_eq!(query_escape("a b&c=d/e+f~"), "a+b%26c%3Dd%2Fe%2Bf~");
+    }
 
     #[test]
     fn a_name_is_escaped_as_a_path_segment() {
