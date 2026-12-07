@@ -200,8 +200,8 @@ impl Client {
         let reply = conn.read_head().map_err(no_service)?;
         if reply.status == 101 {
             // the terminal stream itself is unbounded
-            conn.socket.set_read_timeout(None).map_err(no_service)?;
-            conn.socket.set_write_timeout(None).map_err(no_service)?;
+            ignore_closed(conn.socket.set_read_timeout(None)).map_err(no_service)?;
+            ignore_closed(conn.socket.set_write_timeout(None)).map_err(no_service)?;
             return Ok(Attached {
                 socket: conn.socket,
                 ahead: Mutex::new(conn.ahead.into()),
@@ -420,6 +420,17 @@ struct Head {
     chunked: bool,
 }
 
+/// Setting a timeout on a socket whose peer has closed is refused with
+/// `EINVAL` on macOS. Such a socket never blocks a read or a write, which
+/// return what is buffered, the end of the stream or an error at once, so
+/// the refusal is not a failure.
+fn ignore_closed(result: io::Result<()>) -> io::Result<()> {
+    match result {
+        Err(error) if error.kind() == io::ErrorKind::InvalidInput => Ok(()),
+        other => other,
+    }
+}
+
 /// One connection, with what it has read ahead and the bound on its replies.
 struct Conn {
     socket: UnixStream,
@@ -439,13 +450,15 @@ impl Conn {
     }
 
     fn send(&mut self, bytes: &[u8]) -> io::Result<()> {
-        self.socket.set_write_timeout(self.bound()?)?;
+        let bound = self.bound()?;
+        ignore_closed(self.socket.set_write_timeout(bound))?;
         self.socket.write_all(bytes)
     }
 
     /// Reads more into `ahead`; zero at the end of the stream.
     fn fill(&mut self) -> io::Result<usize> {
-        self.socket.set_read_timeout(self.bound()?)?;
+        let bound = self.bound()?;
+        ignore_closed(self.socket.set_read_timeout(bound))?;
         let mut chunk = [0; 4096];
         loop {
             match self.socket.read(&mut chunk) {
