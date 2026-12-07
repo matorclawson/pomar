@@ -47,4 +47,8 @@ Names match by simple case folding, so the long s matches s, and a dash or an un
 
 A program's output reaches the model in chunks that may end inside a character or a control sequence. After each chunk of a case, `want` gives `[n, ok]`: `n` is how many of the bytes fed so far are held unapplied, and `ok` is false when a snapshot followed by those bytes would not render the same screen (inside a string past 65536 bytes, which is passed on and never held, or when a control byte inside a held sequence has already acted). A client may write sequences of its own, such as a window title, only when `n` is 0 and `ok` is true.
 
-A character is held from its lead byte (`C0` to `F7`) until a continuation byte completes it or makes it invalid. A control sequence is held to its final byte, and is dropped as malformed past 512 bytes. A string (`ESC ]`, `ESC P`, `ESC X`, `ESC ^`, `ESC _`) is held to its end (bell for `ESC ]` only, or `ESC \`), and an `ESC` in it that isn't followed by a backslash ends it and starts a new sequence.
+A character is held from its lead byte (`C0` to `F7`) until a continuation byte completes it or makes it invalid. Any other byte ends the held fragment, and is then read as itself.
+
+A control sequence is held to its final byte. Past 512 bytes it ends: nothing is applied, the hold is cleared, and the bytes it gathered are passed on as they are. A cancel (`CAN`, `SUB`) ends it the same way.
+
+A string (`ESC ]`, `ESC P`, `ESC X`, `ESC ^`, `ESC _`) is held to its end. While it is held, bell ends an `ESC ]` string only, and `ESC \` ends any; an `ESC` in it that isn't followed by a backslash ends it and starts a new sequence, and a cancel ends it. Those are checked before the size limit. Past 65536 bytes a string is passed on as it comes and never held: in that state bell ends a string of any kind, as do a cancel and `ESC \`, and an `ESC` followed by anything else ends it and starts a new sequence.
