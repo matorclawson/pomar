@@ -19,8 +19,9 @@ use std::time::{Duration, Instant};
 
 use pomar_frame::{
     read_api_error, read_capabilities, read_created, read_health, read_input_status, read_listing,
-    read_op_result, read_outcome, read_session_view, CreateRequest, Created, Decoded, Health,
-    InputStatus, Listing, OpResult, SendRequest, SessionView, StopRequest,
+    read_op_result, read_outcome, read_screen, read_scrollback, read_session_view, CreateRequest,
+    Created, Decoded, Health, InputStatus, Listing, OpResult, Screen, Scrollback, SendRequest,
+    SessionView, StopRequest,
 };
 use pomar_local::{dial, effective_uid};
 use pomar_pump::Stream;
@@ -556,6 +557,44 @@ impl Client {
         let path = format!("/v1/sessions/{}/health", path_escape(name));
         let reply = self.call("GET", &path, None, CALL_TIMEOUT)?;
         Ok(answer(reply, read_health))
+    }
+
+    /// `GET /v1/sessions/{name}/screen`: the screen as text, now.
+    pub fn screen(&self, name: &str) -> Result<Answer<Screen>, CallError> {
+        let path = format!("/v1/sessions/{}/screen", path_escape(name));
+        let reply = self.call("GET", &path, None, CALL_TIMEOUT)?;
+        Ok(answer(reply, read_screen))
+    }
+
+    /// `GET /v1/sessions/{name}/scrollback`: history without attaching. With
+    /// `lines` above zero, at most that many of the most recent lines
+    /// (`?lines=N`); otherwise all that is kept.
+    pub fn scrollback(&self, name: &str, lines: i64) -> Result<Answer<Scrollback>, CallError> {
+        let mut path = format!("/v1/sessions/{}/scrollback", path_escape(name));
+        if lines > 0 {
+            path.push_str(&format!("?lines={lines}"));
+        }
+        let reply = self.call("GET", &path, None, CALL_TIMEOUT)?;
+        Ok(answer(reply, read_scrollback))
+    }
+
+    /// `GET /v1/sessions/{name}/logs`: a page of the session's durable log,
+    /// read raw. `from` and `limit` above zero are sent as `?from=N&limit=N`
+    /// (in that order, as the reference's `url.Values.Encode` sorts them).
+    pub fn logs(&self, name: &str, from: i64, limit: i64) -> Result<LogChunk, CallError> {
+        let mut query = Vec::new();
+        if from > 0 {
+            query.push(format!("from={from}"));
+        }
+        if limit > 0 {
+            query.push(format!("limit={limit}"));
+        }
+        let mut path = format!("/v1/sessions/{}/logs", path_escape(name));
+        if !query.is_empty() {
+            path.push('?');
+            path.push_str(&query.join("&"));
+        }
+        self.raw_get(&path)
     }
 
     /// `GET /v1/sessions/{name}/input?id=ID`: whether the program has

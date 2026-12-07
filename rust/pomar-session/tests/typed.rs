@@ -250,3 +250,46 @@ fn input_status_escapes_the_name_and_the_id() {
     assert_eq!(answer.read.message.input_id, "op 1&x");
     assert_eq!(answer.read.message.accepted, "pending");
 }
+
+#[test]
+fn screen_asks_for_the_screen() {
+    let (root, seen) = once("screen", 200, r#"{"cols":80,"rows":24,"cursor":[3,4]}"#);
+    let answer = Client::new(root).screen("w x").expect("an answer");
+    let seen = seen.recv().expect("a request");
+    assert_eq!(
+        (seen.method.as_str(), seen.path.as_str()),
+        ("GET", "/v1/sessions/w%20x/screen")
+    );
+    assert_eq!(answer.read.message.cols, 80);
+    assert_eq!(answer.read.message.cursor, [3, 4]);
+}
+
+#[test]
+fn scrollback_asks_for_the_lines_given() {
+    for (tag, lines, path) in [
+        ("sb0", 0, "/v1/sessions/w/scrollback"),
+        ("sb-1", -1, "/v1/sessions/w/scrollback"),
+        ("sb2", 2, "/v1/sessions/w/scrollback?lines=2"),
+    ] {
+        let (root, seen) = once(tag, 200, r#"{"lines":["a"],"truncated":true}"#);
+        let answer = Client::new(root).scrollback("w", lines).expect("an answer");
+        assert_eq!(seen.recv().expect("a request").path, path, "{tag}");
+        assert!(answer.read.message.truncated);
+    }
+}
+
+#[test]
+fn logs_asks_for_the_page_given() {
+    for (tag, from, limit, path) in [
+        ("lg0", 0, 0, "/v1/sessions/w/logs"),
+        ("lg1", 5, 0, "/v1/sessions/w/logs?from=5"),
+        ("lg2", 0, 9, "/v1/sessions/w/logs?limit=9"),
+        ("lg3", 5, 9, "/v1/sessions/w/logs?from=5&limit=9"),
+        ("lg4", -5, -9, "/v1/sessions/w/logs"),
+    ] {
+        let (root, seen) = once(tag, 200, "abc");
+        let chunk = Client::new(root).logs("w", from, limit).expect("a chunk");
+        assert_eq!(seen.recv().expect("a request").path, path, "{tag}");
+        assert_eq!(chunk.data, b"abc");
+    }
+}
