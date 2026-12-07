@@ -27,6 +27,10 @@ fn number(map: &Map<String, Value>, key: &str) -> u64 {
     map.get(key).map_or(0, |v| v.as_u64().expect("a number"))
 }
 
+fn small(map: &Map<String, Value>, key: &str) -> u16 {
+    u16::try_from(number(map, key)).expect("a number that fits sixteen bits")
+}
+
 fn signed(map: &Map<String, Value>, key: &str) -> i64 {
     map.get(key).map_or(0, |v| v.as_i64().expect("a number"))
 }
@@ -52,7 +56,38 @@ fn requests_are_written_as_the_contract_says() {
         let name = case["name"].as_str().expect("a name");
         let kind = case["kind"].as_str().expect("a kind");
         let want = case["want"].as_str().expect("a want");
-        let r = case["request"].as_object().expect("a request");
+        let members: &[&str] = match kind {
+            "stop" => &["operation"],
+            "create" => &[
+                "operation",
+                "name",
+                "kind",
+                "path",
+                "args",
+                "env",
+                "dir",
+                "cols",
+                "rows",
+                "state_channel",
+                "expected_sha256",
+                "preserves_install_path",
+            ],
+            "send" => &[
+                "operation",
+                "text",
+                "take",
+                "session",
+                "epoch",
+                "when_ready",
+                "ready_wait_ms",
+                "accept_wait_ms",
+                "paste",
+                "raw",
+                "ack_unknown",
+            ],
+            other => panic!("unknown kind {other}"),
+        };
+        let r = only(&case["request"], members);
         let got = match kind {
             "stop" => StopRequest {
                 operation: text(r, "operation"),
@@ -66,8 +101,8 @@ fn requests_are_written_as_the_contract_says() {
                 args: list(r, "args"),
                 env: list(r, "env"),
                 dir: text(r, "dir"),
-                cols: number(r, "cols") as u16,
-                rows: number(r, "rows") as u16,
+                cols: small(r, "cols"),
+                rows: small(r, "rows"),
                 state_channel: flag(r, "state_channel"),
                 expected_sha256: text(r, "expected_sha256"),
                 preserves_install_path: flag(r, "preserves_install_path"),
