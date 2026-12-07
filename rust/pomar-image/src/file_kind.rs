@@ -34,7 +34,17 @@ fn tar_kind(flag: u8) -> String {
     }
 }
 
-/// Both paths are already cleaned. Preserve the original path bytes in diagnostics.
+/// Normalize the type byte of a logical tar entry before cleaning its name.
+/// A legacy NUL type uses the trailing slash to distinguish a directory.
+pub fn decoded_file_flag(flag: u8, name: &[u8]) -> u8 {
+    match flag {
+        0 if name.ends_with(b"/") => b'5',
+        0 => b'0',
+        other => other,
+    }
+}
+
+/// Pass the decoded type byte. Both paths are already cleaned. Preserve the original path bytes in diagnostics.
 pub fn listed_file_effect(flag: u8, entry: &[u8], listed: &[u8]) -> FileEffect {
     if listed == entry {
         return if flag == b'0' {
@@ -53,4 +63,21 @@ pub fn listed_file_effect(flag: u8, entry: &[u8], listed: &[u8]) -> FileEffect {
         return FileEffect::NonRegular(reason);
     }
     FileEffect::Preserve
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn portable_tar_kind_labels() {
+        let labels: Vec<String> = serde_json::from_str(include_str!(
+            "../../../contracts/v1/cases/oci-tar-kind-labels.json"
+        ))
+        .unwrap();
+        assert_eq!(labels.len(), 256);
+        for flag in u8::MIN..=u8::MAX {
+            assert_eq!(tar_kind(flag), labels[usize::from(flag)], "flag {flag}");
+        }
+    }
 }

@@ -40,3 +40,22 @@ fn portable_file_kind() {
         }
     }
 }
+
+#[test]
+fn portable_tar_legacy_flag() {
+    use pomar_image::file_kind::decoded_file_flag;
+    let cases: Vec<Value> = serde_json::from_str(include_str!(
+        "../../../contracts/v1/cases/oci-tar-legacy-flag.json"
+    ))
+    .unwrap();
+    assert!(!cases.is_empty());
+    for case in cases {
+        let flag = u8::try_from(case["flag"].as_u64().unwrap()).unwrap();
+        let name = case["name"].as_str().unwrap().as_bytes();
+        assert_eq!(
+            u64::from(decoded_file_flag(flag, name)),
+            case["decoded"].as_u64().unwrap(),
+            "{case}"
+        );
+    }
+}

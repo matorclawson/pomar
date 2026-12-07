@@ -89,5 +89,19 @@
     "path": "opt/peer",
     "removed": true,
     "recreate": false
+  },
+  {
+    "id": "root-empty-suffix",
+    "marker": ".wh.",
+    "path": "opt/bin",
+    "removed": false,
+    "recreate": false
+  },
+  {
+    "id": "root-dot-suffix",
+    "marker": ".wh..",
+    "path": "opt/bin",
+    "removed": false,
+    "recreate": false
   }
 ]

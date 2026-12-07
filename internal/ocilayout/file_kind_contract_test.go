@@ -2,8 +2,10 @@ package ocilayout
 
 import (
 	"archive/tar"
+	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"testing"
@@ -52,5 +54,54 @@ func TestPortableFileKind(t *testing.T) {
 				t.Fatalf("got %v, want %v", got, want)
 			}
 		})
+	}
+}
+
+func TestPortableTarKindLabels(t *testing.T) {
+	data, err := os.ReadFile("../../contracts/v1/cases/oci-tar-kind-labels.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var labels []string
+	if err := json.Unmarshal(data, &labels); err != nil || len(labels) != 256 {
+		t.Fatalf("invalid byte table: %v", err)
+	}
+	for flag, expected := range labels {
+		if got := tarKind(byte(flag)); got != expected {
+			t.Errorf("flag %d: got %q, want %q", flag, got, expected)
+		}
+	}
+}
+
+func TestPortableTarLegacyFlag(t *testing.T) {
+	data, err := os.ReadFile("../../contracts/v1/cases/oci-tar-legacy-flag.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Name          string
+		Flag, Decoded byte
+	}
+	if err := json.Unmarshal(data, &cases); err != nil || len(cases) == 0 {
+		t.Fatalf("invalid fixtures: %v", err)
+	}
+	for _, c := range cases {
+		// Build a V7 header directly because tar.Writer normalizes legacy flags.
+		var block [512]byte
+		copy(block[:100], c.Name)
+		copy(block[148:156], "        ")
+		block[156] = c.Flag
+		var checksum int
+		for _, b := range block {
+			checksum += int(b)
+		}
+		copy(block[148:156], fmt.Sprintf("%06o\x00 ", checksum))
+		hdr, err := tar.NewReader(bytes.NewReader(block[:])).Next()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hdr.Typeflag != c.Decoded {
+			t.Errorf("%s flag %d: got %d, want %d", c.Name, c.Flag, hdr.Typeflag, c.Decoded)
+		}
 	}
 }
