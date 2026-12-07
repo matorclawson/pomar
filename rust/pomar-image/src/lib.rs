@@ -119,3 +119,4 @@ pub mod reference;
 
 pub mod root;
 pub mod rootfs;
+pub mod whiteout;

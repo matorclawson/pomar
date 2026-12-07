@@ -1,0 +1,93 @@
+[
+  {
+    "id": "ordinary-target",
+    "marker": ".wh.bin",
+    "path": "bin",
+    "removed": true,
+    "recreate": false
+  },
+  {
+    "id": "ordinary-descendant",
+    "marker": "opt/.wh.bin",
+    "path": "opt/bin/run",
+    "removed": true,
+    "recreate": false
+  },
+  {
+    "id": "ordinary-sibling",
+    "marker": "opt/.wh.bin",
+    "path": "opt/binary",
+    "removed": false,
+    "recreate": false
+  },
+  {
+    "id": "ordinary-other-directory",
+    "marker": "opt/.wh.bin",
+    "path": "opt2/bin",
+    "removed": false,
+    "recreate": false
+  },
+  {
+    "id": "opaque-child",
+    "marker": "opt/.wh..wh..opq",
+    "path": "opt/bin/run",
+    "removed": true,
+    "recreate": false
+  },
+  {
+    "id": "opaque-self",
+    "marker": "opt/.wh..wh..opq",
+    "path": "opt",
+    "removed": false,
+    "recreate": false
+  },
+  {
+    "id": "opaque-sibling",
+    "marker": "opt/.wh..wh..opq",
+    "path": "option/item",
+    "removed": false,
+    "recreate": false
+  },
+  {
+    "id": "opaque-root",
+    "marker": ".wh..wh..opq",
+    "path": "one/two",
+    "removed": true,
+    "recreate": false
+  },
+  {
+    "id": "ordinary-recreate",
+    "marker": "opt/.wh.bin",
+    "path": "opt/bin",
+    "removed": true,
+    "recreate": true
+  },
+  {
+    "id": "opaque-recreate",
+    "marker": "opt/.wh..wh..opq",
+    "path": "opt/bin",
+    "removed": true,
+    "recreate": true
+  },
+  {
+    "id": "empty-suffix",
+    "marker": "opt/.wh.",
+    "path": "opt/bin",
+    "removed": true,
+    "recreate": false
+  },
+  {
+    "id": "dot-suffix",
+    "marker": "opt/.wh..",
+    "path": "opt/bin",
+    "removed": true,
+    "recreate": false
+  },
+  {
+    "id": "parent-suffix",
+    "marker": "opt/sub/.wh...",
+    "path": "opt/peer",
+    "removed": true,
+    "recreate": false
+  }
+]
