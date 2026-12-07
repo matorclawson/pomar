@@ -2,7 +2,9 @@ package sessiond
 
 import (
 	"os"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -10,7 +12,12 @@ import (
 func TestDefaultRootFollowsTheSharedRootWithoutStrandingSessions(t *testing.T) {
 	home, shared := t.TempDir(), t.TempDir()
 	inHome := filepath.Join(home, ".local", "state", "pomar", "sessions")
-	inShared := filepath.Join(shared, "state", "pomar", "sessions")
+	account, err := user.LookupId(strconv.Itoa(os.Geteuid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inShared := filepath.Join(shared, "state", "pomar", account.Username, "sessions")
+	t.Setenv("USER", "someone-else")
 	t.Setenv("HOME", home)
 	t.Setenv(EnvRoot, "")
 
