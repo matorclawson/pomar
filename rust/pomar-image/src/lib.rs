@@ -111,6 +111,7 @@ mod tests {
 
 pub mod env;
 pub mod os_release;
+pub mod pin;
 pub mod platform;
 pub mod reference;
 

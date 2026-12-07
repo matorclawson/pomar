@@ -1,0 +1,57 @@
+{
+  "config": "{\"os\":\"linux\",\"architecture\":\"arm64\",\"rootfs\":{\"type\":\"layers\",\"diff_ids\":[]}}",
+  "manifest": "{\"schemaVersion\":2,\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\"config\":{\"mediaType\":\"application/vnd.oci.image.config.v1+json\",\"digest\":\"sha256:a644b36c164123f231ea9409c99ed99da93298d1b64c9ba59e568c33ee6f4bc0\",\"size\":78},\"layers\":[]}",
+  "selected": "sha256:580620c2f55c893a73c5dc51a4535e6d292c5543b4a03cf5c61d063a251862f8",
+  "cases": [
+    {
+      "id": "selected",
+      "pin": "sha256:580620c2f55c893a73c5dc51a4535e6d292c5543b4a03cf5c61d063a251862f8",
+      "outcome": "matched"
+    },
+    {
+      "id": "other",
+      "pin": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "outcome": "refused"
+    },
+    {
+      "id": "last-nibble",
+      "pin": "sha256:580620c2f55c893a73c5dc51a4535e6d292c5543b4a03cf5c61d063a251862f0",
+      "outcome": "refused"
+    },
+    {
+      "id": "empty",
+      "pin": "",
+      "outcome": "invalid"
+    },
+    {
+      "id": "no-algorithm",
+      "pin": "580620c2f55c893a73c5dc51a4535e6d292c5543b4a03cf5c61d063a251862f8",
+      "outcome": "invalid"
+    },
+    {
+      "id": "short",
+      "pin": "sha256:580620c2f55c893a73c5dc51a4535e6d292c5543b4a03cf5c61d063a251862f",
+      "outcome": "invalid"
+    },
+    {
+      "id": "long",
+      "pin": "sha256:580620c2f55c893a73c5dc51a4535e6d292c5543b4a03cf5c61d063a251862f80",
+      "outcome": "invalid"
+    },
+    {
+      "id": "uppercase",
+      "pin": "sha256:580620C2F55C893A73C5DC51A4535E6D292C5543B4A03CF5C61D063A251862F8",
+      "outcome": "invalid"
+    },
+    {
+      "id": "wrong-algorithm",
+      "pin": "sha512:580620c2f55c893a73c5dc51a4535e6d292c5543b4a03cf5c61d063a251862f8",
+      "outcome": "invalid"
+    },
+    {
+      "id": "newline",
+      "pin": "sha256:580620c2f55c893a73c5dc51a4535e6d292c5543b4a03cf5c61d063a251862f8\n",
+      "outcome": "invalid"
+    }
+  ]
+}
