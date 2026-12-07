@@ -370,7 +370,13 @@ impl Conn {
             self.read_chunks(&mut body)
         } else if let Some(length) = head.length {
             let want = usize::try_from(length).map_or(BODY_LIMIT, |n| n.min(BODY_LIMIT));
-            self.read_exactly(&mut body, want)
+            self.read_exactly(&mut body, want).and_then(|()| {
+                if usize::try_from(length).is_ok_and(|n| n <= BODY_LIMIT) {
+                    Ok(())
+                } else {
+                    Err(over_the_limit())
+                }
+            })
         } else {
             self.read_to_end(&mut body)
         };
@@ -388,13 +394,18 @@ impl Conn {
     }
 
     fn read_to_end(&mut self, body: &mut Vec<u8>) -> io::Result<()> {
-        while self.ahead.len() < BODY_LIMIT {
+        // one byte past the limit shows there is more than the limit
+        while self.ahead.len() <= BODY_LIMIT {
             if self.fill()? == 0 {
                 break;
             }
         }
         let count = self.ahead.len().min(BODY_LIMIT);
+        let over = self.ahead.len() > BODY_LIMIT;
         body.extend(self.take(count));
+        if over {
+            return Err(over_the_limit());
+        }
         Ok(())
     }
 
@@ -424,9 +435,12 @@ impl Conn {
         ))
     }
 
+    /// A chunked body, whole: every chunk, then the last chunk's trailers and
+    /// the empty line, so the next reply starts clean. A body of more than
+    /// [`BODY_LIMIT`] is read to the limit and refused.
     fn read_chunks(&mut self, body: &mut Vec<u8>) -> io::Result<()> {
         let bad = || io::Error::new(io::ErrorKind::InvalidData, "malformed chunk");
-        while body.len() < BODY_LIMIT {
+        loop {
             let line = self.read_line()?;
             let size = line.split(';').next().unwrap_or_default().trim();
             if size.is_empty() || size.len() > 8 || !size.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -439,15 +453,17 @@ impl Conn {
             let want = size.min(BODY_LIMIT - body.len());
             self.read_exactly(body, want)?;
             if want < size {
-                return Ok(());
+                return Err(over_the_limit());
             }
-            if self.read_line()?.is_empty() {
-                continue;
+            if !self.read_line()?.is_empty() {
+                return Err(bad());
             }
-            return Err(bad());
         }
-        Ok(())
     }
+}
+
+fn over_the_limit() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "reply body over the limit")
 }
 
 #[cfg(test)]
@@ -479,6 +495,69 @@ mod tests {
         assert_eq!(second.status, 409);
         assert_eq!(second.status_text, "409");
         assert_eq!(conn.read_body(&second), (b"ok".to_vec(), true));
+    }
+
+    /// A reply with a body of `length` bytes, then another reply.
+    fn with_length(length: usize) -> Conn {
+        let mut bytes = format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n").into_bytes();
+        bytes.extend(std::iter::repeat(b'a').take(length));
+        bytes.extend_from_slice(b"HTTP/1.1 409\r\nContent-Length: 0\r\n\r\n");
+        conn_over(&bytes)
+    }
+
+    #[test]
+    fn a_body_at_the_limit_is_whole_and_over_it_is_refused() {
+        let mut conn = with_length(BODY_LIMIT);
+        let head = conn.read_head().expect("a head");
+        let (body, whole) = conn.read_body(&head);
+        assert!(whole);
+        assert_eq!(body.len(), BODY_LIMIT);
+        assert_eq!(conn.read_head().expect("the next reply").status, 409);
+
+        let mut conn = with_length(BODY_LIMIT + 1);
+        let head = conn.read_head().expect("a head");
+        let (body, whole) = conn.read_body(&head);
+        assert!(!whole);
+        assert_eq!(body.len(), BODY_LIMIT);
+    }
+
+    /// A chunked reply of `size` bytes in chunks of at most `chunk`, with a
+    /// trailer, then another reply.
+    fn chunked(size: usize, chunk: usize) -> Conn {
+        let mut bytes = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
+        let mut left = size;
+        while left > 0 {
+            let part = left.min(chunk);
+            bytes.extend(format!("{part:x}\r\n").into_bytes());
+            bytes.extend(std::iter::repeat(b'a').take(part));
+            bytes.extend_from_slice(b"\r\n");
+            left -= part;
+        }
+        bytes.extend_from_slice(b"0\r\nX-T: 1\r\n\r\nHTTP/1.1 409\r\nContent-Length: 0\r\n\r\n");
+        conn_over(&bytes)
+    }
+
+    #[test]
+    fn a_chunked_body_at_the_limit_is_consumed_to_its_end_and_over_it_is_refused() {
+        for chunk in [BODY_LIMIT, 1000, 1] {
+            let mut conn = chunked(BODY_LIMIT, chunk);
+            let head = conn.read_head().expect("a head");
+            let (body, whole) = conn.read_body(&head);
+            assert!(whole, "chunks of {chunk}");
+            assert_eq!(body.len(), BODY_LIMIT);
+            assert_eq!(
+                conn.read_head().expect("the next reply").status,
+                409,
+                "chunks of {chunk}"
+            );
+        }
+        for chunk in [BODY_LIMIT + 1, 1000] {
+            let mut conn = chunked(BODY_LIMIT + 1, chunk);
+            let head = conn.read_head().expect("a head");
+            let (body, whole) = conn.read_body(&head);
+            assert!(!whole, "chunks of {chunk}");
+            assert_eq!(body.len(), BODY_LIMIT);
+        }
     }
 
     #[test]
