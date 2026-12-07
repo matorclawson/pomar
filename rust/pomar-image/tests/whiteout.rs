@@ -23,7 +23,7 @@ fn portable_whiteout() {
 
 #[test]
 fn portable_whiteout_classification() {
-    use pomar_image::whiteout::{classify_whiteout, WhiteoutKind};
+    use pomar_image::whiteout::{classify_whiteout, entry_removes_listed_path, WhiteoutKind};
 
     let cases: Vec<Value> = serde_json::from_str(include_str!(
         "../../../contracts/v1/cases/oci-whiteout-classification.json"
@@ -39,13 +39,18 @@ fn portable_whiteout_classification() {
             "invalid" => WhiteoutKind::InvalidMarker,
             other => panic!("unknown fixture kind {other}"),
         };
+        let entry = case["path"].as_str().unwrap().as_bytes();
+        let size = case["body"].as_str().unwrap().len() as u64;
+        let listed = case["listed"].as_str().unwrap().as_bytes();
         assert_eq!(
-            classify_whiteout(
-                case["path"].as_str().unwrap().as_bytes(),
-                flag[0],
-                case["body"].as_str().unwrap().len() as u64
-            ),
+            classify_whiteout(entry, flag[0], size),
             expected,
+            "{}",
+            case["id"]
+        );
+        assert_eq!(
+            entry_removes_listed_path(entry, flag[0], size, listed),
+            case["removed"].as_bool().unwrap(),
             "{}",
             case["id"]
         );

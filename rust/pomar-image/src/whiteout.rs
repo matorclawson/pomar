@@ -19,7 +19,14 @@ pub fn classify_whiteout(path: &[u8], flag: u8, size: u64) -> WhiteoutKind {
     }
 }
 
-/// Both paths are slash-separated and already cleaned by the layer walker.
+/// Whether this decoded entry removes a listed path as a whiteout.
+/// Both paths must be cleaned. Invalid markers still require a refusal from the caller.
+pub fn entry_removes_listed_path(entry: &[u8], flag: u8, size: u64, listed: &[u8]) -> bool {
+    classify_whiteout(entry, flag, size) == WhiteoutKind::ValidMarker
+        && whiteout_removes(entry, listed)
+}
+
+/// Match a previously validated marker. Both paths are already cleaned.
 pub fn whiteout_removes(marker: &[u8], listed: &[u8]) -> bool {
     let (dir, base) = marker
         .iter()

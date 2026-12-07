@@ -4,76 +4,143 @@
     "path": "opt/extra",
     "flag": "0",
     "body": "",
-    "kind": "ordinary"
+    "kind": "ordinary",
+    "listed": "opt/item",
+    "removed": false
   },
   {
     "id": "marker-in-parent",
     "path": "opt/.wh.dir/extra",
     "flag": "0",
     "body": "",
-    "kind": "ordinary"
+    "kind": "ordinary",
+    "listed": "opt/item",
+    "removed": false
   },
   {
     "id": "case-sensitive",
     "path": "opt/.WH.item",
     "flag": "0",
     "body": "",
-    "kind": "ordinary"
+    "kind": "ordinary",
+    "listed": "opt/item",
+    "removed": false
   },
   {
     "id": "missing-dot",
     "path": "opt/.wh",
     "flag": "0",
     "body": "",
-    "kind": "ordinary"
+    "kind": "ordinary",
+    "listed": "opt/item",
+    "removed": false
   },
   {
     "id": "ordinary-whiteout",
     "path": "opt/.wh.item",
     "flag": "0",
     "body": "",
-    "kind": "valid"
+    "kind": "valid",
+    "listed": "opt/item",
+    "removed": true
   },
   {
     "id": "opaque",
     "path": "opt/.wh..wh..opq",
     "flag": "0",
     "body": "",
-    "kind": "valid"
+    "kind": "valid",
+    "listed": "opt/item",
+    "removed": true
   },
   {
     "id": "nonempty",
     "path": "opt/.wh.item",
     "flag": "0",
     "body": "x",
-    "kind": "invalid"
+    "kind": "invalid",
+    "listed": "opt/item",
+    "removed": false
   },
   {
     "id": "directory",
     "path": "opt/.wh.item",
     "flag": "5",
     "body": "",
-    "kind": "invalid"
+    "kind": "invalid",
+    "listed": "opt/item",
+    "removed": false
   },
   {
     "id": "symlink",
     "path": "opt/.wh.item",
     "flag": "2",
     "body": "",
-    "kind": "invalid"
+    "kind": "invalid",
+    "listed": "opt/item",
+    "removed": false
   },
   {
     "id": "hard-link",
     "path": "opt/.wh.item",
     "flag": "1",
     "body": "",
-    "kind": "invalid"
+    "kind": "invalid",
+    "listed": "opt/item",
+    "removed": false
   },
   {
     "id": "fifo",
     "path": "opt/.wh.item",
     "flag": "6",
     "body": "",
-    "kind": "invalid"
+    "kind": "invalid",
+    "listed": "opt/item",
+    "removed": false
+  },
+  {
+    "id": "unrelated-valid",
+    "path": "opt/.wh.item",
+    "flag": "0",
+    "body": "",
+    "kind": "valid",
+    "listed": "opt/items",
+    "removed": false
+  },
+  {
+    "id": "valid-descendant",
+    "path": "opt/.wh.item",
+    "flag": "0",
+    "body": "",
+    "kind": "valid",
+    "listed": "opt/item/data",
+    "removed": true
+  },
+  {
+    "id": "invalid-descendant",
+    "path": "opt/.wh.item",
+    "flag": "0",
+    "body": "x",
+    "kind": "invalid",
+    "listed": "opt/item/data",
+    "removed": false
+  },
+  {
+    "id": "unrelated-opaque",
+    "path": "opt/.wh..wh..opq",
+    "flag": "0",
+    "body": "",
+    "kind": "valid",
+    "listed": "other/item",
+    "removed": false
+  },
+  {
+    "id": "invalid-opaque",
+    "path": "opt/.wh..wh..opq",
+    "flag": "2",
+    "body": "",
+    "kind": "invalid",
+    "listed": "opt/item",
+    "removed": false
   }
 ]
