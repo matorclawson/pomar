@@ -1,4 +1,23 @@
-//! Match a listed path against a validated empty regular whiteout entry.
+//! Classify decoded layer entries and apply validated whiteouts to listed paths.
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum WhiteoutKind {
+    OrdinaryEntry,
+    ValidMarker,
+    InvalidMarker,
+}
+
+/// Classify a cleaned path using the decoded tar type and payload size.
+pub fn classify_whiteout(path: &[u8], flag: u8, size: u64) -> WhiteoutKind {
+    let base = path.rsplit(|&b| b == b'/').next().unwrap_or_default();
+    if !base.starts_with(b".wh.") {
+        WhiteoutKind::OrdinaryEntry
+    } else if flag == b'0' && size == 0 {
+        WhiteoutKind::ValidMarker
+    } else {
+        WhiteoutKind::InvalidMarker
+    }
+}
 
 /// Both paths are slash-separated and already cleaned by the layer walker.
 pub fn whiteout_removes(marker: &[u8], listed: &[u8]) -> bool {

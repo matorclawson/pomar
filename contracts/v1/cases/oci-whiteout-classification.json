@@ -1,0 +1,79 @@
+[
+  {
+    "id": "ordinary",
+    "path": "opt/extra",
+    "flag": "0",
+    "body": "",
+    "kind": "ordinary"
+  },
+  {
+    "id": "marker-in-parent",
+    "path": "opt/.wh.dir/extra",
+    "flag": "0",
+    "body": "",
+    "kind": "ordinary"
+  },
+  {
+    "id": "case-sensitive",
+    "path": "opt/.WH.item",
+    "flag": "0",
+    "body": "",
+    "kind": "ordinary"
+  },
+  {
+    "id": "missing-dot",
+    "path": "opt/.wh",
+    "flag": "0",
+    "body": "",
+    "kind": "ordinary"
+  },
+  {
+    "id": "ordinary-whiteout",
+    "path": "opt/.wh.item",
+    "flag": "0",
+    "body": "",
+    "kind": "valid"
+  },
+  {
+    "id": "opaque",
+    "path": "opt/.wh..wh..opq",
+    "flag": "0",
+    "body": "",
+    "kind": "valid"
+  },
+  {
+    "id": "nonempty",
+    "path": "opt/.wh.item",
+    "flag": "0",
+    "body": "x",
+    "kind": "invalid"
+  },
+  {
+    "id": "directory",
+    "path": "opt/.wh.item",
+    "flag": "5",
+    "body": "",
+    "kind": "invalid"
+  },
+  {
+    "id": "symlink",
+    "path": "opt/.wh.item",
+    "flag": "2",
+    "body": "",
+    "kind": "invalid"
+  },
+  {
+    "id": "hard-link",
+    "path": "opt/.wh.item",
+    "flag": "1",
+    "body": "",
+    "kind": "invalid"
+  },
+  {
+    "id": "fifo",
+    "path": "opt/.wh.item",
+    "flag": "6",
+    "body": "",
+    "kind": "invalid"
+  }
+]
