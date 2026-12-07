@@ -73,3 +73,5 @@ cargo test --locked --manifest-path rust/Cargo.toml -p pomar-pump
 ```sh
 cargo test --locked --manifest-path rust/Cargo.toml -p pomar-local
 ```
+
+On Linux the dialled socket is made close-on-exec by `socket` itself. macOS has no such flag, so there it is set by the next call; a process that forks and executes concurrently must hold its own lock around dialling for that interval.

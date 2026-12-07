@@ -206,6 +206,8 @@ const POLLOUT: i16 = 4;
 #[cfg(target_os = "linux")]
 mod platform {
     pub const O_NONBLOCK: i32 = 0o4000;
+    /// Made close-on-exec by the call that makes the socket, with no interval.
+    pub const SOCK_CLOEXEC: i32 = 0o2000000;
     pub const EINPROGRESS: i32 = 115;
     pub const SOL_SOCKET: i32 = 1;
     pub const SO_ERROR: i32 = 4;
@@ -225,6 +227,8 @@ mod platform {
 #[cfg(not(target_os = "linux"))]
 mod platform {
     pub const O_NONBLOCK: i32 = 4;
+    /// macOS has no such flag: close-on-exec is set right after (see the notes).
+    pub const SOCK_CLOEXEC: i32 = 0;
     pub const EINPROGRESS: i32 = 36;
     pub const SOL_SOCKET: i32 = 0xffff;
     pub const SO_ERROR: i32 = 0x1007;
@@ -266,7 +270,7 @@ fn connect_stream(endpoint: &Path) -> Option<UnixStream> {
     // SAFETY: plain system calls on a descriptor made here and owned by `owned`
     // from the moment it exists, so every exit closes it.
     unsafe {
-        let descriptor = socket(AF_UNIX, SOCK_STREAM, 0);
+        let descriptor = socket(AF_UNIX, SOCK_STREAM | platform::SOCK_CLOEXEC, 0);
         if descriptor < 0 {
             return None;
         }
