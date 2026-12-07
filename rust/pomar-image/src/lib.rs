@@ -113,3 +113,5 @@ pub mod env;
 pub mod os_release;
 pub mod platform;
 pub mod reference;
+
+pub mod root;
