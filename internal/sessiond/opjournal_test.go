@@ -469,7 +469,7 @@ func TestAPendingOperationBecomesHeldOnExitAndSurvivesUnderTheSameName(t *testin
 	s, c := serve(t, r)
 	mk := func(op string) Created {
 		req := shell(op, "exit-held", `printf '%s\n' "$POMAR_SESSION_STATE"; read l; exit 0`)
-		req.Cols, req.StateChannel = 80, true
+		req.StateChannel = true // keeps shell()'s width: the socket path must not wrap
 		var made Created
 		if err := c.Do("POST", "/v1/sessions", req, &made); err != nil {
 			t.Fatalf("create %s: %v", op, err)
