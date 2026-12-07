@@ -4,9 +4,9 @@
 //! typed. The detach behaviour is stated by
 //! `contracts/v1/terminal/detach.json`.
 //!
-//! Not ported yet: the `Safe` hook, which follows the output's parser state,
-//! and typed decoding of presence, state and control messages. Those hooks
-//! receive the frame's payload.
+//! Not ported yet: typed decoding of presence, state and control messages.
+//! Those hooks receive the frame's payload; `pomar_frame::read_presence` and
+//! its siblings read it.
 
 use std::fmt;
 use std::io::{self, Read, Write};
@@ -15,6 +15,8 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
+
+use pomar_termstate::Model;
 
 use pomar_frame::{
     read_frame, resize_payload, write_frame, write_meta, ControlMsg, FrameError, Message, Version,
@@ -71,6 +73,10 @@ pub struct Hooks<'a> {
     /// The caller's control requests (`op` request, take or release), sent to
     /// the session.
     pub requests: Option<Receiver<ControlMsg>>,
+    /// Called after each write to the screen, with whether the screen now
+    /// stands between sequences and characters, where the caller may write
+    /// its own (a window title) without splitting the program's.
+    pub safe: Option<Box<dyn FnMut(bool) + 'a>>,
     /// Replaces [`DETACH_TIMEOUT`] in a test.
     #[doc(hidden)]
     pub detach_wait: Option<Duration>,
@@ -288,6 +294,8 @@ pub fn pump(
 }
 
 fn relay(shared: &Shared, out: &mut impl Write, hooks: &mut Hooks<'_>) -> Result<bool, PumpError> {
+    // follows the output's parser state, for `safe`
+    let mut model = hooks.safe.is_some().then(Model::new);
     loop {
         let got = read_frame(&mut Wire(&*shared.stream), Version::V2);
         if shared.detaching.load(Ordering::SeqCst) {
@@ -311,7 +319,13 @@ fn relay(shared: &Shared, out: &mut impl Write, hooks: &mut Hooks<'_>) -> Result
             Ok(frame) => frame,
         };
         match frame.kind {
-            DATA => out.write_all(&frame.payload)?,
+            DATA => {
+                out.write_all(&frame.payload)?;
+                if let (Some(model), Some(safe)) = (&mut model, &mut hooks.safe) {
+                    model.feed(&frame.payload);
+                    safe(model.between_sequences());
+                }
+            }
             NOTICE => call(&mut hooks.notice, &frame.payload),
             PRESENCE => call(&mut hooks.presence, &frame.payload),
             STATE => call(&mut hooks.state, &frame.payload),

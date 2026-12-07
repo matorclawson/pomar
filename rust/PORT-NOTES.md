@@ -56,9 +56,9 @@ input, size changes and the session's screen, with the detach key and its
 bounded shutdown. `contracts/v1/terminal/detach.json` states the detach; the
 crate runs all of its cases. It is a library with no caller yet.
 
-Not ported yet: the hook that follows the output's parser state, and typed
-decoding of presence, state and control messages (the hooks get the JSON
-object). The stream trait is the seam for a socket: its calls must each take
+Not ported yet: typed decoding of presence, state and control messages (the
+hooks get the JSON object; `pomar_frame::read_presence` and its siblings read
+it). The `safe` hook follows the output with `pomar-termstate`. The stream trait is the seam for a socket: its calls must each take
 all they are given, and closing it must wake a stuck read or write.
 
 ```sh

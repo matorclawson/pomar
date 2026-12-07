@@ -33,6 +33,7 @@ name = "pomar-pump"
 version = "0.1.0"
 dependencies = [
  "pomar-frame",
+ "pomar-termstate",
  "serde_json",
 ]
 
