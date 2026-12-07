@@ -1,0 +1,609 @@
+{
+ "about": "Reading a session as show and ls give it (a SessionView) from the service's JSON. want.fields is the whole view as a flat projection: the host's own members, agent as an object, held_operations as a list or null. A refusal (bad_field) keeps what was read around the bad member, as the meta messages do.",
+ "cases": [
+  {
+   "name": "a session as show gives it",
+   "input": "{\"id\":\"0123456789abcdef0123456789abcdef\",\"name\":\"work\",\"kind\":\"shell\",\"running\":true,\"cols\":80,\"rows\":24,\"controller\":\"uid:501\",\"epoch\":3,\"viewers\":[\"uid:501\",\"uid:502\"],\"program\":\"/bin/sh\",\"dir\":\"/tmp\",\"agent\":{\"state\":\"idle\",\"seen\":\"2026-12-05T00:00:00Z\",\"seq\":4,\"state_seq\":3,\"accepted_input\":\"op-1\"},\"host\":\"h\",\"uid\":501,\"user\":\"u\",\"generation\":2,\"outcome\":\"running\",\"state_channel\":true,\"held_operations\":[{\"id\":\"op-2\",\"age_seconds\":90}]}",
+   "want": {
+    "fields": {
+     "id": "0123456789abcdef0123456789abcdef",
+     "name": "work",
+     "kind": "shell",
+     "running": true,
+     "exit_code": null,
+     "last_output": "",
+     "cols": 80,
+     "rows": 24,
+     "controller": "uid:501",
+     "epoch": 3,
+     "viewers": [
+      "uid:501",
+      "uid:502"
+     ],
+     "program": "/bin/sh",
+     "dir": "/tmp",
+     "agent": {
+      "state": "idle",
+      "detail": "",
+      "seen": "2026-12-05T00:00:00Z",
+      "seq": 4,
+      "state_seq": 3,
+      "accepted_input": "op-1"
+     },
+     "host": "h",
+     "uid": 501,
+     "user": "u",
+     "generation": 2,
+     "outcome": "running",
+     "state_channel": true,
+     "held_operations": [
+      {
+       "id": "op-2",
+       "age_seconds": 90
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "nothing given: every member is empty, and no list is no list",
+   "input": "{}",
+   "want": {
+    "fields": {
+     "id": "",
+     "name": "",
+     "kind": "",
+     "running": false,
+     "exit_code": null,
+     "last_output": "",
+     "cols": 0,
+     "rows": 0,
+     "controller": "",
+     "epoch": 0,
+     "viewers": null,
+     "program": "",
+     "dir": "",
+     "agent": {
+      "state": "",
+      "detail": "",
+      "seen": "",
+      "seq": 0,
+      "state_seq": 0,
+      "accepted_input": ""
+     },
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "generation": 0,
+     "outcome": "",
+     "state_channel": false,
+     "held_operations": null
+    }
+   }
+  },
+  {
+   "name": "an exit code of zero is not no exit code",
+   "input": "{\"running\":false,\"exit_code\":0,\"outcome\":\"exited\"}",
+   "want": {
+    "fields": {
+     "id": "",
+     "name": "",
+     "kind": "",
+     "running": false,
+     "exit_code": 0,
+     "last_output": "",
+     "cols": 0,
+     "rows": 0,
+     "controller": "",
+     "epoch": 0,
+     "viewers": null,
+     "program": "",
+     "dir": "",
+     "agent": {
+      "state": "",
+      "detail": "",
+      "seen": "",
+      "seq": 0,
+      "state_seq": 0,
+      "accepted_input": ""
+     },
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "generation": 0,
+     "outcome": "exited",
+     "state_channel": false,
+     "held_operations": null
+    }
+   }
+  },
+  {
+   "name": "an exit code left out, or null, is none",
+   "input": "{\"exit_code\":null}",
+   "want": {
+    "fields": {
+     "id": "",
+     "name": "",
+     "kind": "",
+     "running": false,
+     "exit_code": null,
+     "last_output": "",
+     "cols": 0,
+     "rows": 0,
+     "controller": "",
+     "epoch": 0,
+     "viewers": null,
+     "program": "",
+     "dir": "",
+     "agent": {
+      "state": "",
+      "detail": "",
+      "seen": "",
+      "seq": 0,
+      "state_seq": 0,
+      "accepted_input": ""
+     },
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "generation": 0,
+     "outcome": "",
+     "state_channel": false,
+     "held_operations": null
+    }
+   }
+  },
+  {
+   "name": "names match without regard to case, also inside agent",
+   "input": "{\"NAME\":\"w\",\"Agent\":{\"STATE\":\"running\",\"State_Seq\":7}}",
+   "want": {
+    "fields": {
+     "id": "",
+     "name": "w",
+     "kind": "",
+     "running": false,
+     "exit_code": null,
+     "last_output": "",
+     "cols": 0,
+     "rows": 0,
+     "controller": "",
+     "epoch": 0,
+     "viewers": null,
+     "program": "",
+     "dir": "",
+     "agent": {
+      "state": "running",
+      "detail": "",
+      "seen": "",
+      "seq": 0,
+      "state_seq": 7,
+      "accepted_input": ""
+     },
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "generation": 0,
+     "outcome": "",
+     "state_channel": false,
+     "held_operations": null
+    }
+   }
+  },
+  {
+   "name": "members nobody asked for are ignored, inside agent too",
+   "input": "{\"name\":\"w\",\"extra\":[1,{\"a\":null}],\"agent\":{\"state\":\"idle\",\"extra\":true}}",
+   "want": {
+    "fields": {
+     "id": "",
+     "name": "w",
+     "kind": "",
+     "running": false,
+     "exit_code": null,
+     "last_output": "",
+     "cols": 0,
+     "rows": 0,
+     "controller": "",
+     "epoch": 0,
+     "viewers": null,
+     "program": "",
+     "dir": "",
+     "agent": {
+      "state": "idle",
+      "detail": "",
+      "seen": "",
+      "seq": 0,
+      "state_seq": 0,
+      "accepted_input": ""
+     },
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "generation": 0,
+     "outcome": "",
+     "state_channel": false,
+     "held_operations": null
+    }
+   }
+  },
+  {
+   "name": "a count that does not fit 16 bits is refused, and the rest is read",
+   "input": "{\"id\":\"a\",\"cols\":70000,\"rows\":24}",
+   "want": {
+    "rule": "bad_field",
+    "fields": {
+     "id": "a",
+     "name": "",
+     "kind": "",
+     "running": false,
+     "exit_code": null,
+     "last_output": "",
+     "cols": 0,
+     "rows": 24,
+     "controller": "",
+     "epoch": 0,
+     "viewers": null,
+     "program": "",
+     "dir": "",
+     "agent": {
+      "state": "",
+      "detail": "",
+      "seen": "",
+      "seq": 0,
+      "state_seq": 0,
+      "accepted_input": ""
+     },
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "generation": 0,
+     "outcome": "",
+     "state_channel": false,
+     "held_operations": null
+    }
+   }
+  },
+  {
+   "name": "a negative count and a fraction are refused",
+   "input": "{\"cols\":-1,\"rows\":1.5,\"name\":\"n\"}",
+   "want": {
+    "rule": "bad_field",
+    "fields": {
+     "id": "",
+     "name": "n",
+     "kind": "",
+     "running": false,
+     "exit_code": null,
+     "last_output": "",
+     "cols": 0,
+     "rows": 0,
+     "controller": "",
+     "epoch": 0,
+     "viewers": null,
+     "program": "",
+     "dir": "",
+     "agent": {
+      "state": "",
+      "detail": "",
+      "seen": "",
+      "seq": 0,
+      "state_seq": 0,
+      "accepted_input": ""
+     },
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "generation": 0,
+     "outcome": "",
+     "state_channel": false,
+     "held_operations": null
+    }
+   }
+  },
+  {
+   "name": "a negative uid is a uid",
+   "input": "{\"uid\":-1}",
+   "want": {
+    "fields": {
+     "id": "",
+     "name": "",
+     "kind": "",
+     "running": false,
+     "exit_code": null,
+     "last_output": "",
+     "cols": 0,
+     "rows": 0,
+     "controller": "",
+     "epoch": 0,
+     "viewers": null,
+     "program": "",
+     "dir": "",
+     "agent": {
+      "state": "",
+      "detail": "",
+      "seen": "",
+      "seq": 0,
+      "state_seq": 0,
+      "accepted_input": ""
+     },
+     "host": "",
+     "uid": -1,
+     "user": "",
+     "generation": 0,
+     "outcome": "",
+     "state_channel": false,
+     "held_operations": null
+    }
+   }
+  },
+  {
+   "name": "a generation in quotes is refused",
+   "input": "{\"generation\":\"2\",\"name\":\"n\"}",
+   "want": {
+    "rule": "bad_field",
+    "fields": {
+     "id": "",
+     "name": "n",
+     "kind": "",
+     "running": false,
+     "exit_code": null,
+     "last_output": "",
+     "cols": 0,
+     "rows": 0,
+     "controller": "",
+     "epoch": 0,
+     "viewers": null,
+     "program": "",
+     "dir": "",
+     "agent": {
+      "state": "",
+      "detail": "",
+      "seen": "",
+      "seq": 0,
+      "state_seq": 0,
+      "accepted_input": ""
+     },
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "generation": 0,
+     "outcome": "",
+     "state_channel": false,
+     "held_operations": null
+    }
+   }
+  },
+  {
+   "name": "agent that is not an object is refused",
+   "input": "{\"agent\":\"idle\",\"name\":\"n\"}",
+   "want": {
+    "rule": "bad_field",
+    "fields": {
+     "id": "",
+     "name": "n",
+     "kind": "",
+     "running": false,
+     "exit_code": null,
+     "last_output": "",
+     "cols": 0,
+     "rows": 0,
+     "controller": "",
+     "epoch": 0,
+     "viewers": null,
+     "program": "",
+     "dir": "",
+     "agent": {
+      "state": "",
+      "detail": "",
+      "seen": "",
+      "seq": 0,
+      "state_seq": 0,
+      "accepted_input": ""
+     },
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "generation": 0,
+     "outcome": "",
+     "state_channel": false,
+     "held_operations": null
+    }
+   }
+  },
+  {
+   "name": "agent given twice is merged, member by member",
+   "input": "{\"agent\":{\"state\":\"idle\"},\"agent\":{\"seq\":2}}",
+   "want": {
+    "fields": {
+     "id": "",
+     "name": "",
+     "kind": "",
+     "running": false,
+     "exit_code": null,
+     "last_output": "",
+     "cols": 0,
+     "rows": 0,
+     "controller": "",
+     "epoch": 0,
+     "viewers": null,
+     "program": "",
+     "dir": "",
+     "agent": {
+      "state": "idle",
+      "detail": "",
+      "seen": "",
+      "seq": 2,
+      "state_seq": 0,
+      "accepted_input": ""
+     },
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "generation": 0,
+     "outcome": "",
+     "state_channel": false,
+     "held_operations": null
+    }
+   }
+  },
+  {
+   "name": "agent null leaves it as it was",
+   "input": "{\"agent\":{\"state\":\"idle\"},\"agent\":null}",
+   "want": {
+    "fields": {
+     "id": "",
+     "name": "",
+     "kind": "",
+     "running": false,
+     "exit_code": null,
+     "last_output": "",
+     "cols": 0,
+     "rows": 0,
+     "controller": "",
+     "epoch": 0,
+     "viewers": null,
+     "program": "",
+     "dir": "",
+     "agent": {
+      "state": "idle",
+      "detail": "",
+      "seen": "",
+      "seq": 0,
+      "state_seq": 0,
+      "accepted_input": ""
+     },
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "generation": 0,
+     "outcome": "",
+     "state_channel": false,
+     "held_operations": null
+    }
+   }
+  },
+  {
+   "name": "a bad member inside agent is refused, and the rest of it is read",
+   "input": "{\"agent\":{\"seq\":\"x\",\"state\":\"idle\"}}",
+   "want": {
+    "rule": "bad_field",
+    "fields": {
+     "id": "",
+     "name": "",
+     "kind": "",
+     "running": false,
+     "exit_code": null,
+     "last_output": "",
+     "cols": 0,
+     "rows": 0,
+     "controller": "",
+     "epoch": 0,
+     "viewers": null,
+     "program": "",
+     "dir": "",
+     "agent": {
+      "state": "idle",
+      "detail": "",
+      "seen": "",
+      "seq": 0,
+      "state_seq": 0,
+      "accepted_input": ""
+     },
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "generation": 0,
+     "outcome": "",
+     "state_channel": false,
+     "held_operations": null
+    }
+   }
+  },
+  {
+   "name": "held operations are read, a null one is an empty operation",
+   "input": "{\"held_operations\":[{\"id\":\"a\",\"age_seconds\":1},null]}",
+   "want": {
+    "fields": {
+     "id": "",
+     "name": "",
+     "kind": "",
+     "running": false,
+     "exit_code": null,
+     "last_output": "",
+     "cols": 0,
+     "rows": 0,
+     "controller": "",
+     "epoch": 0,
+     "viewers": null,
+     "program": "",
+     "dir": "",
+     "agent": {
+      "state": "",
+      "detail": "",
+      "seen": "",
+      "seq": 0,
+      "state_seq": 0,
+      "accepted_input": ""
+     },
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "generation": 0,
+     "outcome": "",
+     "state_channel": false,
+     "held_operations": [
+      {
+       "id": "a",
+       "age_seconds": 1
+      },
+      {
+       "id": "",
+       "age_seconds": 0
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "an operation's age that is not a count is refused, the id kept",
+   "input": "{\"held_operations\":[{\"id\":\"a\",\"age_seconds\":\"1\"}]}",
+   "want": {
+    "rule": "bad_field",
+    "fields": {
+     "id": "",
+     "name": "",
+     "kind": "",
+     "running": false,
+     "exit_code": null,
+     "last_output": "",
+     "cols": 0,
+     "rows": 0,
+     "controller": "",
+     "epoch": 0,
+     "viewers": null,
+     "program": "",
+     "dir": "",
+     "agent": {
+      "state": "",
+      "detail": "",
+      "seen": "",
+      "seq": 0,
+      "state_seq": 0,
+      "accepted_input": ""
+     },
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "generation": 0,
+     "outcome": "",
+     "state_channel": false,
+     "held_operations": [
+      {
+       "id": "a",
+       "age_seconds": 0
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

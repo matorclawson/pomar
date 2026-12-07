@@ -15,3 +15,9 @@ What a client of the session service does with the answer to one JSON call (`Cli
 A refusal's `kind` and `message` are the body's `kind` and `error`. A body with a kind is that refusal. A body without one that reports an `outcome` (a send or stop that did something) is `uncertain`, its message the outcome and detail, and the caller's `out` is filled with the whole result, so a retry's replay of a partial result can be told to the operator. Any other body, or none, is `internal`, its message the status line. A redirect is not followed, even with a `Location` to go to: the service sees one request, and the answer is a refusal.
 
 `timeouts`: the budget one call is given, in milliseconds. The default is 30000. This is the call's own budget, not its whole limit: the connection also carries a ceiling of 150000 for any call, which a send that waits longer than that would meet. A send that asks the service to wait (`ready_wait_ms` and `accept_wait_ms`) gets those waits plus a margin of 15000, which can be under the default.
+
+## `session/view.json`: reading a session
+
+What a client makes of the service's JSON for a session, as `show` and `ls` give it. Each case has the JSON text `input` and `want`: `fields`, the whole view (the host's own members, `agent` as an object, `held_operations` as a list of `{id, age_seconds}` or null, `exit_code` a number or null, `viewers` a list or null), and `rule` `bad_field` when a member doesn't fit.
+
+The members are read as the meta messages are (`terminal/meta-decode.json`): names match by simple case folding, in `agent` too; a member nobody asked for is ignored; `null` leaves a member as it was; a count must fit its width (`cols` and `rows` are 16 bits); a member that doesn't fit is refused and the rest is still read. An object given twice for `agent` is merged member by member.
