@@ -116,3 +116,4 @@ pub mod platform;
 pub mod reference;
 
 pub mod root;
+pub mod rootfs;
