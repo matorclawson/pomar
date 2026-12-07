@@ -1,0 +1,86 @@
+[
+  {
+    "id": "no-layers",
+    "layers": [],
+    "refusals": []
+  },
+  {
+    "id": "plain-match",
+    "layers": [
+      {
+        "zero_bytes": 1024,
+        "gzip": false,
+        "observed": "sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef",
+        "declared": "sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef"
+      }
+    ],
+    "refusals": []
+  },
+  {
+    "id": "gzip-match",
+    "layers": [
+      {
+        "zero_bytes": 1536,
+        "gzip": true,
+        "observed": "sha256:80422bc3d307b4a25bdafcc84ac7fb01cb55a09810e8b0f37bb12e0edb5c48ca",
+        "declared": "sha256:80422bc3d307b4a25bdafcc84ac7fb01cb55a09810e8b0f37bb12e0edb5c48ca"
+      }
+    ],
+    "refusals": []
+  },
+  {
+    "id": "mixed",
+    "layers": [
+      {
+        "zero_bytes": 1024,
+        "gzip": true,
+        "observed": "sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef",
+        "declared": "sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef"
+      },
+      {
+        "zero_bytes": 1536,
+        "gzip": false,
+        "observed": "sha256:80422bc3d307b4a25bdafcc84ac7fb01cb55a09810e8b0f37bb12e0edb5c48ca",
+        "declared": "sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef"
+      }
+    ],
+    "refusals": [
+      "layer 1 uncompressed is sha256:80422bc3d307b4a25bdafcc84ac7fb01cb55a09810e8b0f37bb12e0edb5c48ca, not its diff ID sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef"
+    ]
+  },
+  {
+    "id": "swapped",
+    "layers": [
+      {
+        "zero_bytes": 1024,
+        "gzip": false,
+        "observed": "sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef",
+        "declared": "sha256:80422bc3d307b4a25bdafcc84ac7fb01cb55a09810e8b0f37bb12e0edb5c48ca"
+      },
+      {
+        "zero_bytes": 1536,
+        "gzip": true,
+        "observed": "sha256:80422bc3d307b4a25bdafcc84ac7fb01cb55a09810e8b0f37bb12e0edb5c48ca",
+        "declared": "sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef"
+      }
+    ],
+    "refusals": [
+      "layer 0 uncompressed is sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef, not its diff ID sha256:80422bc3d307b4a25bdafcc84ac7fb01cb55a09810e8b0f37bb12e0edb5c48ca",
+      "layer 1 uncompressed is sha256:80422bc3d307b4a25bdafcc84ac7fb01cb55a09810e8b0f37bb12e0edb5c48ca, not its diff ID sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef"
+    ]
+  },
+  {
+    "id": "empty-declaration",
+    "layers": [
+      {
+        "zero_bytes": 1024,
+        "gzip": true,
+        "observed": "sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef",
+        "declared": ""
+      }
+    ],
+    "refusals": [
+      "layer 0 uncompressed is sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef, not its diff ID "
+    ]
+  }
+]
