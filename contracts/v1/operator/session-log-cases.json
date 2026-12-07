@@ -1,0 +1,376 @@
+{
+  "schema": "pomar.operator-contract/v1",
+  "cases": [
+    {
+      "id": "session-log-binary-pages-survive-store-reopen",
+      "fixture": "session-log-pages-v1",
+      "scope": "native",
+      "go_reference": [
+        {
+          "package": "./internal/sessiond",
+          "test": "TestLogsSurviveARestart"
+        },
+        {
+          "package": "./internal/sessiond",
+          "test": "TestLogsArePaged"
+        }
+      ],
+      "writer": [
+        {
+          "operation": "session.record_bytes",
+          "input": {
+            "label": "original",
+            "name": "logme",
+            "output_base64": "AEH/Qn9D"
+          },
+          "expect": {
+            "status": "ok",
+            "data": {
+              "recorded": true
+            }
+          }
+        }
+      ],
+      "reader": [
+        {
+          "operation": "session.log_page",
+          "input": {
+            "by": "name",
+            "target": "logme",
+            "query": {}
+          },
+          "expect": {
+            "status": "error",
+            "code": "not_found"
+          }
+        },
+        {
+          "operation": "session.log_page",
+          "input": {
+            "by": "label",
+            "target": "original",
+            "query": {}
+          },
+          "expect": {
+            "status": "ok",
+            "data": {
+              "output_base64": "AEH/Qn9D",
+              "from": 0,
+              "size": 6,
+              "truncated": false
+            }
+          }
+        },
+        {
+          "operation": "session.log_page",
+          "input": {
+            "by": "label",
+            "target": "original",
+            "query": {
+              "from": "0",
+              "limit": "2"
+            }
+          },
+          "expect": {
+            "status": "ok",
+            "data": {
+              "output_base64": "AEE=",
+              "from": 0,
+              "size": 6,
+              "truncated": true
+            }
+          }
+        },
+        {
+          "operation": "session.log_page",
+          "input": {
+            "by": "label",
+            "target": "original",
+            "query": {
+              "from": "2",
+              "limit": "3"
+            }
+          },
+          "expect": {
+            "status": "ok",
+            "data": {
+              "output_base64": "/0J/",
+              "from": 2,
+              "size": 6,
+              "truncated": true
+            }
+          }
+        },
+        {
+          "operation": "session.log_page",
+          "input": {
+            "by": "label",
+            "target": "original",
+            "query": {
+              "from": "5",
+              "limit": "3"
+            }
+          },
+          "expect": {
+            "status": "ok",
+            "data": {
+              "output_base64": "Qw==",
+              "from": 5,
+              "size": 6,
+              "truncated": false
+            }
+          }
+        },
+        {
+          "operation": "session.log_page",
+          "input": {
+            "by": "label",
+            "target": "original",
+            "query": {
+              "from": "6",
+              "limit": "1"
+            }
+          },
+          "expect": {
+            "status": "ok",
+            "data": {
+              "output_base64": "",
+              "from": 6,
+              "size": 6,
+              "truncated": false
+            }
+          }
+        },
+        {
+          "operation": "session.log_page",
+          "input": {
+            "by": "label",
+            "target": "original",
+            "query": {
+              "from": "999",
+              "limit": "1"
+            }
+          },
+          "expect": {
+            "status": "ok",
+            "data": {
+              "output_base64": "",
+              "from": 6,
+              "size": 6,
+              "truncated": false
+            }
+          }
+        },
+        {
+          "operation": "session.log_page",
+          "input": {
+            "by": "label",
+            "target": "original",
+            "query": {
+              "limit": "9223372036854775807"
+            }
+          },
+          "expect": {
+            "status": "ok",
+            "data": {
+              "output_base64": "AEH/Qn9D",
+              "from": 0,
+              "size": 6,
+              "truncated": false
+            }
+          }
+        },
+        {
+          "operation": "session.log_page",
+          "input": {
+            "by": "label",
+            "target": "original",
+            "query": {
+              "from": "-1"
+            }
+          },
+          "expect": {
+            "status": "error",
+            "code": "invalid_request"
+          }
+        },
+        {
+          "operation": "session.log_page",
+          "input": {
+            "by": "label",
+            "target": "original",
+            "query": {
+              "from": "9223372036854775808"
+            }
+          },
+          "expect": {
+            "status": "error",
+            "code": "invalid_request"
+          }
+        },
+        {
+          "operation": "session.log_page",
+          "input": {
+            "by": "label",
+            "target": "original",
+            "query": {
+              "limit": "0"
+            }
+          },
+          "expect": {
+            "status": "error",
+            "code": "invalid_request"
+          }
+        },
+        {
+          "operation": "session.log_page",
+          "input": {
+            "by": "label",
+            "target": "original",
+            "query": {
+              "limit": "invalid"
+            }
+          },
+          "expect": {
+            "status": "error",
+            "code": "invalid_request"
+          }
+        },
+        {
+          "operation": "session.log_page",
+          "input": {
+            "by": "literal_id",
+            "target": "no-such-id",
+            "query": {}
+          },
+          "expect": {
+            "status": "error",
+            "code": "invalid_request"
+          }
+        },
+        {
+          "operation": "session.log_page",
+          "input": {
+            "by": "literal_id",
+            "target": "00000000000000000000000000000000",
+            "query": {}
+          },
+          "expect": {
+            "status": "error",
+            "code": "not_found"
+          }
+        }
+      ]
+    },
+    {
+      "id": "session-log-name-reuse-keeps-original-id-addressable",
+      "fixture": "session-log-pages-v1",
+      "scope": "native",
+      "go_reference": [
+        {
+          "package": "./internal/sessiond",
+          "test": "TestLogsSurviveARestart"
+        },
+        {
+          "package": "./internal/sessiond",
+          "test": "TestASessionsLifeThroughTheService"
+        }
+      ],
+      "writer": [
+        {
+          "operation": "session.record_bytes",
+          "input": {
+            "label": "original",
+            "name": "logme",
+            "output_base64": "AEH/Qn9D"
+          },
+          "expect": {
+            "status": "ok",
+            "data": {
+              "recorded": true
+            }
+          }
+        }
+      ],
+      "reader": [
+        {
+          "operation": "session.log_page",
+          "input": {
+            "by": "name",
+            "target": "logme",
+            "query": {}
+          },
+          "expect": {
+            "status": "error",
+            "code": "not_found"
+          }
+        },
+        {
+          "operation": "session.record_bytes",
+          "input": {
+            "label": "replacement",
+            "name": "logme",
+            "output_base64": "bmV3"
+          },
+          "expect": {
+            "status": "ok",
+            "data": {
+              "recorded": true
+            }
+          }
+        },
+        {
+          "operation": "session.log_page",
+          "input": {
+            "by": "name",
+            "target": "logme",
+            "query": {}
+          },
+          "expect": {
+            "status": "ok",
+            "data": {
+              "output_base64": "bmV3",
+              "from": 0,
+              "size": 3,
+              "truncated": false
+            }
+          }
+        },
+        {
+          "operation": "session.log_page",
+          "input": {
+            "by": "label",
+            "target": "replacement",
+            "query": {}
+          },
+          "expect": {
+            "status": "ok",
+            "data": {
+              "output_base64": "bmV3",
+              "from": 0,
+              "size": 3,
+              "truncated": false
+            }
+          }
+        },
+        {
+          "operation": "session.log_page",
+          "input": {
+            "by": "label",
+            "target": "original",
+            "query": {}
+          },
+          "expect": {
+            "status": "ok",
+            "data": {
+              "output_base64": "AEH/Qn9D",
+              "from": 0,
+              "size": 6,
+              "truncated": false
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
