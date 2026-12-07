@@ -45,6 +45,7 @@ enum Value {
 
 enum Item {
     Null,
+    Number(String),
     Text(String),
     Object(Vec<u8>),
     Other,
@@ -92,6 +93,11 @@ fn value(bytes: &[u8], at: usize) -> Option<(Value, usize)> {
                         (Item::Text(text), end)
                     }
                     b'n' => (Item::Null, json::literal(bytes, at, b"null")?),
+                    b'-' | b'0'..=b'9' => {
+                        let end = json::number(bytes, at)?;
+                        let text = String::from_utf8_lossy(&bytes[at..end]).into_owned();
+                        (Item::Number(text), end)
+                    }
                     b'{' => {
                         let end = json::value_end(bytes, at)?;
                         (Item::Object(bytes[at..end].to_vec()), end)
@@ -263,7 +269,7 @@ fn list(slot: &mut Option<Vec<String>>, storage: &mut Vec<String>, value: &Value
                 match item {
                     Item::Text(text) => kept.clone_from(text),
                     Item::Null => {}
-                    Item::Other | Item::Object(_) => *bad = true,
+                    Item::Other | Item::Number(_) | Item::Object(_) => *bad = true,
                 }
             }
             *slot = Some(storage[..items.len()].to_vec());
@@ -1051,6 +1057,88 @@ pub fn read_health(payload: &[u8]) -> Decoded<Health> {
             text(&mut m.last_output, value, bad);
         } else if named(name, "pattern_version") {
             text(&mut m.pattern_version, value, bad);
+        }
+    })
+}
+
+/// A session's screen, as the service replies to `GET .../screen`
+/// (`contracts/v1/session/replies.json`, kind `screen`).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Screen {
+    pub cols: i64,
+    pub rows: i64,
+    /// Column and row. A fixed-size array in the reference: a short one
+    /// leaves the rest zero, a long one drops the rest, null leaves it as it was.
+    pub cursor: [i64; 2],
+    pub title: String,
+    pub alternate_screen: bool,
+    /// None when the reply gave none (or null); null elements read as empty text.
+    pub lines: Option<Vec<String>>,
+    pub offset: u64,
+    pub running: bool,
+}
+
+/// The cursor, read as the reference reads into a `[2]int`.
+fn cursor(slot: &mut [i64; 2], value: &Value, bad: &mut bool) {
+    match value {
+        Value::List(items) => {
+            for (at, kept) in slot.iter_mut().enumerate() {
+                match items.get(at) {
+                    Some(Item::Number(text)) => match whole(text) {
+                        Some(number) => *kept = number,
+                        None => *bad = true,
+                    },
+                    Some(Item::Null) => {}
+                    Some(_) => *bad = true,
+                    None => *kept = 0,
+                }
+            }
+        }
+        Value::Null => {}
+        _ => *bad = true,
+    }
+}
+
+/// A screen's JSON reply.
+pub fn read_screen(payload: &[u8]) -> Decoded<Screen> {
+    let mut storage = Vec::new();
+    read(payload, Screen::default(), |m, name, value, bad| {
+        if named(name, "cols") {
+            int(&mut m.cols, value, bad);
+        } else if named(name, "rows") {
+            int(&mut m.rows, value, bad);
+        } else if named(name, "cursor") {
+            cursor(&mut m.cursor, value, bad);
+        } else if named(name, "title") {
+            text(&mut m.title, value, bad);
+        } else if named(name, "alternate_screen") {
+            flag(&mut m.alternate_screen, value, bad);
+        } else if named(name, "lines") {
+            list(&mut m.lines, &mut storage, value, bad);
+        } else if named(name, "offset") {
+            count(&mut m.offset, value, bad);
+        } else if named(name, "running") {
+            flag(&mut m.running, value, bad);
+        }
+    })
+}
+
+/// A session's scrollback, as the service replies to `GET .../scrollback`
+/// (kind `scrollback`).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Scrollback {
+    pub lines: Option<Vec<String>>,
+    pub truncated: bool,
+}
+
+/// A scrollback's JSON reply.
+pub fn read_scrollback(payload: &[u8]) -> Decoded<Scrollback> {
+    let mut storage = Vec::new();
+    read(payload, Scrollback::default(), |m, name, value, bad| {
+        if named(name, "lines") {
+            list(&mut m.lines, &mut storage, value, bad);
+        } else if named(name, "truncated") {
+            flag(&mut m.truncated, value, bad);
         }
     })
 }

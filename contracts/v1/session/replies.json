@@ -1,5 +1,5 @@
 {
- "about": "Reading two small replies from their JSON: an input's status (sessiond.InputStatusResult, kind input) and a session's health (seatterm.Health, kind health). want.fields is the whole reply as a flat projection. A refusal (bad_field) keeps what was read around the bad member, as the other readers do.",
+ "about": "Reading small replies from their JSON: an input's status (sessiond.InputStatusResult, kind input), a session's health (seatterm.Health, kind health), a session's screen (seatterm.ScreenText, kind screen) and its scrollback (seatterm.ScrollbackText, kind scrollback). want.fields is the whole reply as a flat projection (screen's cursor as [column, row], lines null when none was read). A refusal (bad_field) keeps what was read around the bad member, as the other readers do.",
  "cases": [
   {
    "name": "an input's status",
@@ -150,6 +150,451 @@
      "possible_approval_prompt": false,
      "last_output": "a\nbé",
      "pattern_version": ""
+    }
+   }
+  },
+  {
+   "name": "a screen as screen gives it",
+   "kind": "screen",
+   "input": "{\"cols\":80,\"rows\":24,\"cursor\":[3,4],\"title\":\"t\",\"alternate_screen\":true,\"lines\":[\"a\",\"b\"],\"offset\":123,\"running\":true}",
+   "want": {
+    "fields": {
+     "cols": 80,
+     "rows": 24,
+     "cursor": [
+      3,
+      4
+     ],
+     "title": "t",
+     "alternate_screen": true,
+     "lines": [
+      "a",
+      "b"
+     ],
+     "offset": 123,
+     "running": true
+    }
+   }
+  },
+  {
+   "name": "nothing given: zeros, the cursor at 0,0 and no lines",
+   "kind": "screen",
+   "input": "{}",
+   "want": {
+    "fields": {
+     "cols": 0,
+     "rows": 0,
+     "cursor": [
+      0,
+      0
+     ],
+     "title": "",
+     "alternate_screen": false,
+     "lines": null,
+     "offset": 0,
+     "running": false
+    }
+   }
+  },
+  {
+   "name": "a cursor with one element leaves the other zero",
+   "kind": "screen",
+   "input": "{\"cursor\":[5]}",
+   "want": {
+    "fields": {
+     "cols": 0,
+     "rows": 0,
+     "cursor": [
+      5,
+      0
+     ],
+     "title": "",
+     "alternate_screen": false,
+     "lines": null,
+     "offset": 0,
+     "running": false
+    }
+   }
+  },
+  {
+   "name": "a cursor with more than two elements drops the rest",
+   "kind": "screen",
+   "input": "{\"cursor\":[1,2,3]}",
+   "want": {
+    "fields": {
+     "cols": 0,
+     "rows": 0,
+     "cursor": [
+      1,
+      2
+     ],
+     "title": "",
+     "alternate_screen": false,
+     "lines": null,
+     "offset": 0,
+     "running": false
+    }
+   }
+  },
+  {
+   "name": "an empty cursor leaves both zero",
+   "kind": "screen",
+   "input": "{\"cursor\":[]}",
+   "want": {
+    "fields": {
+     "cols": 0,
+     "rows": 0,
+     "cursor": [
+      0,
+      0
+     ],
+     "title": "",
+     "alternate_screen": false,
+     "lines": null,
+     "offset": 0,
+     "running": false
+    }
+   }
+  },
+  {
+   "name": "a null cursor leaves it as it was",
+   "kind": "screen",
+   "input": "{\"cursor\":[7,8],\"cursor\":null}",
+   "want": {
+    "fields": {
+     "cols": 0,
+     "rows": 0,
+     "cursor": [
+      7,
+      8
+     ],
+     "title": "",
+     "alternate_screen": false,
+     "lines": null,
+     "offset": 0,
+     "running": false
+    }
+   }
+  },
+  {
+   "name": "a cursor that is not an array is refused, the rest kept",
+   "kind": "screen",
+   "input": "{\"cursor\":\"x\",\"cols\":3}",
+   "want": {
+    "rule": "bad_field",
+    "fields": {
+     "cols": 3,
+     "rows": 0,
+     "cursor": [
+      0,
+      0
+     ],
+     "title": "",
+     "alternate_screen": false,
+     "lines": null,
+     "offset": 0,
+     "running": false
+    }
+   }
+  },
+  {
+   "name": "a cursor element that is not a number is refused, the rest kept",
+   "kind": "screen",
+   "input": "{\"cursor\":[1,\"x\"],\"cols\":3}",
+   "want": {
+    "rule": "bad_field",
+    "fields": {
+     "cols": 3,
+     "rows": 0,
+     "cursor": [
+      1,
+      0
+     ],
+     "title": "",
+     "alternate_screen": false,
+     "lines": null,
+     "offset": 0,
+     "running": false
+    }
+   }
+  },
+  {
+   "name": "a null line is an empty line",
+   "kind": "screen",
+   "input": "{\"lines\":[\"a\",null,\"c\"]}",
+   "want": {
+    "fields": {
+     "cols": 0,
+     "rows": 0,
+     "cursor": [
+      0,
+      0
+     ],
+     "title": "",
+     "alternate_screen": false,
+     "lines": [
+      "a",
+      "",
+      "c"
+     ],
+     "offset": 0,
+     "running": false
+    }
+   }
+  },
+  {
+   "name": "empty lines is a list, not null",
+   "kind": "screen",
+   "input": "{\"lines\":[]}",
+   "want": {
+    "fields": {
+     "cols": 0,
+     "rows": 0,
+     "cursor": [
+      0,
+      0
+     ],
+     "title": "",
+     "alternate_screen": false,
+     "lines": [],
+     "offset": 0,
+     "running": false
+    }
+   }
+  },
+  {
+   "name": "the largest offset is read exactly",
+   "kind": "screen",
+   "input": "{\"offset\":18446744073709551615}",
+   "want": {
+    "fields": {
+     "cols": 0,
+     "rows": 0,
+     "cursor": [
+      0,
+      0
+     ],
+     "title": "",
+     "alternate_screen": false,
+     "lines": null,
+     "offset": 18446744073709551615,
+     "running": false
+    }
+   }
+  },
+  {
+   "name": "a negative offset is refused, the rest kept",
+   "kind": "screen",
+   "input": "{\"offset\":-1,\"cols\":2}",
+   "want": {
+    "rule": "bad_field",
+    "fields": {
+     "cols": 2,
+     "rows": 0,
+     "cursor": [
+      0,
+      0
+     ],
+     "title": "",
+     "alternate_screen": false,
+     "lines": null,
+     "offset": 0,
+     "running": false
+    }
+   }
+  },
+  {
+   "name": "a width with a fraction is refused even when it is whole, the rest kept",
+   "kind": "screen",
+   "input": "{\"cols\":80.0,\"rows\":5}",
+   "want": {
+    "rule": "bad_field",
+    "fields": {
+     "cols": 0,
+     "rows": 5,
+     "cursor": [
+      0,
+      0
+     ],
+     "title": "",
+     "alternate_screen": false,
+     "lines": null,
+     "offset": 0,
+     "running": false
+    }
+   }
+  },
+  {
+   "name": "a negative width is read",
+   "kind": "screen",
+   "input": "{\"cols\":-3}",
+   "want": {
+    "fields": {
+     "cols": -3,
+     "rows": 0,
+     "cursor": [
+      0,
+      0
+     ],
+     "title": "",
+     "alternate_screen": false,
+     "lines": null,
+     "offset": 0,
+     "running": false
+    }
+   }
+  },
+  {
+   "name": "null leaves a member already read as it was",
+   "kind": "screen",
+   "input": "{\"cols\":5,\"cols\":null,\"running\":true,\"running\":null}",
+   "want": {
+    "fields": {
+     "cols": 5,
+     "rows": 0,
+     "cursor": [
+      0,
+      0
+     ],
+     "title": "",
+     "alternate_screen": false,
+     "lines": null,
+     "offset": 0,
+     "running": true
+    }
+   }
+  },
+  {
+   "name": "names are matched without regard to case",
+   "kind": "screen",
+   "input": "{\"COLS\":9,\"Alternate_Screen\":true}",
+   "want": {
+    "fields": {
+     "cols": 9,
+     "rows": 0,
+     "cursor": [
+      0,
+      0
+     ],
+     "title": "",
+     "alternate_screen": true,
+     "lines": null,
+     "offset": 0,
+     "running": false
+    }
+   }
+  },
+  {
+   "name": "a mistyped flag is refused, the rest kept",
+   "kind": "screen",
+   "input": "{\"running\":\"yes\",\"rows\":4}",
+   "want": {
+    "rule": "bad_field",
+    "fields": {
+     "cols": 0,
+     "rows": 4,
+     "cursor": [
+      0,
+      0
+     ],
+     "title": "",
+     "alternate_screen": false,
+     "lines": null,
+     "offset": 0,
+     "running": false
+    }
+   }
+  },
+  {
+   "name": "scrollback as scrollback gives it",
+   "kind": "scrollback",
+   "input": "{\"lines\":[\"x\",\"y\"],\"truncated\":true}",
+   "want": {
+    "fields": {
+     "lines": [
+      "x",
+      "y"
+     ],
+     "truncated": true
+    }
+   }
+  },
+  {
+   "name": "nothing given: no lines, not truncated",
+   "kind": "scrollback",
+   "input": "{}",
+   "want": {
+    "fields": {
+     "lines": null,
+     "truncated": false
+    }
+   }
+  },
+  {
+   "name": "a null line is an empty line",
+   "kind": "scrollback",
+   "input": "{\"lines\":[\"a\",null]}",
+   "want": {
+    "fields": {
+     "lines": [
+      "a",
+      ""
+     ],
+     "truncated": false
+    }
+   }
+  },
+  {
+   "name": "empty lines is a list, not null",
+   "kind": "scrollback",
+   "input": "{\"lines\":[]}",
+   "want": {
+    "fields": {
+     "lines": [],
+     "truncated": false
+    }
+   }
+  },
+  {
+   "name": "a mistyped flag is refused, the rest kept",
+   "kind": "scrollback",
+   "input": "{\"lines\":[\"a\"],\"truncated\":\"yes\"}",
+   "want": {
+    "rule": "bad_field",
+    "fields": {
+     "lines": [
+      "a"
+     ],
+     "truncated": false
+    }
+   }
+  },
+  {
+   "name": "a line that is not text is refused, the others kept",
+   "kind": "scrollback",
+   "input": "{\"lines\":[\"a\",5,\"c\"]}",
+   "want": {
+    "rule": "bad_field",
+    "fields": {
+     "lines": [
+      "a",
+      "",
+      "c"
+     ],
+     "truncated": false
+    }
+   }
+  },
+  {
+   "name": "names are matched without regard to case",
+   "kind": "scrollback",
+   "input": "{\"LINES\":[\"q\"],\"Truncated\":true}",
+   "want": {
+    "fields": {
+     "lines": [
+      "q"
+     ],
+     "truncated": true
     }
    }
   }

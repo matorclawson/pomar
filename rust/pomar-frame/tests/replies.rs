@@ -1,6 +1,6 @@
 //! Runs contracts/v1/session/replies.json.
 
-use pomar_frame::{read_health, read_input_status};
+use pomar_frame::{read_health, read_input_status, read_screen, read_scrollback};
 use serde_json::{json, Value};
 
 const CONTRACT: &str = include_str!("../../../contracts/v1/session/replies.json");
@@ -46,6 +46,31 @@ fn replies() {
                         "last_output": m.last_output,
                         "pattern_version": m.pattern_version,
                     }),
+                )
+            }
+            "screen" => {
+                let read = read_screen(input.as_bytes());
+                let m = read.message;
+                (
+                    read.bad_field,
+                    json!({
+                        "cols": m.cols,
+                        "rows": m.rows,
+                        "cursor": m.cursor,
+                        "title": m.title,
+                        "alternate_screen": m.alternate_screen,
+                        "lines": m.lines,
+                        "offset": m.offset,
+                        "running": m.running,
+                    }),
+                )
+            }
+            "scrollback" => {
+                let read = read_scrollback(input.as_bytes());
+                let m = read.message;
+                (
+                    read.bad_field,
+                    json!({"lines": m.lines, "truncated": m.truncated}),
                 )
             }
             other => panic!("{name}: unknown kind {other}"),
