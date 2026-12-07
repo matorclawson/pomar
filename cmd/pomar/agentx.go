@@ -160,7 +160,7 @@ func helpCatalogue() map[string]any {
 				[]string{"exit 3: no session service for the root; 4: no such name; 5: refused as it stands (a running name, another controller, an operation still running); 6: the program exited; 7: stale (the session changed since you read it); 8: unsupported (-when-ready without a state channel); 9: not ready in time; 10: an operation's outcome is unknown, pass -ack-unknown; 11: the send's text is over the 64 KiB bound, nothing was sent",
 					"send and paste refuse (exit 10) while any operation on the session is acceptance_unknown, unless -ack-unknown; show lists them as held_operations",
 					"input reads a send's current acceptance live (yes/pending/unsupported/unknown); distinct from a retried send, which returns its own frozen reply; neither re-sends anything",
-					"-id makes new, send, paste and stop once-only: a retry with the same ID returns what it did, and never acts twice",
+					"-id makes new, send, paste and stop once-only within one running service: retry only while ls -json shows the serve value noted before the operation; if it differs or is unknown, do not retry",
 					"a send's or paste's reply tells queued, written and accepted apart; accepted only from the session's adapter",
 					"paste is a big send: the same fencing and reply, its payload bracketed as a paste unless -raw; bounded at 8 MiB",
 					"logs are the session's durable, paged output, on disk from creation; unlike everything else here, they survive a restart of the service (by the session's exact ID)",

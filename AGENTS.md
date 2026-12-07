@@ -116,7 +116,7 @@ pomar session ls -json
 pomar session stop -id stop-1 build
 ```
 
-- **`-id` makes `new`, `send` and `stop` once-only.** If a reply is lost, ask again with the same ID: you get what it did, and nothing happens twice. **That holds only while the same service is running:** a restarted service forgets operation IDs, so a retried `new` starts the program again. If `ls -json` shows a different `serve` value, don't retry; check the session's log and ask its owner. Never retry under a new ID.
+- **`-id` makes `new`, `send`, `paste` and `stop` once-only, within one running service.** Note the `serve` value from `ls -json` before the operation. If a reply is lost, ask again with the same ID only while `ls -json` still shows that value: you get what it did, and nothing happens twice. A restarted service forgets operation IDs, so a retried `new` starts the program again. **If the value differs, you didn't note it or you can't read it, don't retry;** check the session's log and ask its owner. Never retry under a new ID.
 - **A send takes control only if nobody holds it.** If someone does, it exits 5; `-take` takes control, and a person who is attached then becomes a viewer.
 - **The program's environment is exactly** TERM, HOME, PATH and LANG from yours, plus each `-env K=V`. The program is named by its absolute path.
 - **Fence a send on what you read.** `show` gives the session's `id` and `epoch`: `send -session ID -epoch N` is refused as stale (exit 7), and writes nothing, if the name has a new generation or control changed since.
