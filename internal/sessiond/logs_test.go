@@ -1,7 +1,10 @@
 package sessiond
 
 import (
+	"bytes"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"strconv"
@@ -308,5 +311,58 @@ func TestLogDoesNotDuplicateOrCorruptUnderAFastGap(t *testing.T) {
 		lo := max(0, i-40)
 		t.Fatalf("the log diverges from the program's actual output at byte %d (log %d bytes, want %d bytes)\n got: %q\nwant: %q",
 			i, len(got), len(ws), got[lo:min(len(got), i+40)], ws[lo:min(len(ws), i+40)])
+	}
+}
+
+// Use a prewritten durable log so the handler can be exercised beyond one page
+// without depending on terminal capture or process scheduling.
+func TestLogPageCapsLargeLimitsAndPreservesTheTail(t *testing.T) {
+	const pageCap = 1 << 20
+	const id = "0123456789abcdef0123456789abcdef"
+	root := t.TempDir()
+	if err := os.Mkdir(logDir(root), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	data := make([]byte, pageCap+1)
+	for i := range data[:pageCap] {
+		data[i] = byte(i)
+	}
+	data[pageCap] = 0xa5
+	if err := os.WriteFile(logPath(root, id), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	server := &Server{root: root}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/sessions/by-id/{id}/logs", server.logsByID)
+	for _, trial := range []struct {
+		name, query string
+		from, end   int
+		truncated   bool
+	}{
+		{"default limit", "", 0, pageCap, true},
+		{"explicit cap", "?from=0&limit=1048576", 0, pageCap, true},
+		{"maximum limit", "?from=0&limit=9223372036854775807", 0, pageCap, true},
+		{"remaining byte", "?from=1048576&limit=10", pageCap, pageCap + 1, false},
+		{"end of file", "?from=1048577&limit=10", pageCap + 1, pageCap + 1, false},
+	} {
+		t.Run(trial.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodGet, "/v1/sessions/by-id/"+id+"/logs"+trial.query, nil)
+			reply := httptest.NewRecorder()
+			mux.ServeHTTP(reply, request)
+
+			if reply.Code != http.StatusOK {
+				t.Fatalf("status = %d, want %d", reply.Code, http.StatusOK)
+			}
+			if !bytes.Equal(reply.Body.Bytes(), data[trial.from:trial.end]) {
+				t.Fatalf("returned %d bytes, want exact slice [%d:%d]", reply.Body.Len(), trial.from, trial.end)
+			}
+			headers := reply.Header()
+			if headers.Get("X-Pomar-Log-Size") != strconv.Itoa(len(data)) ||
+				headers.Get("X-Pomar-Log-From") != strconv.Itoa(trial.from) ||
+				headers.Get("X-Pomar-Log-Truncated") != strconv.FormatBool(trial.truncated) {
+				t.Fatalf("unexpected log metadata: %v", headers)
+			}
+		})
 	}
 }

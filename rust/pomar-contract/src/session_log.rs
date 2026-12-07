@@ -133,14 +133,34 @@ mod tests {
     }
 
     #[test]
-    fn caps_pages_and_keeps_the_actual_size() {
+    fn caps_pages_and_preserves_the_tail() {
+        const PAGE_CAP: usize = 1 << 20;
         let root = Root::new();
-        root.write(&vec![255; MAX_PAGE_BYTES as usize + 1]);
-        let page = read_page(&root.0, ID, "", "9223372036854775807").unwrap();
-        assert_eq!(page.bytes.len(), MAX_PAGE_BYTES as usize);
-        assert_eq!(page.size, MAX_PAGE_BYTES as u64 + 1);
-        assert_eq!(page.from, 0);
-        assert!(page.truncated);
+        let mut data: Vec<u8> = (0..PAGE_CAP).map(|offset| offset as u8).collect();
+        data.push(0xa5);
+        root.write(&data);
+
+        for (from, limit, start, end, truncated) in [
+            ("", "", 0, PAGE_CAP, true),
+            ("0", "1048576", 0, PAGE_CAP, true),
+            ("0", "9223372036854775807", 0, PAGE_CAP, true),
+            ("1048576", "10", PAGE_CAP, PAGE_CAP + 1, false),
+            ("1048577", "10", PAGE_CAP + 1, PAGE_CAP + 1, false),
+        ] {
+            let page = read_page(&root.0, ID, from, limit).unwrap();
+            assert_eq!(
+                page.bytes.len(),
+                end - start,
+                "from={from:?} limit={limit:?}"
+            );
+            assert!(
+                page.bytes == data[start..end],
+                "from={from:?} limit={limit:?}"
+            );
+            assert_eq!(page.from, start as u64);
+            assert_eq!(page.size, data.len() as u64);
+            assert_eq!(page.truncated, truncated);
+        }
     }
 
     #[test]

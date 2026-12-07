@@ -18,7 +18,9 @@ input and the exact expected reply. A reply has `status: "ok"` with a
 - `session.log_page` selects a log by name, by a fixture label, or by a literal
   immutable ID. A name uses `GET /v1/sessions/{name}/logs`. A label or
   literal ID uses `GET /v1/sessions/by-id/{id}/logs`. Pass the query values
-  through as strings.
+  through as strings. An omitted or empty limit defaults to 1 MiB. A positive
+  limit above 1 MiB is clamped. The size header still reports the whole file,
+  and the truncation header records whether bytes remain after this page.
 - For a successful page, base64-encode the raw body. Read the offset and
   size from `X-Pomar-Log-From` and `X-Pomar-Log-Size` as integers, and
   `X-Pomar-Log-Truncated` as a Boolean. HTTP 400 with kind `usage` maps
