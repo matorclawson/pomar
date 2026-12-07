@@ -34,6 +34,7 @@ pub struct Decoded<T> {
 /// recurses and nothing nested is built, however deep the input.
 enum Value {
     Null,
+    Bool(bool),
     Other,
     Number(String),
     Text(String),
@@ -72,6 +73,8 @@ fn value(bytes: &[u8], at: usize) -> Option<(Value, usize)> {
             Some((Value::Number(text), end))
         }
         b'n' => Some((Value::Null, json::literal(bytes, at, b"null")?)),
+        b't' => Some((Value::Bool(true), json::literal(bytes, at, b"true")?)),
+        b'f' => Some((Value::Bool(false), json::literal(bytes, at, b"false")?)),
         b'[' => {
             let mut items = Vec::new();
             let mut at = skip_space(bytes, at + 1);
@@ -202,6 +205,14 @@ fn text(slot: &mut String, value: &Value, bad: &mut bool) {
     }
 }
 
+fn flag(slot: &mut bool, value: &Value, bad: &mut bool) {
+    match value {
+        Value::Bool(flag) => *slot = *flag,
+        Value::Null => {}
+        _ => *bad = true,
+    }
+}
+
 fn count(slot: &mut u64, value: &Value, bad: &mut bool) {
     match value {
         Value::Number(digits) => match digits
@@ -304,6 +315,40 @@ fn members(bytes: &[u8], each: &mut dyn FnMut(&str, &Value)) -> bool {
             _ => return false,
         }
     }
+}
+
+/// What a session service advertises at `GET /v1/capabilities`.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Capabilities {
+    /// An attach enforces an expected session ID.
+    pub attach_identity: bool,
+}
+
+/// A session service's refusal, the body of a non-success reply.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct ApiError {
+    pub error: String,
+    pub kind: String,
+}
+
+/// A capabilities reply's JSON object.
+pub fn read_capabilities(payload: &[u8]) -> Decoded<Capabilities> {
+    read(payload, Capabilities::default(), |m, name, value, bad| {
+        if named(name, "attach_identity") {
+            flag(&mut m.attach_identity, value, bad);
+        }
+    })
+}
+
+/// A refusal's JSON object.
+pub fn read_api_error(payload: &[u8]) -> Decoded<ApiError> {
+    read(payload, ApiError::default(), |m, name, value, bad| {
+        if named(name, "error") {
+            text(&mut m.error, value, bad);
+        } else if named(name, "kind") {
+            text(&mut m.kind, value, bad);
+        }
+    })
 }
 
 /// A control frame's payload.
@@ -419,6 +464,27 @@ mod tests {
             Some(vec!["a".to_owned(), "b".to_owned()])
         );
         assert!(read.bad_field);
+    }
+
+    #[test]
+    fn capabilities_and_refusals_read_as_the_reference_reads_them() {
+        let yes = read_capabilities(br#"{"attach_identity":true}"#);
+        assert!(yes.message.attach_identity && !yes.bad_field);
+        let spelled = read_capabilities(br#"{"Attach_Identity":true,"x":[1]}"#);
+        assert!(spelled.message.attach_identity && !spelled.bad_field);
+        for bad in [
+            &br#"{"attach_identity":"yes"}"#[..],
+            b"not json",
+            b"[]",
+            b"",
+        ] {
+            let read = read_capabilities(bad);
+            assert!(read.bad_field && !read.message.attach_identity);
+        }
+        let refusal = read_api_error(br#"{"error":"stale on purpose","kind":"stale"}"#);
+        assert_eq!(refusal.message.kind, "stale");
+        assert_eq!(refusal.message.error, "stale on purpose");
+        assert!(!refusal.bad_field);
     }
 
     #[test]

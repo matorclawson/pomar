@@ -12,7 +12,10 @@ mod meta;
 use std::fmt;
 use std::io::{self, Read, Write};
 
-pub use decode::{read_control, read_presence, read_state, Decoded};
+pub use decode::{
+    read_api_error, read_capabilities, read_control, read_presence, read_state, ApiError,
+    Capabilities, Decoded,
+};
 pub use meta::{write_meta, AgentState, ControlMsg, Message, PresenceMsg};
 
 pub const DATA: u8 = b'd';
