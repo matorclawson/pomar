@@ -302,6 +302,47 @@ impl Client {
         body: Option<&[u8]>,
         timeout: Duration,
     ) -> Result<Reply, CallError> {
+        let (head, data) = self.exchange(method, path, body, timeout, CALL_BODY_LIMIT)?;
+        if head.status < 300 {
+            return Ok(Reply {
+                status: head.status,
+                body: data,
+            });
+        }
+        let read = read_api_error(&data);
+        let (kind, message) = if !read.bad_field && !read.message.kind.is_empty() {
+            (read.message.kind, read.message.error)
+        } else {
+            // a send or stop that did something reports its outcome, not a
+            // refusal: the caller still gets the whole body
+            let outcome = read_outcome(&data);
+            if !outcome.bad_field && !outcome.message.outcome.is_empty() {
+                (
+                    "uncertain".to_owned(),
+                    format!("{}: {}", outcome.message.outcome, outcome.message.detail),
+                )
+            } else {
+                ("internal".to_owned(), head.status_text.clone())
+            }
+        };
+        Err(CallError::Refused(Refusal {
+            status: head.status,
+            kind,
+            message,
+            body: data,
+        }))
+    }
+
+    /// One request and its reply's head and up to `limit` bytes of its body,
+    /// whatever the status.
+    fn exchange(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&[u8]>,
+        timeout: Duration,
+        limit: usize,
+    ) -> Result<(Head, Vec<u8>), CallError> {
         let socket = self.root.join(SOCKET_NAME);
         let no_service = |why: &dyn fmt::Display| {
             CallError::NoService(format!(
@@ -349,39 +390,82 @@ impl Client {
             whole: false,
             bodyless: method.eq_ignore_ascii_case("HEAD"),
         };
-        let (data, end) = conn.read_body_with(&head, CALL_BODY_LIMIT, mode);
+        let (data, end) = conn.read_body_with(&head, limit, mode);
         if end == End::Failed {
             return Err(no_reply(io::ErrorKind::UnexpectedEof.into()));
         }
-        if head.status < 300 {
-            return Ok(Reply {
-                status: head.status,
-                body: data,
-            });
-        }
-        let read = read_api_error(&data);
-        let (kind, message) = if !read.bad_field && !read.message.kind.is_empty() {
-            (read.message.kind, read.message.error)
-        } else {
-            // a send or stop that did something reports its outcome, not a
-            // refusal: the caller still gets the whole body
-            let outcome = read_outcome(&data);
-            if !outcome.bad_field && !outcome.message.outcome.is_empty() {
-                (
-                    "uncertain".to_owned(),
-                    format!("{}: {}", outcome.message.outcome, outcome.message.detail),
-                )
+        Ok((head, data))
+    }
+
+    /// `GET` a session's log chunk as the reference's `RawGet` does: the body
+    /// as it came, cut at [`LOG_CHUNK_LIMIT`] without error, and the three
+    /// `X-Pomar-Log-*` headers (`contracts/v1/session/logs.json`). A status of
+    /// 300 or more is a refusal, read as an API error or else an internal one
+    /// named by the status line (no outcome reading, unlike [`Client::call`]).
+    pub fn raw_get(&self, path: &str) -> Result<LogChunk, CallError> {
+        let (head, data) = self.exchange("GET", path, None, CALL_TIMEOUT, LOG_CHUNK_LIMIT)?;
+        if head.status >= 300 {
+            let read = read_api_error(&data);
+            let (kind, message) = if !read.bad_field && !read.message.kind.is_empty() {
+                (read.message.kind, read.message.error)
             } else {
                 ("internal".to_owned(), head.status_text.clone())
-            }
-        };
-        Err(CallError::Refused(Refusal {
-            status: head.status,
-            kind,
-            message,
-            body: data,
-        }))
+            };
+            return Err(CallError::Refused(Refusal {
+                status: head.status,
+                kind,
+                message,
+                body: data,
+            }));
+        }
+        Ok(LogChunk {
+            size: parse_int(head.header("x-pomar-log-size")),
+            from: parse_int(head.header("x-pomar-log-from")),
+            truncated: parse_bool(head.header("x-pomar-log-truncated")),
+            data,
+        })
     }
+}
+
+/// How much of a log chunk's body is read: the reference's 1 MiB bound and
+/// 4 KiB beyond it.
+pub const LOG_CHUNK_LIMIT: usize = (1 << 20) + (4 << 10);
+
+/// A log chunk: the body, and what the service says of the log it is part of.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct LogChunk {
+    pub data: Vec<u8>,
+    pub size: i64,
+    pub from: i64,
+    pub truncated: bool,
+}
+
+/// `strconv.ParseInt(s, 10, 64)` with its error dropped: a sign and digits,
+/// a value out of range the nearest bound, anything else zero.
+fn parse_int(header: Option<&str>) -> i64 {
+    let text = header.unwrap_or_default();
+    let (negative, digits) = match text.as_bytes().first() {
+        Some(b'-') => (true, &text[1..]),
+        Some(b'+') => (false, &text[1..]),
+        _ => (false, text),
+    };
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return 0;
+    }
+    match digits.parse::<u64>() {
+        Ok(n) if negative && n <= 1 << 63 => i64::MIN.wrapping_add_unsigned((1 << 63) - n),
+        Ok(n) if !negative && n <= i64::MAX as u64 => n as i64,
+        _ if negative => i64::MIN,
+        _ => i64::MAX,
+    }
+}
+
+/// `strconv.ParseBool` with its error dropped.
+fn parse_bool(header: Option<&str>) -> bool {
+    matches!(
+        header.unwrap_or_default(),
+        "1" | "t" | "T" | "TRUE" | "true" | "True"
+    )
 }
 
 /// A call that was answered with a status below 300, and what its body read
@@ -523,6 +607,18 @@ struct Head {
     close: bool,
     length: Option<u64>,
     chunked: bool,
+    /// Every header, as sent, names as given and values trimmed.
+    headers: Vec<(String, String)>,
+}
+
+impl Head {
+    /// The first value of a header, its name matched without regard to case.
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(have, _)| have.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
 }
 
 /// Setting a timeout on a socket whose peer has closed is refused with
@@ -616,10 +712,12 @@ impl Conn {
             close: version == "HTTP/1.0",
             length: None,
             chunked: false,
+            headers: Vec::new(),
         };
         for line in lines {
             let (name, value) = line.split_once(':').ok_or_else(bad)?;
             let value = value.trim();
+            head.headers.push((name.to_owned(), value.to_owned()));
             if name.eq_ignore_ascii_case("connection") {
                 for token in value.split(',').map(|t| t.trim().to_ascii_lowercase()) {
                     match token.as_str() {
