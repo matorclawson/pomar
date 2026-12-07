@@ -111,7 +111,7 @@
    }
   },
   {
-   "name": "a redirect is a refusal too",
+   "name": "a redirect is a refusal too, and is not followed",
    "method": "GET",
    "path": "/v1/sessions/x",
    "body": null,
@@ -121,11 +121,15 @@
     "result": "refused",
     "status": 302,
     "kind": "internal",
-    "message": "302 Found"
+    "message": "302 Found",
+    "requests": 1
    },
    "service": {
     "status": 302,
-    "body": ""
+    "body": "",
+    "headers": {
+     "Location": "/target"
+    }
    }
   },
   {

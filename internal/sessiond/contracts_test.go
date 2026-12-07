@@ -29,6 +29,7 @@ func TestContractClientCalls(t *testing.T) {
 			Service            struct {
 				Status    int
 				Body      string
+				Headers   map[string]string
 				Drop      bool
 				ShortBody bool `json:"short_body"`
 			}
@@ -43,6 +44,8 @@ func TestContractClientCalls(t *testing.T) {
 				Kind    string
 				Message string
 				Out     json.RawMessage
+				// Requests, when given, is how many the service saw.
+				Requests *int
 			}
 		}
 		Timeouts json.RawMessage
@@ -61,6 +64,7 @@ func TestContractClientCalls(t *testing.T) {
 			var seen struct {
 				sync.Mutex
 				method, path, contentType, body string
+				requests                        int
 			}
 			if c.Socket != "missing" {
 				l, err := net.Listen("unix", sock)
@@ -94,6 +98,7 @@ func TestContractClientCalls(t *testing.T) {
 								}
 								b, _ := io.ReadAll(req.Body)
 								seen.Lock()
+								seen.requests++
 								seen.method, seen.path, seen.contentType, seen.body = req.Method, req.URL.Path, req.Header.Get("Content-Type"), string(b)
 								seen.Unlock()
 								switch {
@@ -101,8 +106,12 @@ func TestContractClientCalls(t *testing.T) {
 								case c.Service.ShortBody:
 									io.WriteString(conn, "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nabcde")
 								default:
-									fmt.Fprintf(conn, "HTTP/1.1 %d %s\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s",
-										c.Service.Status, http.StatusText(c.Service.Status), len(c.Service.Body), c.Service.Body)
+									extra := ""
+									for k, v := range c.Service.Headers {
+										extra += k + ": " + v + "\r\n"
+									}
+									fmt.Fprintf(conn, "HTTP/1.1 %d %s\r\nContent-Type: application/json\r\n%sContent-Length: %d\r\n\r\n%s",
+										c.Service.Status, http.StatusText(c.Service.Status), extra, len(c.Service.Body), c.Service.Body)
 								}
 							}()
 						}
@@ -147,6 +156,13 @@ func TestContractClientCalls(t *testing.T) {
 				if !reflect.DeepEqual(outMap, want) {
 					t.Errorf("out %v, want %v", outMap, want)
 				}
+			}
+			if c.Want.Requests != nil {
+				seen.Lock()
+				if seen.requests != *c.Want.Requests {
+					t.Errorf("the service saw %d requests, want %d", seen.requests, *c.Want.Requests)
+				}
+				seen.Unlock()
 			}
 			if c.Request != nil {
 				seen.Lock()
