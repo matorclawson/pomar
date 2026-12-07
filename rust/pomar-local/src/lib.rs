@@ -251,10 +251,10 @@ fn last_error() -> i32 {
 /// A connection that must be made by [`CONNECT_TIMEOUT`]: the connect itself
 /// is non-blocking and waited for, so nothing is left outstanding. Any
 /// failure, a path too long for a socket address included, is `None`.
-fn connect_stream(socket: &Path) -> Option<UnixStream> {
+fn connect_stream(endpoint: &Path) -> Option<UnixStream> {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::os::unix::ffi::OsStrExt;
-    let bytes = socket.as_os_str().as_bytes();
+    let bytes = endpoint.as_os_str().as_bytes();
     if bytes.len() >= platform::PATH || bytes.contains(&0) {
         return None;
     }
@@ -279,6 +279,10 @@ fn connect_stream(socket: &Path) -> Option<UnixStream> {
             return None;
         }
         loop {
+            // an interrupted connect is retried only within the deadline
+            if Instant::now() >= deadline {
+                return None;
+            }
             if connect(descriptor, std::ptr::addr_of!(address).cast(), length) == 0 {
                 break;
             }
