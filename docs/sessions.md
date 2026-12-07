@@ -64,20 +64,22 @@ pomar session serve [-root DIR]
 - **When it ends, it stops every session it holds,** and journals each end.
 - **The root** is `-root`, else `$POMAR_SESSION_ROOT`, else
   `$ZEO_ROOT/state/pomar/USER/sessions` on a host that sets `ZEO_ROOT`, else
-  `~/.local/state/pomar/sessions`. If `ZEO_ROOT` is set while only the home
-  root exists, commands refuse: stop that service and move the root, or set
-  `POMAR_SESSION_ROOT`. `USER` is the account name.
+  `~/.local/state/pomar/sessions`. If `ZEO_ROOT` is set while the home root
+  exists, commands refuse, whether or not the shared root exists too: stop that
+  service and move the home root to the shared one (or aside, if it is not in
+  use), or set `POMAR_SESSION_ROOT`. `USER` is the account name.
   - **Give the service and every client the same `ZEO_ROOT`,** or all of them
     `POMAR_SESSION_ROOT`. A command run without `ZEO_ROOT` uses the home root
     and cannot see a service under the shared one; a `serve` run that way starts
-    a separate history there. After moving a root, move the old home directory
-    aside, so no command mistakes it for the current one.
+    a separate history there, which commands with `ZEO_ROOT` then refuse until
+    it is moved aside.
   - **On a host shared by several users,** its owner creates `$ZEO_ROOT/state`
     and `$ZEO_ROOT/state/pomar` so each user can pass through them, and each
     user's own directory under it. Otherwise the first user to start the
     service creates those parents private to themselves.
   - **Keep the root within 79 bytes.** A Unix socket path holds 103, and a state
-    socket adds 24. A longer root is refused when the socket is opened.
+    socket adds 24. A longer root is refused when the socket is opened: set
+    `POMAR_SESSION_ROOT` to a shorter private directory.
 
   The root:
   - it is made 0700 if it's missing;

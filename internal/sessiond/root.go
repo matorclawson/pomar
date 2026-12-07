@@ -38,9 +38,9 @@ const SocketName = "sessions.sock"
 
 // DefaultRoot is $POMAR_SESSION_ROOT. Without it, a host that declares
 // ZEO_ROOT uses $ZEO_ROOT/state/pomar/USER/sessions, and any other host uses
-// ~/.local/state/pomar/sessions. A host that declares ZEO_ROOT but still has
-// only the home root is refused: switching silently would lose sight of a
-// running service and its logs.
+// ~/.local/state/pomar/sessions. A host that declares ZEO_ROOT and has a home
+// root is refused, whether or not the shared one exists: choosing silently would
+// lose sight of a running service and its logs.
 func DefaultRoot() (string, error) {
 	if r := os.Getenv(EnvRoot); r != "" {
 		if !filepath.IsAbs(r) {
@@ -72,13 +72,17 @@ func DefaultRoot() (string, error) {
 		return "", fmt.Errorf("account name %q is not a directory name: set %s", name, EnvRoot)
 	}
 	root := filepath.Join(shared, "state", "pomar", account.Username, "sessions")
-	if _, err := os.Lstat(root); !errors.Is(err, os.ErrNotExist) {
-		return root, err
+	_, sharedErr := os.Lstat(root)
+	if sharedErr != nil && !errors.Is(sharedErr, os.ErrNotExist) {
+		return "", sharedErr
 	}
 	if inHome != "" {
 		if _, err := os.Lstat(inHome); !errors.Is(err, os.ErrNotExist) {
 			if err != nil {
 				return "", err
+			}
+			if sharedErr == nil {
+				return "", fmt.Errorf("both %s and %s exist, so a command without ZEO_ROOT may be using the first: stop its service and move the directory not in use aside, or set %s", inHome, root, EnvRoot)
 			}
 			return "", fmt.Errorf("sessions still live in %s: stop that service and move it to %s, or set %s", inHome, root, EnvRoot)
 		}

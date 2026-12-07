@@ -43,6 +43,13 @@ func TestDefaultRootFollowsTheSharedRootWithoutStrandingSessions(t *testing.T) {
 	if err := os.MkdirAll(inShared, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("ZEO_ROOT", shared)
+	if got, err := DefaultRoot(); err == nil || !strings.Contains(err.Error(), inHome) || !strings.Contains(err.Error(), inShared) {
+		t.Fatalf("one of two roots was chosen silently: %q, %v", got, err)
+	}
+	if err := os.Rename(inHome, inHome+".moved"); err != nil {
+		t.Fatal(err)
+	}
 	check(shared, inShared)
 
 	t.Setenv("ZEO_ROOT", "relative")
