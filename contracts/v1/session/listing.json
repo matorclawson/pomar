@@ -1,0 +1,424 @@
+{
+ "about": "Reading a listing as ls gives it (the service's Listing) from its JSON. want.fields is the whole listing as a flat projection: started as the time's RFC 3339 text (the zero time when none was read), sessions as view.json projects each, and either list null when no list was read. A refusal (bad_field) keeps what was read around the bad member.",
+ "cases": [
+  {
+   "name": "a listing as ls gives it",
+   "input": "{\"serve\":\"srv-1\",\"started\":\"2026-12-05T10:00:00Z\",\"root\":\"/run/pomar\",\"host\":\"h\",\"uid\":501,\"user\":\"u\",\"sessions\":[{\"id\":\"0123456789abcdef0123456789abcdef\",\"name\":\"work\",\"running\":true}],\"unrecovered\":[{\"id\":\"fedcba9876543210fedcba9876543210\",\"name\":\"old\",\"serve\":\"srv-0\",\"outcome\":\"unrecovered\"}],\"survives\":\"clients\"}",
+   "want": {
+    "fields": {
+     "serve": "srv-1",
+     "started": "2026-12-05T10:00:00Z",
+     "root": "/run/pomar",
+     "host": "h",
+     "uid": 501,
+     "user": "u",
+     "sessions": [
+      {
+       "id": "0123456789abcdef0123456789abcdef",
+       "name": "work",
+       "kind": "",
+       "running": true,
+       "exit_code": null,
+       "last_output": "",
+       "cols": 0,
+       "rows": 0,
+       "controller": "",
+       "epoch": 0,
+       "viewers": null,
+       "program": "",
+       "dir": "",
+       "agent": {
+        "state": "",
+        "detail": "",
+        "seen": "",
+        "seq": 0,
+        "state_seq": 0,
+        "accepted_input": ""
+       },
+       "host": "",
+       "uid": 0,
+       "user": "",
+       "generation": 0,
+       "outcome": "",
+       "state_channel": false,
+       "held_operations": null
+      }
+     ],
+     "unrecovered": [
+      {
+       "id": "fedcba9876543210fedcba9876543210",
+       "name": "old",
+       "serve": "srv-0",
+       "outcome": "unrecovered"
+      }
+     ],
+     "survives": "clients"
+    }
+   }
+  },
+  {
+   "name": "nothing given: the time is the zero time and neither list is a list",
+   "input": "{}",
+   "want": {
+    "fields": {
+     "serve": "",
+     "started": "0001-01-01T00:00:00Z",
+     "root": "",
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "sessions": null,
+     "unrecovered": null,
+     "survives": ""
+    }
+   }
+  },
+  {
+   "name": "empty lists are lists, not null",
+   "input": "{\"sessions\":[],\"unrecovered\":[]}",
+   "want": {
+    "fields": {
+     "serve": "",
+     "started": "0001-01-01T00:00:00Z",
+     "root": "",
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "sessions": [],
+     "unrecovered": [],
+     "survives": ""
+    }
+   }
+  },
+  {
+   "name": "a time with an offset keeps its offset",
+   "input": "{\"started\":\"2026-12-05T10:00:00+02:00\"}",
+   "want": {
+    "fields": {
+     "serve": "",
+     "started": "2026-12-05T10:00:00+02:00",
+     "root": "",
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "sessions": null,
+     "unrecovered": null,
+     "survives": ""
+    }
+   }
+  },
+  {
+   "name": "a time with fractional seconds is read to the nanosecond",
+   "input": "{\"started\":\"2026-12-05T10:00:00.123456789Z\"}",
+   "want": {
+    "fields": {
+     "serve": "",
+     "started": "2026-12-05T10:00:00.123456789Z",
+     "root": "",
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "sessions": null,
+     "unrecovered": null,
+     "survives": ""
+    }
+   }
+  },
+  {
+   "name": "a time that is not a time is refused, the rest kept",
+   "input": "{\"started\":\"yesterday\",\"host\":\"h\"}",
+   "want": {
+    "rule": "bad_field",
+    "fields": {
+     "serve": "",
+     "started": "0001-01-01T00:00:00Z",
+     "root": "",
+     "host": "h",
+     "uid": 0,
+     "user": "",
+     "sessions": null,
+     "unrecovered": null,
+     "survives": ""
+    }
+   }
+  },
+  {
+   "name": "null leaves the time as it was",
+   "input": "{\"started\":null,\"host\":\"h\"}",
+   "want": {
+    "fields": {
+     "serve": "",
+     "started": "0001-01-01T00:00:00Z",
+     "root": "",
+     "host": "h",
+     "uid": 0,
+     "user": "",
+     "sessions": null,
+     "unrecovered": null,
+     "survives": ""
+    }
+   }
+  },
+  {
+   "name": "a session with a mistyped member is refused, and it and its neighbours are kept",
+   "input": "{\"sessions\":[{\"name\":\"a\",\"running\":\"yes\"},{\"name\":\"b\"}]}",
+   "want": {
+    "rule": "bad_field",
+    "fields": {
+     "serve": "",
+     "started": "0001-01-01T00:00:00Z",
+     "root": "",
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "sessions": [
+      {
+       "id": "",
+       "name": "a",
+       "kind": "",
+       "running": false,
+       "exit_code": null,
+       "last_output": "",
+       "cols": 0,
+       "rows": 0,
+       "controller": "",
+       "epoch": 0,
+       "viewers": null,
+       "program": "",
+       "dir": "",
+       "agent": {
+        "state": "",
+        "detail": "",
+        "seen": "",
+        "seq": 0,
+        "state_seq": 0,
+        "accepted_input": ""
+       },
+       "host": "",
+       "uid": 0,
+       "user": "",
+       "generation": 0,
+       "outcome": "",
+       "state_channel": false,
+       "held_operations": null
+      },
+      {
+       "id": "",
+       "name": "b",
+       "kind": "",
+       "running": false,
+       "exit_code": null,
+       "last_output": "",
+       "cols": 0,
+       "rows": 0,
+       "controller": "",
+       "epoch": 0,
+       "viewers": null,
+       "program": "",
+       "dir": "",
+       "agent": {
+        "state": "",
+        "detail": "",
+        "seen": "",
+        "seq": 0,
+        "state_seq": 0,
+        "accepted_input": ""
+       },
+       "host": "",
+       "uid": 0,
+       "user": "",
+       "generation": 0,
+       "outcome": "",
+       "state_channel": false,
+       "held_operations": null
+      }
+     ],
+     "unrecovered": null,
+     "survives": ""
+    }
+   }
+  },
+  {
+   "name": "an unrecovered session without a name",
+   "input": "{\"unrecovered\":[{\"id\":\"x\",\"serve\":\"s\",\"outcome\":\"unrecovered\"}]}",
+   "want": {
+    "fields": {
+     "serve": "",
+     "started": "0001-01-01T00:00:00Z",
+     "root": "",
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "sessions": null,
+     "unrecovered": [
+      {
+       "id": "x",
+       "name": "",
+       "serve": "s",
+       "outcome": "unrecovered"
+      }
+     ],
+     "survives": ""
+    }
+   }
+  },
+  {
+   "name": "names are matched without regard to case",
+   "input": "{\"SERVE\":\"s\",\"Survives\":\"x\",\"UID\":7}",
+   "want": {
+    "fields": {
+     "serve": "s",
+     "started": "0001-01-01T00:00:00Z",
+     "root": "",
+     "host": "",
+     "uid": 7,
+     "user": "",
+     "sessions": null,
+     "unrecovered": null,
+     "survives": "x"
+    }
+   }
+  },
+  {
+   "name": "an offset of zero is written as Z",
+   "input": "{\"started\":\"2026-12-05T10:00:00+00:00\"}",
+   "want": {
+    "fields": {
+     "serve": "",
+     "started": "2026-12-05T10:00:00Z",
+     "root": "",
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "sessions": null,
+     "unrecovered": null,
+     "survives": ""
+    }
+   }
+  },
+  {
+   "name": "trailing zeros of the fraction are not written",
+   "input": "{\"started\":\"2026-12-05T10:00:00.120Z\"}",
+   "want": {
+    "fields": {
+     "serve": "",
+     "started": "2026-12-05T10:00:00.12Z",
+     "root": "",
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "sessions": null,
+     "unrecovered": null,
+     "survives": ""
+    }
+   }
+  },
+  {
+   "name": "a month out of range is refused, the rest kept",
+   "input": "{\"started\":\"2026-13-05T10:00:00Z\",\"host\":\"h\"}",
+   "want": {
+    "rule": "bad_field",
+    "fields": {
+     "serve": "",
+     "started": "0001-01-01T00:00:00Z",
+     "root": "",
+     "host": "h",
+     "uid": 0,
+     "user": "",
+     "sessions": null,
+     "unrecovered": null,
+     "survives": ""
+    }
+   }
+  },
+  {
+   "name": "sixty seconds is refused, the rest kept",
+   "input": "{\"started\":\"2026-12-05T10:00:60Z\",\"host\":\"h\"}",
+   "want": {
+    "rule": "bad_field",
+    "fields": {
+     "serve": "",
+     "started": "0001-01-01T00:00:00Z",
+     "root": "",
+     "host": "h",
+     "uid": 0,
+     "user": "",
+     "sessions": null,
+     "unrecovered": null,
+     "survives": ""
+    }
+   }
+  },
+  {
+   "name": "a lower-case T is refused, the rest kept",
+   "input": "{\"started\":\"2026-12-05t10:00:00Z\",\"host\":\"h\"}",
+   "want": {
+    "rule": "bad_field",
+    "fields": {
+     "serve": "",
+     "started": "0001-01-01T00:00:00Z",
+     "root": "",
+     "host": "h",
+     "uid": 0,
+     "user": "",
+     "sessions": null,
+     "unrecovered": null,
+     "survives": ""
+    }
+   }
+  },
+  {
+   "name": "a date without a time is refused, the rest kept",
+   "input": "{\"started\":\"2026-12-05\",\"host\":\"h\"}",
+   "want": {
+    "rule": "bad_field",
+    "fields": {
+     "serve": "",
+     "started": "0001-01-01T00:00:00Z",
+     "root": "",
+     "host": "h",
+     "uid": 0,
+     "user": "",
+     "sessions": null,
+     "unrecovered": null,
+     "survives": ""
+    }
+   }
+  },
+  {
+   "name": "null leaves a time already read as it was",
+   "input": "{\"started\":\"2026-12-05T10:00:00.5+02:00\",\"host\":\"h\",\"started\":null}",
+   "want": {
+    "fields": {
+     "serve": "",
+     "started": "2026-12-05T10:00:00.5+02:00",
+     "root": "",
+     "host": "h",
+     "uid": 0,
+     "user": "",
+     "sessions": null,
+     "unrecovered": null,
+     "survives": ""
+    }
+   }
+  },
+  {
+   "name": "a time with a JSON escape in it is refused, as the reference does not unescape it",
+   "input": "{\"started\":\"2026-12-05T10:00:00\\u005a\",\"host\":\"h\"}",
+   "want": {
+    "rule": "bad_field",
+    "fields": {
+     "serve": "",
+     "started": "0001-01-01T00:00:00Z",
+     "root": "",
+     "host": "h",
+     "uid": 0,
+     "user": "",
+     "sessions": null,
+     "unrecovered": null,
+     "survives": ""
+    }
+   }
+  }
+ ]
+}

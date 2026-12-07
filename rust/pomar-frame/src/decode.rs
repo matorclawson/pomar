@@ -38,6 +38,9 @@ enum Value {
     Other,
     Number(String),
     Text(String),
+    /// A string whose source holds a backslash, for the reader of a time, which
+    /// the reference does not unescape. Anything else reads it as `Text`.
+    Escaped(String),
     List(Vec<Item>),
     /// An object, as its own bytes, for the reader of what it holds.
     Object(Vec<u8>),
@@ -68,7 +71,15 @@ fn value(bytes: &[u8], at: usize) -> Option<(Value, usize)> {
     match *bytes.get(at)? {
         b'"' => {
             let (text, end) = string(bytes, at)?;
-            Some((Value::Text(text), end))
+            let escaped = bytes[at..end].contains(&b'\\');
+            Some((
+                if escaped {
+                    Value::Escaped(text)
+                } else {
+                    Value::Text(text)
+                },
+                end,
+            ))
         }
         b'-' | b'0'..=b'9' => {
             let end = json::number(bytes, at)?;
@@ -210,7 +221,7 @@ fn named(member: &str, field: &str) -> bool {
 
 fn text(slot: &mut String, value: &Value, bad: &mut bool) {
     match value {
-        Value::Text(text) => slot.clone_from(text),
+        Value::Text(text) | Value::Escaped(text) => slot.clone_from(text),
         Value::Null => {}
         _ => *bad = true,
     }
@@ -730,6 +741,278 @@ pub fn read_op_result(payload: &[u8]) -> Decoded<OpResult> {
             text(&mut m.group, value, bad);
         } else if named(name, "group_killed") {
             flag(&mut m.group_killed, value, bad);
+        }
+    })
+}
+
+/// The listing's time as the reference reads and writes it: the strict
+/// RFC 3339 reading (`YYYY-MM-DDTHH:MM:SS`, a fraction of one digit or more
+/// whose digits past the ninth are dropped, and `Z` or `+HH:MM`/`-HH:MM`),
+/// written back as `Format(RFC3339Nano)` writes it: the fraction without its
+/// trailing zeros, and a zero offset as `Z`. Nothing is converted.
+fn rfc3339(text: &str) -> Option<String> {
+    let b = text.as_bytes();
+    let digits = |from: usize, count: usize| -> Option<u32> {
+        let part = b.get(from..from + count)?;
+        if !part.iter().all(u8::is_ascii_digit) {
+            return None;
+        }
+        Some(part.iter().fold(0, |n, d| n * 10 + u32::from(d - b'0')))
+    };
+    let year = digits(0, 4)?;
+    if b.get(4) != Some(&b'-') || b.get(7) != Some(&b'-') || b.get(10) != Some(&b'T') {
+        return None;
+    }
+    if b.get(13) != Some(&b':') || b.get(16) != Some(&b':') {
+        return None;
+    }
+    let month = digits(5, 2)?;
+    let day = digits(8, 2)?;
+    let hour = digits(11, 2)?;
+    let minute = digits(14, 2)?;
+    let second = digits(17, 2)?;
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let longest = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return None,
+    };
+    if day < 1 || day > longest || hour > 23 || minute > 59 || second > 59 {
+        return None;
+    }
+    let mut at = 19;
+    let mut fraction = String::new();
+    if b.get(at) == Some(&b'.') {
+        let start = at + 1;
+        at = start;
+        while b.get(at).is_some_and(u8::is_ascii_digit) {
+            at += 1;
+        }
+        if at == start {
+            return None;
+        }
+        fraction = text[start..at.min(start + 9)]
+            .trim_end_matches('0')
+            .to_owned();
+    }
+    let zone = match &b[at..] {
+        [b'Z'] => String::from("Z"),
+        [sign @ (b'+' | b'-'), ..] if b.len() == at + 6 && b[at + 3] == b':' => {
+            let off_hour = digits(at + 1, 2)?;
+            let off_minute = digits(at + 4, 2)?;
+            if off_hour > 23 || off_minute > 59 {
+                return None;
+            }
+            if off_hour == 0 && off_minute == 0 {
+                String::from("Z")
+            } else {
+                format!("{}{off_hour:02}:{off_minute:02}", char::from(*sign))
+            }
+        }
+        _ => return None,
+    };
+    let mut out = format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}");
+    if !fraction.is_empty() {
+        out.push('.');
+        out.push_str(&fraction);
+    }
+    out.push_str(&zone);
+    Some(out)
+}
+
+/// A time member: null leaves it, a string that reads sets it, and anything
+/// else, an escaped string included, is refused and leaves it unread (the
+/// reference clears it).
+fn time(slot: &mut String, value: &Value, bad: &mut bool) {
+    match value {
+        Value::Null => {}
+        Value::Text(text) => match rfc3339(text) {
+            Some(read) => *slot = read,
+            None => {
+                *slot = ZERO_TIME.to_owned();
+                *bad = true;
+            }
+        },
+        _ => {
+            *slot = ZERO_TIME.to_owned();
+            *bad = true;
+        }
+    }
+}
+
+/// The time no time was read into, as it is written.
+pub const ZERO_TIME: &str = "0001-01-01T00:00:00Z";
+
+/// A session the service held that a restart left out of reach.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Unrecovered {
+    pub id: String,
+    pub name: String,
+    pub serve: String,
+    pub outcome: String,
+}
+
+/// A listing as `ls` gives it (`contracts/v1/session/listing.json`).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Listing {
+    pub serve: String,
+    /// RFC 3339 text, as the reference writes it; `ZERO_TIME` if none was read.
+    pub started: String,
+    pub root: String,
+    pub host: String,
+    pub uid: i64,
+    pub user: String,
+    pub sessions: Option<Vec<SessionView>>,
+    pub unrecovered: Option<Vec<Unrecovered>>,
+    pub survives: String,
+}
+
+impl Default for Listing {
+    fn default() -> Self {
+        Self {
+            serve: String::new(),
+            started: ZERO_TIME.to_owned(),
+            root: String::new(),
+            host: String::new(),
+            uid: 0,
+            user: String::new(),
+            sessions: None,
+            unrecovered: None,
+            survives: String::new(),
+        }
+    }
+}
+
+fn unrecovered_member(m: &mut Unrecovered, name: &str, value: &Value, bad: &mut bool) {
+    if named(name, "id") {
+        text(&mut m.id, value, bad);
+    } else if named(name, "name") {
+        text(&mut m.name, value, bad);
+    } else if named(name, "serve") {
+        text(&mut m.serve, value, bad);
+    } else if named(name, "outcome") {
+        text(&mut m.outcome, value, bad);
+    }
+}
+
+/// The slots a listing's lists reuse between members.
+#[derive(Default)]
+struct ListingStorage {
+    sessions: Vec<(SessionView, ViewStorage)>,
+    unrecovered: Vec<Unrecovered>,
+}
+
+/// A list of sessions, reusing the slots a list given before left.
+fn session_list(
+    slot: &mut Option<Vec<SessionView>>,
+    storage: &mut Vec<(SessionView, ViewStorage)>,
+    value: &Value,
+    bad: &mut bool,
+) {
+    match value {
+        Value::Null => {
+            *slot = None;
+            storage.clear();
+        }
+        Value::List(items) if items.is_empty() => {
+            *slot = Some(Vec::new());
+            storage.clear();
+        }
+        Value::List(items) => {
+            if storage.len() < items.len() {
+                storage.resize_with(items.len(), Default::default);
+            }
+            for ((kept, lists), item) in storage.iter_mut().zip(items) {
+                match item {
+                    Item::Null => {}
+                    Item::Object(bytes) => {
+                        let mut inner_bad = false;
+                        if !members(bytes, &mut |name, value| {
+                            view_member(kept, lists, name, value, &mut inner_bad)
+                        }) {
+                            inner_bad = true;
+                        }
+                        *bad |= inner_bad;
+                    }
+                    _ => *bad = true,
+                }
+            }
+            *slot = Some(
+                storage[..items.len()]
+                    .iter()
+                    .map(|(view, _)| view.clone())
+                    .collect(),
+            );
+        }
+        _ => *bad = true,
+    }
+}
+
+/// A list of unrecovered sessions, reusing the slots a list given before left.
+fn unrecovered_list(
+    slot: &mut Option<Vec<Unrecovered>>,
+    storage: &mut Vec<Unrecovered>,
+    value: &Value,
+    bad: &mut bool,
+) {
+    match value {
+        Value::Null => {
+            *slot = None;
+            storage.clear();
+        }
+        Value::List(items) if items.is_empty() => {
+            *slot = Some(Vec::new());
+            storage.clear();
+        }
+        Value::List(items) => {
+            if storage.len() < items.len() {
+                storage.resize(items.len(), Unrecovered::default());
+            }
+            for (kept, item) in storage.iter_mut().zip(items) {
+                match item {
+                    Item::Null => {}
+                    Item::Object(bytes) => {
+                        let mut inner_bad = false;
+                        if !members(bytes, &mut |name, value| {
+                            unrecovered_member(kept, name, value, &mut inner_bad)
+                        }) {
+                            inner_bad = true;
+                        }
+                        *bad |= inner_bad;
+                    }
+                    _ => *bad = true,
+                }
+            }
+            *slot = Some(storage[..items.len()].to_vec());
+        }
+        _ => *bad = true,
+    }
+}
+
+/// A listing's JSON object, as `GET /v1/sessions` gives it.
+pub fn read_listing(payload: &[u8]) -> Decoded<Listing> {
+    let mut storage = ListingStorage::default();
+    read(payload, Listing::default(), |m, name, value, bad| {
+        if named(name, "serve") {
+            text(&mut m.serve, value, bad);
+        } else if named(name, "started") {
+            time(&mut m.started, value, bad);
+        } else if named(name, "root") {
+            text(&mut m.root, value, bad);
+        } else if named(name, "host") {
+            text(&mut m.host, value, bad);
+        } else if named(name, "uid") {
+            int(&mut m.uid, value, bad);
+        } else if named(name, "user") {
+            text(&mut m.user, value, bad);
+        } else if named(name, "sessions") {
+            session_list(&mut m.sessions, &mut storage.sessions, value, bad);
+        } else if named(name, "unrecovered") {
+            unrecovered_list(&mut m.unrecovered, &mut storage.unrecovered, value, bad);
+        } else if named(name, "survives") {
+            text(&mut m.survives, value, bad);
         }
     })
 }
