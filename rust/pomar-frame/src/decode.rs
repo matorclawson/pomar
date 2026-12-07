@@ -38,9 +38,6 @@ enum Value {
     Other,
     Number(String),
     Text(String),
-    /// A string whose source holds a backslash, for the reader of a time, which
-    /// the reference does not unescape. Anything else reads it as `Text`.
-    Escaped(String),
     List(Vec<Item>),
     /// An object, as its own bytes, for the reader of what it holds.
     Object(Vec<u8>),
@@ -71,15 +68,7 @@ fn value(bytes: &[u8], at: usize) -> Option<(Value, usize)> {
     match *bytes.get(at)? {
         b'"' => {
             let (text, end) = string(bytes, at)?;
-            let escaped = bytes[at..end].contains(&b'\\');
-            Some((
-                if escaped {
-                    Value::Escaped(text)
-                } else {
-                    Value::Text(text)
-                },
-                end,
-            ))
+            Some((Value::Text(text), end))
         }
         b'-' | b'0'..=b'9' => {
             let end = json::number(bytes, at)?;
@@ -221,7 +210,7 @@ fn named(member: &str, field: &str) -> bool {
 
 fn text(slot: &mut String, value: &Value, bad: &mut bool) {
     match value {
-        Value::Text(text) | Value::Escaped(text) => slot.clone_from(text),
+        Value::Text(text) => slot.clone_from(text),
         Value::Null => {}
         _ => *bad = true,
     }
@@ -745,11 +734,15 @@ pub fn read_op_result(payload: &[u8]) -> Decoded<OpResult> {
     })
 }
 
-/// The listing's time as the reference reads and writes it: the strict
-/// RFC 3339 reading (`YYYY-MM-DDTHH:MM:SS`, a fraction of one digit or more
-/// whose digits past the ninth are dropped, and `Z` or `+HH:MM`/`-HH:MM`),
-/// written back as `Format(RFC3339Nano)` writes it: the fraction without its
-/// trailing zeros, and a zero offset as `Z`. Nothing is converted.
+/// The listing's time as the reference (Go's `encoding/json` into a
+/// `time.Time`, run as 1.27.0) reads and writes it, so far as
+/// `contracts/v1/session/listing.json` states it: `YYYY-MM-DDTHH:MM:SS`, an
+/// hour of one digit or two, a fraction after a period or a comma whose digits
+/// past the ninth are dropped, and `Z` or `+HH:MM`/`-HH:MM` with the hour up
+/// to 24 and the minute up to 60. It is written back as `Format(RFC3339Nano)`
+/// writes it: two-digit hour, the fraction without its trailing zeros, and the
+/// offset as its total minutes split into hours and minutes, `Z` if zero.
+/// Nothing is converted.
 fn rfc3339(text: &str) -> Option<String> {
     let b = text.as_bytes();
     let digits = |from: usize, count: usize| -> Option<u32> {
@@ -763,14 +756,18 @@ fn rfc3339(text: &str) -> Option<String> {
     if b.get(4) != Some(&b'-') || b.get(7) != Some(&b'-') || b.get(10) != Some(&b'T') {
         return None;
     }
-    if b.get(13) != Some(&b':') || b.get(16) != Some(&b':') {
-        return None;
-    }
     let month = digits(5, 2)?;
     let day = digits(8, 2)?;
-    let hour = digits(11, 2)?;
-    let minute = digits(14, 2)?;
-    let second = digits(17, 2)?;
+    // The hour is one digit or two, up to its colon.
+    let hour_digits = if b.get(12) == Some(&b':') { 1 } else { 2 };
+    let hour = digits(11, hour_digits)?;
+    let mut at = 11 + hour_digits;
+    if b.get(at) != Some(&b':') || b.get(at + 3) != Some(&b':') {
+        return None;
+    }
+    let minute = digits(at + 1, 2)?;
+    let second = digits(at + 4, 2)?;
+    at += 6;
     let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
     let longest = match month {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
@@ -782,9 +779,8 @@ fn rfc3339(text: &str) -> Option<String> {
     if day < 1 || day > longest || hour > 23 || minute > 59 || second > 59 {
         return None;
     }
-    let mut at = 19;
     let mut fraction = String::new();
-    if b.get(at) == Some(&b'.') {
+    if matches!(b.get(at), Some(b'.' | b',')) {
         let start = at + 1;
         at = start;
         while b.get(at).is_some_and(u8::is_ascii_digit) {
@@ -802,13 +798,14 @@ fn rfc3339(text: &str) -> Option<String> {
         [sign @ (b'+' | b'-'), ..] if b.len() == at + 6 && b[at + 3] == b':' => {
             let off_hour = digits(at + 1, 2)?;
             let off_minute = digits(at + 4, 2)?;
-            if off_hour > 23 || off_minute > 59 {
+            if off_hour > 24 || off_minute > 60 {
                 return None;
             }
-            if off_hour == 0 && off_minute == 0 {
+            let total = off_hour * 60 + off_minute;
+            if total == 0 {
                 String::from("Z")
             } else {
-                format!("{}{off_hour:02}:{off_minute:02}", char::from(*sign))
+                format!("{}{:02}:{:02}", char::from(*sign), total / 60, total % 60)
             }
         }
         _ => return None,
@@ -823,22 +820,15 @@ fn rfc3339(text: &str) -> Option<String> {
 }
 
 /// A time member: null leaves it, a string that reads sets it, and anything
-/// else, an escaped string included, is refused and leaves it unread (the
-/// reference clears it).
+/// else is refused and leaves it as it was.
 fn time(slot: &mut String, value: &Value, bad: &mut bool) {
     match value {
         Value::Null => {}
         Value::Text(text) => match rfc3339(text) {
             Some(read) => *slot = read,
-            None => {
-                *slot = ZERO_TIME.to_owned();
-                *bad = true;
-            }
+            None => *bad = true,
         },
-        _ => {
-            *slot = ZERO_TIME.to_owned();
-            *bad = true;
-        }
+        _ => *bad = true,
     }
 }
 

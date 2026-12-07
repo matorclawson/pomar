@@ -403,13 +403,169 @@
    }
   },
   {
-   "name": "a time with a JSON escape in it is refused, as the reference does not unescape it",
+   "name": "a JSON escape in the time is unescaped before it is read",
    "input": "{\"started\":\"2026-12-05T10:00:00\\u005a\",\"host\":\"h\"}",
+   "want": {
+    "fields": {
+     "serve": "",
+     "started": "2026-12-05T10:00:00Z",
+     "root": "",
+     "host": "h",
+     "uid": 0,
+     "user": "",
+     "sessions": null,
+     "unrecovered": null,
+     "survives": ""
+    }
+   }
+  },
+  {
+   "name": "a fraction past nine digits is cut at nine",
+   "input": "{\"started\":\"2026-12-05T10:00:00.123456789987Z\"}",
+   "want": {
+    "fields": {
+     "serve": "",
+     "started": "2026-12-05T10:00:00.123456789Z",
+     "root": "",
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "sessions": null,
+     "unrecovered": null,
+     "survives": ""
+    }
+   }
+  },
+  {
+   "name": "an offset hour of 24 is read and written",
+   "input": "{\"started\":\"2026-12-05T10:00:00+24:00\"}",
+   "want": {
+    "fields": {
+     "serve": "",
+     "started": "2026-12-05T10:00:00+24:00",
+     "root": "",
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "sessions": null,
+     "unrecovered": null,
+     "survives": ""
+    }
+   }
+  },
+  {
+   "name": "an offset hour of 25 is refused",
+   "input": "{\"started\":\"2026-12-05T10:00:00+25:00\",\"host\":\"h\"}",
    "want": {
     "rule": "bad_field",
     "fields": {
      "serve": "",
      "started": "0001-01-01T00:00:00Z",
+     "root": "",
+     "host": "h",
+     "uid": 0,
+     "user": "",
+     "sessions": null,
+     "unrecovered": null,
+     "survives": ""
+    }
+   }
+  },
+  {
+   "name": "an offset minute of 60 is read and written as an hour",
+   "input": "{\"started\":\"2026-12-05T10:00:00+00:60\"}",
+   "want": {
+    "fields": {
+     "serve": "",
+     "started": "2026-12-05T10:00:00+01:00",
+     "root": "",
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "sessions": null,
+     "unrecovered": null,
+     "survives": ""
+    }
+   }
+  },
+  {
+   "name": "an offset minute of 61 is refused",
+   "input": "{\"started\":\"2026-12-05T10:00:00+00:61\",\"host\":\"h\"}",
+   "want": {
+    "rule": "bad_field",
+    "fields": {
+     "serve": "",
+     "started": "0001-01-01T00:00:00Z",
+     "root": "",
+     "host": "h",
+     "uid": 0,
+     "user": "",
+     "sessions": null,
+     "unrecovered": null,
+     "survives": ""
+    }
+   }
+  },
+  {
+   "name": "a comma may start the fraction",
+   "input": "{\"started\":\"2026-12-05T10:00:00,12Z\"}",
+   "want": {
+    "fields": {
+     "serve": "",
+     "started": "2026-12-05T10:00:00.12Z",
+     "root": "",
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "sessions": null,
+     "unrecovered": null,
+     "survives": ""
+    }
+   }
+  },
+  {
+   "name": "an hour of one digit is read and written with two",
+   "input": "{\"started\":\"2026-12-05T1:00:00Z\"}",
+   "want": {
+    "fields": {
+     "serve": "",
+     "started": "2026-12-05T01:00:00Z",
+     "root": "",
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "sessions": null,
+     "unrecovered": null,
+     "survives": ""
+    }
+   }
+  },
+  {
+   "name": "a time that does not read leaves one already read as it was",
+   "input": "{\"started\":\"2026-12-05T10:00:00Z\",\"started\":\"yesterday\",\"host\":\"h\"}",
+   "want": {
+    "rule": "bad_field",
+    "fields": {
+     "serve": "",
+     "started": "2026-12-05T10:00:00Z",
+     "root": "",
+     "host": "h",
+     "uid": 0,
+     "user": "",
+     "sessions": null,
+     "unrecovered": null,
+     "survives": ""
+    }
+   }
+  },
+  {
+   "name": "a number for the time is refused and leaves one already read as it was",
+   "input": "{\"started\":\"2026-12-05T10:00:00Z\",\"started\":7,\"host\":\"h\"}",
+   "want": {
+    "rule": "bad_field",
+    "fields": {
+     "serve": "",
+     "started": "2026-12-05T10:00:00Z",
      "root": "",
      "host": "h",
      "uid": 0,
