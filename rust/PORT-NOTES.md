@@ -83,4 +83,3 @@ On Linux the dialled socket is made close-on-exec by `socket` itself. macOS has 
 ```sh
 cargo test --locked --manifest-path rust/Cargo.toml -p pomar-session
 ```
-
