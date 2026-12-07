@@ -13,9 +13,9 @@ use std::fmt;
 use std::io::{self, Read, Write};
 
 pub use decode::{
-    read_api_error, read_capabilities, read_control, read_created, read_outcome, read_presence,
-    read_session_view, read_state, ApiError, Capabilities, Created, Decoded, HeldOp, OpResult,
-    Outcome, SessionView,
+    read_api_error, read_capabilities, read_control, read_created, read_op_result, read_outcome,
+    read_presence, read_session_view, read_state, ApiError, Capabilities, Created, Decoded, HeldOp,
+    OpResult, Outcome, SessionView,
 };
 pub use meta::{write_meta, AgentState, ControlMsg, Message, PresenceMsg};
 
