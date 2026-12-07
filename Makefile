@@ -19,9 +19,15 @@ verify: scratch versions no-docker hygiene gofmt vet test shim swift-build swift
 	@echo "=== make verify GREEN ==="
 
 # Tests create their scratch under TMPDIR. Left empty, Go falls back to /tmp and
-# every test still passes, so the gate refuses it instead.
+# every test still passes, so the gate refuses an empty, relative or missing
+# TMPDIR, and one that resolves to /tmp or below it. The gate runs serially, so
+# nothing starts before that check.
+.NOTPARALLEL:
+
 scratch:
-	@test "$$(printf '%.1s' "$$TMPDIR")" = / || { echo "scratch: set TMPDIR to an absolute directory"; exit 1; }
+	@test "$$(printf '%.1s' "$$TMPDIR")" = / && dir=$$(cd "$$TMPDIR" 2>/dev/null && pwd -P) \
+		|| { echo "scratch: set TMPDIR to an existing absolute directory"; exit 1; }; \
+	case "$$dir/" in /tmp/*|/private/tmp/*) echo "scratch: TMPDIR must not be under /tmp"; exit 1 ;; esac
 
 versions:
 	@echo "=== versions"
