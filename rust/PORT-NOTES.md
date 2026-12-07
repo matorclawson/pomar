@@ -75,3 +75,12 @@ cargo test --locked --manifest-path rust/Cargo.toml -p pomar-local
 ```
 
 On Linux the dialled socket is made close-on-exec by `socket` itself. macOS has no such flag, so there it is set by the next call; a process that forks and executes concurrently must hold its own lock around dialling for that interval.
+
+# Session client: attach
+
+`pomar-session` opens a session's terminal as `Client.Attach` and `AttachExpecting` do: it dials the service socket with `pomar-local`, speaks the small HTTP/1.1 of the session service by hand (a status line, headers, a body of fixed length, chunked or to the end, 4 KiB read at most), and returns a stream for `pomar-pump`. A client that names an expected session ID asks `GET /v1/capabilities` and attaches on the same connection, under one bound counted from its start; a service that does not answer yes gets no attach. `contracts/v1/session/attach-client.json` states it and the crate runs all 13 cases against a scripted service. The root must be an absolute path. Not ported: the rest of the session client (the JSON calls, `stop`, `send`, ...).
+
+```sh
+cargo test --locked --manifest-path rust/Cargo.toml -p pomar-session
+```
+

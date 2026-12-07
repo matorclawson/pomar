@@ -1,3 +1,3 @@
 [workspace]
-members = ["pomar-contract", "pomar-frame", "pomar-local", "pomar-pump", "pomar-termstate"]
+members = ["pomar-contract", "pomar-frame", "pomar-local", "pomar-pump", "pomar-session", "pomar-termstate"]
 resolver = "2"

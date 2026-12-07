@@ -45,6 +45,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pomar-session"
+version = "0.1.0"
+dependencies = [
+ "pomar-frame",
+ "pomar-local",
+ "pomar-pump",
+ "serde_json",
+]
+
+[[package]]
 name = "pomar-termstate"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,420 @@
+//! The session client's attach, corresponding to `Client.Attach` and
+//! `AttachExpecting` in internal/sessiond/client.go
+//! (`contracts/v1/session/attach-client.json`).
+//!
+//! It speaks the little HTTP/1.1 the session service speaks over a local
+//! socket, written out by hand so the crate needs nothing beyond the standard
+//! library and its siblings. A client that names an expected session ID asks
+//! the service whether it enforces one, and attaches, over ONE connection; a
+//! service that can't say gets no attach. The root must be an absolute path.
+
+use std::collections::VecDeque;
+use std::fmt;
+use std::io::{self, Read, Write};
+use std::net::Shutdown;
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use pomar_frame::{read_api_error, read_capabilities};
+use pomar_local::{dial, effective_uid};
+use pomar_pump::Stream;
+
+/// The session service's socket, in its root.
+pub const SOCKET_NAME: &str = "sessions.sock";
+/// The upgrade token of the attach stream.
+pub const PROTOCOL: &str = "pomar-terminal/v2";
+/// Bounds a fenced attach's two replies together, counted from its start.
+pub const HANDSHAKE_BOUND: Duration = Duration::from_secs(30);
+
+/// How much of a reply's body is read.
+const BODY_LIMIT: usize = 4 << 10;
+/// How much of a reply's head is read.
+const HEAD_LIMIT: usize = 64 << 10;
+
+/// A service's refusal, with its closed kind (`stale`, `unsupported`, ...).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Refusal {
+    pub status: u16,
+    pub kind: String,
+    pub message: String,
+}
+
+#[derive(Debug)]
+pub enum AttachError {
+    /// The service can't be reached or didn't answer.
+    NoService(String),
+    /// The service, or this client for it, refused.
+    Refused(Refusal),
+}
+
+impl AttachError {
+    /// The contract's result: `stale` and `unsupported` by the refusal's kind,
+    /// and `unreachable` for anything else.
+    pub fn result(&self) -> &'static str {
+        match self {
+            Self::Refused(refusal) if refusal.kind == "stale" => "stale",
+            Self::Refused(refusal) if refusal.kind == "unsupported" => "unsupported",
+            _ => "unreachable",
+        }
+    }
+}
+
+impl fmt::Display for AttachError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoService(why) => f.write_str(why),
+            Self::Refused(refusal) => f.write_str(&refusal.message),
+        }
+    }
+}
+
+impl std::error::Error for AttachError {}
+
+fn no_service(error: impl fmt::Display) -> AttachError {
+    AttachError::NoService(error.to_string())
+}
+
+fn unsupported() -> AttachError {
+    AttachError::Refused(Refusal {
+        status: 501,
+        kind: "unsupported".into(),
+        message: "this session service can't enforce an expected session ID on attach; it was not attached"
+            .into(),
+    })
+}
+
+/// An attached terminal stream, for [`pomar_pump::pump`].
+pub struct Attached {
+    socket: UnixStream,
+    /// What the service sent behind its reply's head.
+    ahead: Mutex<VecDeque<u8>>,
+}
+
+impl Stream for Attached {
+    fn read(&self, buffer: &mut [u8]) -> io::Result<usize> {
+        {
+            let mut ahead = self.ahead.lock().unwrap_or_else(PoisonError::into_inner);
+            if !ahead.is_empty() {
+                let count = buffer.len().min(ahead.len());
+                for (slot, byte) in buffer.iter_mut().zip(ahead.drain(..count)) {
+                    *slot = byte;
+                }
+                return Ok(count);
+            }
+        }
+        (&self.socket).read(buffer)
+    }
+
+    fn write(&self, bytes: &[u8]) -> io::Result<usize> {
+        (&self.socket).write_all(bytes)?;
+        Ok(bytes.len())
+    }
+
+    fn close(&self) {
+        let _ = self.socket.shutdown(Shutdown::Both);
+    }
+}
+
+/// A session service's client.
+#[derive(Clone, Debug)]
+pub struct Client {
+    root: PathBuf,
+    bound: Duration,
+}
+
+impl Client {
+    pub fn new(root: impl Into<PathBuf>) -> Self {
+        Self {
+            root: root.into(),
+            bound: HANDSHAKE_BOUND,
+        }
+    }
+
+    /// Replaces [`HANDSHAKE_BOUND`] in a test.
+    #[doc(hidden)]
+    pub fn with_handshake_bound(mut self, bound: Duration) -> Self {
+        self.bound = bound;
+        self
+    }
+
+    /// Opens a session's terminal: `view` keeps it read-only, and `take` takes
+    /// control from whoever holds it.
+    pub fn attach(&self, name: &str, view: bool, take: bool) -> Result<Attached, AttachError> {
+        self.attach_expecting(name, "", view, take)
+    }
+
+    /// [`Client::attach`] that must reach the session with this ID, when one is
+    /// given. An empty ID is a plain attach and asks nothing, so a caller that
+    /// was told to fence must refuse an empty ID itself.
+    pub fn attach_expecting(
+        &self,
+        name: &str,
+        id: &str,
+        view: bool,
+        take: bool,
+    ) -> Result<Attached, AttachError> {
+        let socket = dial(&self.root.join(SOCKET_NAME), effective_uid()).map_err(no_service)?;
+        let mut conn = Conn {
+            socket,
+            ahead: Vec::new(),
+            deadline: None,
+        };
+        if !id.is_empty() {
+            conn.deadline = Some(Instant::now() + self.bound);
+            conn.send(b"GET /v1/capabilities HTTP/1.1\r\nHost: sessions\r\n\r\n")
+                .map_err(no_service)?;
+            let reply = conn.read_head().map_err(no_service)?;
+            let (body, whole) = conn.read_body(&reply);
+            let enforced = whole && reply.status == 200 && !reply.close && {
+                let read = read_capabilities(&body);
+                !read.bad_field && read.message.attach_identity
+            };
+            if !enforced {
+                return Err(unsupported());
+            }
+        }
+        let mut query = Vec::new();
+        if !id.is_empty() {
+            query.push(format!("session={id}"));
+        }
+        if take {
+            query.push("take=1".to_owned());
+        }
+        if view {
+            query.push("view=1".to_owned());
+        }
+        let request = format!(
+            "POST /v1/sessions/{}/attach?{} HTTP/1.1\r\nHost: sessions\r\nConnection: Upgrade\r\nUpgrade: {PROTOCOL}\r\nContent-Length: 0\r\n\r\n",
+            path_escape(name),
+            query.join("&")
+        );
+        conn.send(request.as_bytes()).map_err(no_service)?;
+        let reply = conn.read_head().map_err(no_service)?;
+        if reply.status == 101 {
+            // the terminal stream itself is unbounded
+            conn.socket.set_read_timeout(None).map_err(no_service)?;
+            conn.socket.set_write_timeout(None).map_err(no_service)?;
+            return Ok(Attached {
+                socket: conn.socket,
+                ahead: Mutex::new(conn.ahead.into()),
+            });
+        }
+        let (body, _) = conn.read_body(&reply);
+        let read = read_api_error(&body);
+        let (kind, message) = if read.bad_field || read.message.kind.is_empty() {
+            ("internal".to_owned(), reply.status_text.clone())
+        } else {
+            (read.message.kind, read.message.error)
+        };
+        Err(AttachError::Refused(Refusal {
+            status: reply.status,
+            kind,
+            message,
+        }))
+    }
+}
+
+/// `url.PathEscape`: everything but unreserved characters and `$&+=:@` is
+/// escaped, in upper-case hex.
+fn path_escape(segment: &str) -> String {
+    let mut out = String::new();
+    for byte in segment.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-_.~$&+=:@".contains(&byte) {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+struct Head {
+    status: u16,
+    /// The status line after the version, as `resp.Status`.
+    status_text: String,
+    /// The service ends the connection after this reply.
+    close: bool,
+    length: Option<u64>,
+    chunked: bool,
+}
+
+/// One connection, with what it has read ahead and the bound on its replies.
+struct Conn {
+    socket: UnixStream,
+    ahead: Vec<u8>,
+    deadline: Option<Instant>,
+}
+
+impl Conn {
+    fn bound(&self) -> io::Result<Option<Duration>> {
+        match self.deadline {
+            None => Ok(None),
+            Some(deadline) => match deadline.checked_duration_since(Instant::now()) {
+                Some(left) if !left.is_zero() => Ok(Some(left)),
+                _ => Err(io::ErrorKind::TimedOut.into()),
+            },
+        }
+    }
+
+    fn send(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.socket.set_write_timeout(self.bound()?)?;
+        self.socket.write_all(bytes)
+    }
+
+    /// Reads more into `ahead`; zero at the end of the stream.
+    fn fill(&mut self) -> io::Result<usize> {
+        self.socket.set_read_timeout(self.bound()?)?;
+        let mut chunk = [0; 4096];
+        loop {
+            match self.socket.read(&mut chunk) {
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    return Err(io::ErrorKind::TimedOut.into())
+                }
+                Err(error) => return Err(error),
+                Ok(count) => {
+                    self.ahead.extend_from_slice(&chunk[..count]);
+                    return Ok(count);
+                }
+            }
+        }
+    }
+
+    fn take(&mut self, count: usize) -> Vec<u8> {
+        self.ahead.drain(..count).collect()
+    }
+
+    fn read_head(&mut self) -> io::Result<Head> {
+        let end = loop {
+            if let Some(found) = self.ahead.windows(4).position(|w| w == b"\r\n\r\n") {
+                break found;
+            }
+            if self.ahead.len() > HEAD_LIMIT || self.fill()? == 0 {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+        };
+        let head = self.take(end + 4);
+        let text = String::from_utf8_lossy(&head[..end]).into_owned();
+        let mut lines = text.split("\r\n");
+        let bad = || io::Error::new(io::ErrorKind::InvalidData, "malformed reply");
+        let status_line = lines.next().ok_or_else(bad)?;
+        let (version, status_text) = status_line.split_once(' ').ok_or_else(bad)?;
+        let code = status_text.get(..3).ok_or_else(bad)?;
+        let status: u16 = code.parse().map_err(|_| bad())?;
+        let mut head = Head {
+            status,
+            status_text: status_text.to_owned(),
+            close: version == "HTTP/1.0",
+            length: None,
+            chunked: false,
+        };
+        for line in lines {
+            let (name, value) = line.split_once(':').ok_or_else(bad)?;
+            let value = value.trim();
+            if name.eq_ignore_ascii_case("connection") {
+                for token in value.split(',').map(|t| t.trim().to_ascii_lowercase()) {
+                    match token.as_str() {
+                        "close" => head.close = true,
+                        "keep-alive" if version == "HTTP/1.0" => head.close = false,
+                        _ => {}
+                    }
+                }
+            } else if name.eq_ignore_ascii_case("content-length") {
+                head.length = Some(value.parse().map_err(|_| bad())?);
+            } else if name.eq_ignore_ascii_case("transfer-encoding")
+                && value.to_ascii_lowercase().contains("chunked")
+            {
+                head.chunked = true;
+            }
+        }
+        Ok(head)
+    }
+
+    /// Up to [`BODY_LIMIT`] bytes of a reply's body, and whether reading it
+    /// did not fail.
+    fn read_body(&mut self, head: &Head) -> (Vec<u8>, bool) {
+        if head.status == 101 || head.status == 204 || head.status == 304 || head.status < 200 {
+            return (Vec::new(), true);
+        }
+        let mut body = Vec::new();
+        let outcome = if head.chunked {
+            self.read_chunks(&mut body)
+        } else if let Some(length) = head.length {
+            let want = usize::try_from(length).map_or(BODY_LIMIT, |n| n.min(BODY_LIMIT));
+            self.read_exactly(&mut body, want)
+        } else {
+            self.read_to_end(&mut body)
+        };
+        (body, outcome.is_ok())
+    }
+
+    fn read_exactly(&mut self, body: &mut Vec<u8>, want: usize) -> io::Result<()> {
+        while self.ahead.len() < want {
+            if self.fill()? == 0 {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+        }
+        body.extend(self.take(want));
+        Ok(())
+    }
+
+    fn read_to_end(&mut self, body: &mut Vec<u8>) -> io::Result<()> {
+        while self.ahead.len() < BODY_LIMIT {
+            if self.fill()? == 0 {
+                break;
+            }
+        }
+        let count = self.ahead.len().min(BODY_LIMIT);
+        body.extend(self.take(count));
+        Ok(())
+    }
+
+    fn read_line(&mut self) -> io::Result<String> {
+        loop {
+            if let Some(found) = self.ahead.windows(2).position(|w| w == b"\r\n") {
+                let line = self.take(found + 2);
+                return Ok(String::from_utf8_lossy(&line[..found]).into_owned());
+            }
+            if self.ahead.len() > HEAD_LIMIT || self.fill()? == 0 {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+        }
+    }
+
+    fn read_chunks(&mut self, body: &mut Vec<u8>) -> io::Result<()> {
+        let bad = || io::Error::new(io::ErrorKind::InvalidData, "malformed chunk");
+        while body.len() < BODY_LIMIT {
+            let line = self.read_line()?;
+            let size = line.split(';').next().unwrap_or_default().trim();
+            let size = usize::from_str_radix(size, 16).map_err(|_| bad())?;
+            if size == 0 {
+                return Ok(());
+            }
+            let want = size.min(BODY_LIMIT - body.len());
+            self.read_exactly(body, want)?;
+            if want < size {
+                return Ok(());
+            }
+            if self.read_line()?.is_empty() {
+                continue;
+            }
+            return Err(bad());
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_is_escaped_as_a_path_segment() {
+        assert_eq!(path_escape("work"), "work");
+        assert_eq!(path_escape("a b/c?d;e,f"), "a%20b%2Fc%3Fd%3Be%2Cf");
+        assert_eq!(path_escape("x$&+=:@y"), "x$&+=:@y");
+        assert_eq!(path_escape("\u{e9}"), "%C3%A9");
+    }
+}

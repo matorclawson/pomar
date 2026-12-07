@@ -1,0 +1,15 @@
+[package]
+name = "pomar-session"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.91"
+license = "MIT"
+publish = false
+
+[dependencies]
+pomar-frame = { path = "../pomar-frame" }
+pomar-local = { path = "../pomar-local" }
+pomar-pump = { path = "../pomar-pump" }
+
+[dev-dependencies]
+serde_json = "=1.0.140"
