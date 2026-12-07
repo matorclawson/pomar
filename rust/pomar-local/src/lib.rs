@@ -10,9 +10,7 @@ use std::fs::{self, Metadata};
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::sync::mpsc;
-use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How long a connection may take.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -58,6 +56,10 @@ impl std::error::Error for DialError {}
 
 extern "C" {
     fn geteuid() -> u32;
+    fn socket(domain: i32, kind: i32, protocol: i32) -> i32;
+    fn connect(socket: i32, address: *const core::ffi::c_void, length: u32) -> i32;
+    fn fcntl(descriptor: i32, command: i32, ...) -> i32;
+    fn poll(descriptors: *mut PollFd, count: PollCount, timeout: i32) -> i32;
     fn getsockopt(
         socket: i32,
         level: i32,
@@ -65,6 +67,19 @@ extern "C" {
         value: *mut core::ffi::c_void,
         length: *mut u32,
     ) -> i32;
+}
+
+/// `nfds_t`: an unsigned long on Linux, an unsigned int on macOS.
+#[cfg(target_os = "linux")]
+type PollCount = core::ffi::c_ulong;
+#[cfg(not(target_os = "linux"))]
+type PollCount = core::ffi::c_uint;
+
+#[repr(C)]
+struct PollFd {
+    descriptor: i32,
+    events: i16,
+    revents: i16,
 }
 
 /// The effective user of this process.
@@ -100,7 +115,8 @@ fn peer_uid(stream: &UnixStream) -> Option<u32> {
             &mut length,
         )
     };
-    (status == 0).then_some(cred.uid)
+    let whole = length as usize == std::mem::size_of::<Ucred>();
+    (status == 0 && whole).then_some(cred.uid)
 }
 
 #[cfg(target_os = "macos")]
@@ -137,7 +153,8 @@ fn peer_uid(stream: &UnixStream) -> Option<u32> {
             &mut length,
         )
     };
-    (status == 0 && cred.version == XUCRED_VERSION).then_some(cred.uid)
+    let whole = length as usize == std::mem::size_of::<Xucred>();
+    (status == 0 && whole && cred.version == XUCRED_VERSION).then_some(cred.uid)
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -170,7 +187,7 @@ pub fn dial(socket: &Path, uid: u32) -> Result<UnixStream, DialError> {
     {
         return Err(OwnershipOrPrivacy);
     }
-    let stream = connect(socket).ok_or(ConnectFailed)?;
+    let stream = connect_stream(socket).ok_or(ConnectFailed)?;
     let after = fs::symlink_metadata(socket);
     if peer_uid(&stream) != Some(uid) || !after.is_ok_and(|after| same_file(&endpoint, &after)) {
         return Err(PeerOrIdentity);
@@ -178,12 +195,153 @@ pub fn dial(socket: &Path, uid: u32) -> Result<UnixStream, DialError> {
     Ok(stream)
 }
 
-/// A connection, abandoned after [`CONNECT_TIMEOUT`].
-fn connect(socket: &Path) -> Option<UnixStream> {
-    let (done, result) = mpsc::channel();
-    let socket = socket.to_path_buf();
-    thread::spawn(move || {
-        let _ = done.send(UnixStream::connect(socket).ok());
-    });
-    result.recv_timeout(CONNECT_TIMEOUT).ok().flatten()
+const AF_UNIX: i32 = 1;
+const SOCK_STREAM: i32 = 1;
+const F_GETFL: i32 = 3;
+const F_SETFD: i32 = 2;
+const F_SETFL: i32 = 4;
+const FD_CLOEXEC: i32 = 1;
+const EINTR: i32 = 4;
+const POLLOUT: i16 = 4;
+#[cfg(target_os = "linux")]
+mod platform {
+    pub const O_NONBLOCK: i32 = 0o4000;
+    pub const EINPROGRESS: i32 = 115;
+    pub const SOL_SOCKET: i32 = 1;
+    pub const SO_ERROR: i32 = 4;
+    pub const PATH: usize = 108;
+    #[repr(C)]
+    pub struct SockaddrUn {
+        pub family: u16,
+        pub path: [u8; PATH],
+    }
+    pub fn address(path: [u8; PATH]) -> SockaddrUn {
+        SockaddrUn {
+            family: super::AF_UNIX as u16,
+            path,
+        }
+    }
+}
+#[cfg(not(target_os = "linux"))]
+mod platform {
+    pub const O_NONBLOCK: i32 = 4;
+    pub const EINPROGRESS: i32 = 36;
+    pub const SOL_SOCKET: i32 = 0xffff;
+    pub const SO_ERROR: i32 = 0x1007;
+    pub const PATH: usize = 104;
+    #[repr(C)]
+    pub struct SockaddrUn {
+        pub length: u8,
+        pub family: u8,
+        pub path: [u8; PATH],
+    }
+    pub fn address(path: [u8; PATH]) -> SockaddrUn {
+        SockaddrUn {
+            length: 0,
+            family: super::AF_UNIX as u8,
+            path,
+        }
+    }
+}
+
+fn last_error() -> i32 {
+    std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
+}
+
+/// A connection that must be made by [`CONNECT_TIMEOUT`]: the connect itself
+/// is non-blocking and waited for, so nothing is left outstanding. Any
+/// failure, a path too long for a socket address included, is `None`.
+fn connect_stream(socket: &Path) -> Option<UnixStream> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+    let bytes = socket.as_os_str().as_bytes();
+    if bytes.len() >= platform::PATH || bytes.contains(&0) {
+        return None;
+    }
+    let mut path = [0; platform::PATH];
+    path[..bytes.len()].copy_from_slice(bytes);
+    let address = platform::address(path);
+    let length = (std::mem::size_of_val(&address) - platform::PATH + bytes.len() + 1) as u32;
+    let deadline = Instant::now() + CONNECT_TIMEOUT;
+    // SAFETY: plain system calls on a descriptor made here and owned by `owned`
+    // from the moment it exists, so every exit closes it.
+    unsafe {
+        let descriptor = socket(AF_UNIX, SOCK_STREAM, 0);
+        if descriptor < 0 {
+            return None;
+        }
+        let owned = OwnedFd::from_raw_fd(descriptor);
+        let flags = fcntl(descriptor, F_GETFL);
+        if flags < 0
+            || fcntl(descriptor, F_SETFD, FD_CLOEXEC) < 0
+            || fcntl(descriptor, F_SETFL, flags | platform::O_NONBLOCK) < 0
+        {
+            return None;
+        }
+        loop {
+            if connect(descriptor, std::ptr::addr_of!(address).cast(), length) == 0 {
+                break;
+            }
+            match last_error() {
+                EINTR => continue,
+                platform::EINPROGRESS => {
+                    wait_writable(descriptor, deadline)?;
+                    break;
+                }
+                _ => return None,
+            }
+        }
+        if fcntl(owned.as_raw_fd(), F_SETFL, flags) < 0 {
+            return None;
+        }
+        Some(UnixStream::from(owned))
+    }
+}
+
+/// Waits until a connecting socket settles, and succeeds only if it connected.
+///
+/// # Safety
+///
+/// `descriptor` must be an open socket.
+unsafe fn wait_writable(descriptor: i32, deadline: Instant) -> Option<()> {
+    loop {
+        let left = deadline.checked_duration_since(Instant::now())?;
+        let mut waiting = PollFd {
+            descriptor,
+            events: POLLOUT,
+            revents: 0,
+        };
+        let timeout = i32::try_from(left.as_millis().saturating_add(1)).unwrap_or(i32::MAX);
+        match poll(&mut waiting, 1, timeout) {
+            0 => return None,
+            1 => break,
+            _ if last_error() == EINTR => continue,
+            _ => return None,
+        }
+    }
+    let mut failure = 0i32;
+    let mut length = std::mem::size_of::<i32>() as u32;
+    let status = getsockopt(
+        descriptor,
+        platform::SOL_SOCKET,
+        platform::SO_ERROR,
+        std::ptr::addr_of_mut!(failure).cast(),
+        &mut length,
+    );
+    (status == 0 && failure == 0).then_some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_too_long_for_a_socket_address_is_refused() {
+        assert!(connect_stream(Path::new(&format!("/{}", "a".repeat(200)))).is_none());
+    }
+
+    #[test]
+    fn nothing_is_listening_at_a_missing_path() {
+        assert!(connect_stream(Path::new("/nonexistent-pomar-socket")).is_none());
+    }
 }
