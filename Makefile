@@ -13,10 +13,15 @@ HYGIENE_DENYLIST ?=
 HYGIENE_REQUIRE ?= 0
 HYGIENE_COPY := .hygiene/denylist.txt
 
-.PHONY: verify versions no-docker hygiene gofmt vet test shim swift-build swift-test swift-sign hooks
+.PHONY: verify scratch versions no-docker hygiene gofmt vet test shim swift-build swift-test swift-sign hooks
 
-verify: versions no-docker hygiene gofmt vet test shim swift-build swift-test swift-sign
+verify: scratch versions no-docker hygiene gofmt vet test shim swift-build swift-test swift-sign
 	@echo "=== make verify GREEN ==="
+
+# Tests create their scratch under TMPDIR. Left empty, Go falls back to /tmp and
+# every test still passes, so the gate refuses it instead.
+scratch:
+	@test "$$(printf '%.1s' "$$TMPDIR")" = / || { echo "scratch: set TMPDIR to an absolute directory"; exit 1; }
 
 versions:
 	@echo "=== versions"
@@ -45,7 +50,7 @@ vet:
 	@echo "=== go vet"
 	@go vet ./...
 
-test:
+test: scratch
 	@echo "=== go test"
 	@go test -race -count=1 ./...
 
