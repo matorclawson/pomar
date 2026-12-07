@@ -65,3 +65,11 @@ must wake a stuck read or write.
 ```sh
 cargo test --locked --manifest-path rust/Cargo.toml -p pomar-pump
 ```
+
+# Local socket dial
+
+`pomar-local` dials an owner-only local socket as `localclient.Dial` does: custody before connecting (socket and directory owner and mode, no link, a socket and not a file), the kernel's peer user and the endpoint's identity after. `contracts/v1/local/dial.json` states the checks before connecting and the crate runs all of its cases; the peer check is not in the contract (it needs a service as another user). The path must be absolute, which the reference doesn't require. The peer check calls `getsockopt` through two declared `extern` functions, so the crate has no dependency beyond the standard library.
+
+```sh
+cargo test --locked --manifest-path rust/Cargo.toml -p pomar-local
+```
