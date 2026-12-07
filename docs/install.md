@@ -48,7 +48,11 @@ its required ad-hoc Virtualization entitlement. Developer ID signing and
 notarization are not yet supplied by this pipeline. Do not disable Gatekeeper
 or strip quarantine automatically to make an installation succeed.
 
-The installer uses your `TMPDIR`; allow space for the compressed archive and
+On a host that sets `ZEO_ROOT` (an absolute path), the installer downloads under
+`$ZEO_ROOT/tmp`, which must exist, and both it and `pomar install` default to the
+prefix `$ZEO_ROOT/bin/pomar`. An explicit prefix still wins.
+
+Otherwise the installer uses your `TMPDIR`. Allow space for the compressed archive and
 its extracted tools. It removes its own completed download scratch. It does not
 download guest images, kernels, provider logins or another user's data.
 
