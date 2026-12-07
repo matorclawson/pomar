@@ -14,6 +14,7 @@ HYGIENE_DENYLIST ?=
 HYGIENE_REQUIRE ?= 0
 HYGIENE_COPY := .hygiene/denylist.txt
 BIN_DIR := .build/bin
+HYGIENE_BIN_DIR ?= $(BIN_DIR)
 GO_COMMANDS := pomar pomar-agent-owner pomar-ci-caller pomar-agent-host pomar-agent-login pomar-agent-export
 export HYGIENE_DENYLIST HYGIENE_REQUIRE
 export VERSION RELEASE_OUT POMAR_DEV_ROOT POMAR_KERNEL_SHA256
@@ -63,7 +64,9 @@ hygiene: ## Check tracked-file hygiene, optionally requiring the private deny-li
 	@echo "=== hygiene"
 	@rm -f $(HYGIENE_COPY)
 	@if [ -n "$(HYGIENE_DENYLIST)" ]; then mkdir -p .hygiene && cp "$(HYGIENE_DENYLIST)" $(HYGIENE_COPY); fi
-	@go run ./cmd/pomar-hygiene -denylist "$(if $(HYGIENE_DENYLIST),$(HYGIENE_COPY))" \
+	@mkdir -p "$(HYGIENE_BIN_DIR)"
+	@go build -trimpath -o "$(HYGIENE_BIN_DIR)/pomar-hygiene" ./cmd/pomar-hygiene
+	@"$(HYGIENE_BIN_DIR)/pomar-hygiene" -denylist "$(if $(HYGIENE_DENYLIST),$(HYGIENE_COPY))" \
 		$(if $(filter 1,$(HYGIENE_REQUIRE)),-require-denylist)
 
 gofmt: ## Check Go formatting without changing source
