@@ -39,11 +39,14 @@ enum Value {
     Number(String),
     Text(String),
     List(Vec<Item>),
+    /// An object, as its own bytes, for the reader of what it holds.
+    Object(Vec<u8>),
 }
 
 enum Item {
     Null,
     Text(String),
+    Object(Vec<u8>),
     Other,
 }
 
@@ -89,6 +92,10 @@ fn value(bytes: &[u8], at: usize) -> Option<(Value, usize)> {
                         (Item::Text(text), end)
                     }
                     b'n' => (Item::Null, json::literal(bytes, at, b"null")?),
+                    b'{' => {
+                        let end = json::value_end(bytes, at)?;
+                        (Item::Object(bytes[at..end].to_vec()), end)
+                    }
                     _ => (Item::Other, json::value_end(bytes, at)?),
                 };
                 items.push(item);
@@ -99,6 +106,10 @@ fn value(bytes: &[u8], at: usize) -> Option<(Value, usize)> {
                     _ => return None,
                 }
             }
+        }
+        b'{' => {
+            let end = json::value_end(bytes, at)?;
+            Some((Value::Object(bytes[at..end].to_vec()), end))
         }
         _ => Some((Value::Other, json::value_end(bytes, at)?)),
     }
@@ -252,7 +263,7 @@ fn list(slot: &mut Option<Vec<String>>, storage: &mut Vec<String>, value: &Value
                 match item {
                     Item::Text(text) => kept.clone_from(text),
                     Item::Null => {}
-                    Item::Other => *bad = true,
+                    Item::Other | Item::Object(_) => *bad = true,
                 }
             }
             *slot = Some(storage[..items.len()].to_vec());
@@ -405,19 +416,226 @@ pub fn read_presence(payload: &[u8]) -> Decoded<PresenceMsg> {
 
 /// A state frame's payload.
 pub fn read_state(payload: &[u8]) -> Decoded<AgentState> {
-    read(payload, AgentState::default(), |m, name, value, bad| {
-        if named(name, "state") {
-            text(&mut m.state, value, bad);
-        } else if named(name, "detail") {
-            text(&mut m.detail, value, bad);
-        } else if named(name, "seen") {
-            text(&mut m.seen, value, bad);
-        } else if named(name, "seq") {
-            count(&mut m.seq, value, bad);
-        } else if named(name, "state_seq") {
-            count(&mut m.state_seq, value, bad);
-        } else if named(name, "accepted_input") {
-            text(&mut m.accepted_input, value, bad);
+    read(payload, AgentState::default(), state_member)
+}
+
+fn state_member(m: &mut AgentState, name: &str, value: &Value, bad: &mut bool) {
+    if named(name, "state") {
+        text(&mut m.state, value, bad);
+    } else if named(name, "detail") {
+        text(&mut m.detail, value, bad);
+    } else if named(name, "seen") {
+        text(&mut m.seen, value, bad);
+    } else if named(name, "seq") {
+        count(&mut m.seq, value, bad);
+    } else if named(name, "state_seq") {
+        count(&mut m.state_seq, value, bad);
+    } else if named(name, "accepted_input") {
+        text(&mut m.accepted_input, value, bad);
+    }
+}
+
+/// An operation an adapter's effect has left with an unknown outcome.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct HeldOp {
+    pub id: String,
+    pub age_seconds: i64,
+}
+
+/// A session as `show` and `ls` give it
+/// (`contracts/v1/session/view.json`).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct SessionView {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub running: bool,
+    pub exit_code: Option<i64>,
+    pub last_output: String,
+    pub cols: u16,
+    pub rows: u16,
+    pub controller: String,
+    pub epoch: u64,
+    pub viewers: Option<Vec<String>>,
+    pub program: String,
+    pub dir: String,
+    pub agent: AgentState,
+    pub host: String,
+    pub uid: i64,
+    pub user: String,
+    pub generation: i64,
+    pub outcome: String,
+    pub state_channel: bool,
+    pub held_operations: Option<Vec<HeldOp>>,
+}
+
+/// A whole number that fits 64 bits, as a Go `int` is read: digits and an
+/// optional sign, no fraction or exponent.
+fn whole(text: &str) -> Option<i64> {
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok()
+}
+
+fn int(slot: &mut i64, value: &Value, bad: &mut bool) {
+    match value {
+        Value::Number(text) => match whole(text) {
+            Some(number) => *slot = number,
+            None => *bad = true,
+        },
+        Value::Null => {}
+        _ => *bad = true,
+    }
+}
+
+fn width(slot: &mut u16, value: &Value, bad: &mut bool) {
+    match value {
+        Value::Number(text) => match text
+            .bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| text.parse::<u16>().ok())
+            .flatten()
+        {
+            Some(number) => *slot = number,
+            None => *bad = true,
+        },
+        Value::Null => {}
+        _ => *bad = true,
+    }
+}
+
+/// A number behind a pointer: null clears it, and any other value first
+/// allocates it (to zero), whether or not it then fits.
+fn exit_code(slot: &mut Option<i64>, value: &Value, bad: &mut bool) {
+    if matches!(value, Value::Null) {
+        *slot = None;
+        return;
+    }
+    let held = slot.get_or_insert(0);
+    int(held, value, bad);
+    if !matches!(value, Value::Number(_)) {
+        *bad = true;
+    }
+}
+
+/// An object read into a struct that may already hold one: member by member.
+fn nested(value: &Value, bad: &mut bool, mut member: impl FnMut(&str, &Value, &mut bool)) {
+    match value {
+        Value::Object(bytes) => {
+            let mut inner_bad = false;
+            if !members(bytes, &mut |name, value| {
+                member(name, value, &mut inner_bad)
+            }) {
+                inner_bad = true;
+            }
+            *bad |= inner_bad;
+        }
+        Value::Null => {}
+        _ => *bad = true,
+    }
+}
+
+fn held_member(m: &mut HeldOp, name: &str, value: &Value, bad: &mut bool) {
+    if named(name, "id") {
+        text(&mut m.id, value, bad);
+    } else if named(name, "age_seconds") {
+        int(&mut m.age_seconds, value, bad);
+    }
+}
+
+/// A list of operations, reusing the slots a list given before left, as the
+/// reference does for any list.
+fn held_list(
+    slot: &mut Option<Vec<HeldOp>>,
+    storage: &mut Vec<HeldOp>,
+    value: &Value,
+    bad: &mut bool,
+) {
+    match value {
+        Value::Null => {
+            *slot = None;
+            storage.clear();
+        }
+        Value::List(items) if items.is_empty() => {
+            *slot = Some(Vec::new());
+            storage.clear();
+        }
+        Value::List(items) => {
+            if storage.len() < items.len() {
+                storage.resize(items.len(), HeldOp::default());
+            }
+            for (kept, item) in storage.iter_mut().zip(items) {
+                match item {
+                    Item::Null => {}
+                    Item::Object(bytes) => {
+                        let mut inner_bad = false;
+                        if !members(bytes, &mut |name, value| {
+                            held_member(kept, name, value, &mut inner_bad)
+                        }) {
+                            inner_bad = true;
+                        }
+                        *bad |= inner_bad;
+                    }
+                    _ => *bad = true,
+                }
+            }
+            *slot = Some(storage[..items.len()].to_vec());
+        }
+        _ => *bad = true,
+    }
+}
+
+/// A session's JSON object, as the service gives it.
+pub fn read_session_view(payload: &[u8]) -> Decoded<SessionView> {
+    let mut viewers = Vec::new();
+    let mut held = Vec::new();
+    read(payload, SessionView::default(), |m, name, value, bad| {
+        if named(name, "id") {
+            text(&mut m.id, value, bad);
+        } else if named(name, "name") {
+            text(&mut m.name, value, bad);
+        } else if named(name, "kind") {
+            text(&mut m.kind, value, bad);
+        } else if named(name, "running") {
+            flag(&mut m.running, value, bad);
+        } else if named(name, "exit_code") {
+            exit_code(&mut m.exit_code, value, bad);
+        } else if named(name, "last_output") {
+            text(&mut m.last_output, value, bad);
+        } else if named(name, "cols") {
+            width(&mut m.cols, value, bad);
+        } else if named(name, "rows") {
+            width(&mut m.rows, value, bad);
+        } else if named(name, "controller") {
+            text(&mut m.controller, value, bad);
+        } else if named(name, "epoch") {
+            count(&mut m.epoch, value, bad);
+        } else if named(name, "viewers") {
+            list(&mut m.viewers, &mut viewers, value, bad);
+        } else if named(name, "program") {
+            text(&mut m.program, value, bad);
+        } else if named(name, "dir") {
+            text(&mut m.dir, value, bad);
+        } else if named(name, "agent") {
+            nested(value, bad, |name, value, bad| {
+                state_member(&mut m.agent, name, value, bad)
+            });
+        } else if named(name, "host") {
+            text(&mut m.host, value, bad);
+        } else if named(name, "uid") {
+            int(&mut m.uid, value, bad);
+        } else if named(name, "user") {
+            text(&mut m.user, value, bad);
+        } else if named(name, "generation") {
+            int(&mut m.generation, value, bad);
+        } else if named(name, "outcome") {
+            text(&mut m.outcome, value, bad);
+        } else if named(name, "state_channel") {
+            flag(&mut m.state_channel, value, bad);
+        } else if named(name, "held_operations") {
+            held_list(&mut m.held_operations, &mut held, value, bad);
         }
     })
 }

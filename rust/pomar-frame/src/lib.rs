@@ -13,8 +13,8 @@ use std::fmt;
 use std::io::{self, Read, Write};
 
 pub use decode::{
-    read_api_error, read_capabilities, read_control, read_outcome, read_presence, read_state,
-    ApiError, Capabilities, Decoded, Outcome,
+    read_api_error, read_capabilities, read_control, read_outcome, read_presence,
+    read_session_view, read_state, ApiError, Capabilities, Decoded, HeldOp, Outcome, SessionView,
 };
 pub use meta::{write_meta, AgentState, ControlMsg, Message, PresenceMsg};
 
