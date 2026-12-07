@@ -49,6 +49,6 @@ A program's output reaches the model in chunks that may end inside a character o
 
 A character is held from its lead byte (`C0` to `F7`) until a continuation byte completes it or makes it invalid. Any other byte ends the held fragment, and is then read as itself.
 
-A control sequence is held to its final byte. Past 512 bytes it ends: nothing is applied, the hold is cleared, and the bytes it gathered are passed on as they are. A cancel (`CAN`, `SUB`) ends it the same way.
+A control sequence is held to its final byte, which is looked at first. If the byte that takes it past 512 bytes is not a final byte, the sequence ends there: it is not carried out, though a control byte inside it may already have acted, the hold is cleared, and the bytes it gathered are passed on as they are. A cancel (`CAN`, `SUB`) ends it the same way.
 
 A string (`ESC ]`, `ESC P`, `ESC X`, `ESC ^`, `ESC _`) is held to its end. While it is held, bell ends an `ESC ]` string only, and `ESC \` ends any; an `ESC` in it that isn't followed by a backslash ends it and starts a new sequence, and a cancel ends it. Those are checked before the size limit. Past 65536 bytes a string is passed on as it comes and never held: in that state bell ends a string of any kind, as do a cancel and `ESC \`, and an `ESC` followed by anything else ends it and starts a new sequence.
