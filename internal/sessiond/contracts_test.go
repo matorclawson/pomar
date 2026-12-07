@@ -275,11 +275,18 @@ func TestContractSessionView(t *testing.T) {
 			"host": v.Host, "uid": v.UID, "user": v.User, "generation": v.Generation,
 			"outcome": v.Outcome, "state_channel": v.StateChannel, "held_operations": held,
 		}
-		// both sides as plain JSON values, so numbers compare as numbers
+		// both sides as plain JSON values, numbers kept exact
 		var got, want any
 		b, _ := json.Marshal(projected)
-		json.Unmarshal(b, &got)
-		if err := json.Unmarshal(c.Want.Fields, &want); err != nil {
+		decode := func(raw []byte, into *any) error {
+			d := json.NewDecoder(bytes.NewReader(raw))
+			d.UseNumber()
+			return d.Decode(into)
+		}
+		if err := decode(b, &got); err != nil {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
+		if err := decode(c.Want.Fields, &want); err != nil {
 			t.Fatalf("%s: %v", c.Name, err)
 		}
 		if rule != c.Want.Rule || !reflect.DeepEqual(got, want) {

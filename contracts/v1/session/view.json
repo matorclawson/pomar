@@ -604,6 +604,187 @@
      ]
     }
    }
+  },
+  {
+   "name": "an exit code in quotes is refused, and a zero exit code is left behind",
+   "input": "{\"exit_code\":\"3\",\"name\":\"n\"}",
+   "want": {
+    "rule": "bad_field",
+    "fields": {
+     "id": "",
+     "name": "n",
+     "kind": "",
+     "running": false,
+     "exit_code": 0,
+     "last_output": "",
+     "cols": 0,
+     "rows": 0,
+     "controller": "",
+     "epoch": 0,
+     "viewers": null,
+     "program": "",
+     "dir": "",
+     "agent": {
+      "state": "",
+      "detail": "",
+      "seen": "",
+      "seq": 0,
+      "state_seq": 0,
+      "accepted_input": ""
+     },
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "generation": 0,
+     "outcome": "",
+     "state_channel": false,
+     "held_operations": null
+    }
+   }
+  },
+  {
+   "name": "null clears an exit code that was given",
+   "input": "{\"exit_code\":4,\"exit_code\":null}",
+   "want": {
+    "fields": {
+     "id": "",
+     "name": "",
+     "kind": "",
+     "running": false,
+     "exit_code": null,
+     "last_output": "",
+     "cols": 0,
+     "rows": 0,
+     "controller": "",
+     "epoch": 0,
+     "viewers": null,
+     "program": "",
+     "dir": "",
+     "agent": {
+      "state": "",
+      "detail": "",
+      "seen": "",
+      "seq": 0,
+      "state_seq": 0,
+      "accepted_input": ""
+     },
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "generation": 0,
+     "outcome": "",
+     "state_channel": false,
+     "held_operations": null
+    }
+   }
+  },
+  {
+   "name": "null clears a list of viewers that was given",
+   "input": "{\"viewers\":[\"a\"],\"viewers\":null}",
+   "want": {
+    "fields": {
+     "id": "",
+     "name": "",
+     "kind": "",
+     "running": false,
+     "exit_code": null,
+     "last_output": "",
+     "cols": 0,
+     "rows": 0,
+     "controller": "",
+     "epoch": 0,
+     "viewers": null,
+     "program": "",
+     "dir": "",
+     "agent": {
+      "state": "",
+      "detail": "",
+      "seen": "",
+      "seq": 0,
+      "state_seq": 0,
+      "accepted_input": ""
+     },
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "generation": 0,
+     "outcome": "",
+     "state_channel": false,
+     "held_operations": null
+    }
+   }
+  },
+  {
+   "name": "empty lists are lists, not no list",
+   "input": "{\"viewers\":[],\"held_operations\":[]}",
+   "want": {
+    "fields": {
+     "id": "",
+     "name": "",
+     "kind": "",
+     "running": false,
+     "exit_code": null,
+     "last_output": "",
+     "cols": 0,
+     "rows": 0,
+     "controller": "",
+     "epoch": 0,
+     "viewers": [],
+     "program": "",
+     "dir": "",
+     "agent": {
+      "state": "",
+      "detail": "",
+      "seen": "",
+      "seq": 0,
+      "state_seq": 0,
+      "accepted_input": ""
+     },
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "generation": 0,
+     "outcome": "",
+     "state_channel": false,
+     "held_operations": []
+    }
+   }
+  },
+  {
+   "name": "an epoch past what a float holds is read exactly",
+   "input": "{\"epoch\":9007199254740993}",
+   "want": {
+    "fields": {
+     "id": "",
+     "name": "",
+     "kind": "",
+     "running": false,
+     "exit_code": null,
+     "last_output": "",
+     "cols": 0,
+     "rows": 0,
+     "controller": "",
+     "epoch": 9007199254740993,
+     "viewers": null,
+     "program": "",
+     "dir": "",
+     "agent": {
+      "state": "",
+      "detail": "",
+      "seen": "",
+      "seq": 0,
+      "state_seq": 0,
+      "accepted_input": ""
+     },
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "generation": 0,
+     "outcome": "",
+     "state_channel": false,
+     "held_operations": null
+    }
+   }
   }
  ]
 }
