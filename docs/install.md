@@ -50,7 +50,9 @@ or strip quarantine automatically to make an installation succeed.
 
 On a host that sets `ZEO_ROOT` (an absolute path), the installer downloads under
 `$ZEO_ROOT/tmp`, which must exist, and both it and `pomar install` default to the
-prefix `$ZEO_ROOT/bin/pomar`. An explicit prefix still wins.
+prefix `$ZEO_ROOT/bin/pomar`. An explicit prefix still wins. A relative
+`ZEO_ROOT` is refused even with an explicit prefix, because the download scratch
+comes from it.
 
 Otherwise the installer uses your `TMPDIR`. Allow space for the compressed archive and
 its extracted tools. It removes its own completed download scratch. It does not
