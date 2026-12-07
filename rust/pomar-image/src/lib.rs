@@ -110,6 +110,7 @@ mod tests {
 }
 
 pub mod env;
+pub mod layer;
 pub mod os_release;
 pub mod pin;
 pub mod platform;
