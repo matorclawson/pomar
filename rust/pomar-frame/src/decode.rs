@@ -587,55 +587,94 @@ fn held_list(
     }
 }
 
+/// The lists a view's members read into, kept between members so a later list
+/// reuses an earlier one's slots.
+#[derive(Default)]
+struct ViewStorage {
+    viewers: Vec<String>,
+    held: Vec<HeldOp>,
+}
+
+/// One member of a session's JSON object.
+fn view_member(
+    m: &mut SessionView,
+    storage: &mut ViewStorage,
+    name: &str,
+    value: &Value,
+    bad: &mut bool,
+) {
+    if named(name, "id") {
+        text(&mut m.id, value, bad);
+    } else if named(name, "name") {
+        text(&mut m.name, value, bad);
+    } else if named(name, "kind") {
+        text(&mut m.kind, value, bad);
+    } else if named(name, "running") {
+        flag(&mut m.running, value, bad);
+    } else if named(name, "exit_code") {
+        exit_code(&mut m.exit_code, value, bad);
+    } else if named(name, "last_output") {
+        text(&mut m.last_output, value, bad);
+    } else if named(name, "cols") {
+        width(&mut m.cols, value, bad);
+    } else if named(name, "rows") {
+        width(&mut m.rows, value, bad);
+    } else if named(name, "controller") {
+        text(&mut m.controller, value, bad);
+    } else if named(name, "epoch") {
+        count(&mut m.epoch, value, bad);
+    } else if named(name, "viewers") {
+        list(&mut m.viewers, &mut storage.viewers, value, bad);
+    } else if named(name, "program") {
+        text(&mut m.program, value, bad);
+    } else if named(name, "dir") {
+        text(&mut m.dir, value, bad);
+    } else if named(name, "agent") {
+        nested(value, bad, |name, value, bad| {
+            state_member(&mut m.agent, name, value, bad)
+        });
+    } else if named(name, "host") {
+        text(&mut m.host, value, bad);
+    } else if named(name, "uid") {
+        int(&mut m.uid, value, bad);
+    } else if named(name, "user") {
+        text(&mut m.user, value, bad);
+    } else if named(name, "generation") {
+        int(&mut m.generation, value, bad);
+    } else if named(name, "outcome") {
+        text(&mut m.outcome, value, bad);
+    } else if named(name, "state_channel") {
+        flag(&mut m.state_channel, value, bad);
+    } else if named(name, "held_operations") {
+        held_list(&mut m.held_operations, &mut storage.held, value, bad);
+    }
+}
+
 /// A session's JSON object, as the service gives it.
 pub fn read_session_view(payload: &[u8]) -> Decoded<SessionView> {
-    let mut viewers = Vec::new();
-    let mut held = Vec::new();
+    let mut storage = ViewStorage::default();
     read(payload, SessionView::default(), |m, name, value, bad| {
-        if named(name, "id") {
-            text(&mut m.id, value, bad);
-        } else if named(name, "name") {
-            text(&mut m.name, value, bad);
-        } else if named(name, "kind") {
-            text(&mut m.kind, value, bad);
-        } else if named(name, "running") {
-            flag(&mut m.running, value, bad);
-        } else if named(name, "exit_code") {
-            exit_code(&mut m.exit_code, value, bad);
-        } else if named(name, "last_output") {
-            text(&mut m.last_output, value, bad);
-        } else if named(name, "cols") {
-            width(&mut m.cols, value, bad);
-        } else if named(name, "rows") {
-            width(&mut m.rows, value, bad);
-        } else if named(name, "controller") {
-            text(&mut m.controller, value, bad);
-        } else if named(name, "epoch") {
-            count(&mut m.epoch, value, bad);
-        } else if named(name, "viewers") {
-            list(&mut m.viewers, &mut viewers, value, bad);
-        } else if named(name, "program") {
-            text(&mut m.program, value, bad);
-        } else if named(name, "dir") {
-            text(&mut m.dir, value, bad);
-        } else if named(name, "agent") {
-            nested(value, bad, |name, value, bad| {
-                state_member(&mut m.agent, name, value, bad)
-            });
-        } else if named(name, "host") {
-            text(&mut m.host, value, bad);
-        } else if named(name, "uid") {
-            int(&mut m.uid, value, bad);
-        } else if named(name, "user") {
-            text(&mut m.user, value, bad);
-        } else if named(name, "generation") {
-            int(&mut m.generation, value, bad);
-        } else if named(name, "outcome") {
-            text(&mut m.outcome, value, bad);
-        } else if named(name, "state_channel") {
-            flag(&mut m.state_channel, value, bad);
-        } else if named(name, "held_operations") {
-            held_list(&mut m.held_operations, &mut held, value, bad);
+        view_member(m, &mut storage, name, value, bad)
+    })
+}
+
+/// A create's reply: the session as `show` gives it, with `created` beside its
+/// members (`contracts/v1/session/created.json`).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Created {
+    pub view: SessionView,
+    /// False: this operation had already created the session.
+    pub created: bool,
+}
+
+/// A create's JSON reply.
+pub fn read_created(payload: &[u8]) -> Decoded<Created> {
+    let mut storage = ViewStorage::default();
+    read(payload, Created::default(), |m, name, value, bad| {
+        if named(name, "created") {
+            flag(&mut m.created, value, bad);
+        } else {
+            view_member(&mut m.view, &mut storage, name, value, bad);
         }
     })
 }
