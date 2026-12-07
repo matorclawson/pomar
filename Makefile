@@ -24,6 +24,10 @@ verify: scratch versions no-docker hygiene gofmt vet test shim swift-build swift
 # nothing starts before that check.
 .NOTPARALLEL:
 
+# Every step that writes scratch depends on the check, so make -k cannot run one
+# after it fails.
+hygiene vet test shim swift-build swift-test swift-sign: scratch
+
 scratch:
 	@test "$$(printf '%.1s' "$$TMPDIR")" = / && dir=$$(cd "$$TMPDIR" 2>/dev/null && pwd -P) \
 		|| { echo "scratch: set TMPDIR to an existing absolute directory"; exit 1; }; \
@@ -56,7 +60,7 @@ vet:
 	@echo "=== go vet"
 	@go vet ./...
 
-test: scratch
+test:
 	@echo "=== go test"
 	@go test -race -count=1 ./...
 
