@@ -663,7 +663,9 @@ pub fn read_session_view(payload: &[u8]) -> Decoded<SessionView> {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Created {
     pub view: SessionView,
-    /// False: this operation had already created the session.
+    /// True: this call created the session. False is the service saying this
+    /// operation had already created it, but also what a reply that gives no
+    /// `created`, or a null one, reads as: don't infer a replay from false alone.
     pub created: bool,
 }
 
