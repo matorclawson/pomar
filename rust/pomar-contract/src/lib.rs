@@ -1,4 +1,8 @@
-//! Host-only TCP publication policy, corresponding to internal/portpolicy.
+//! Rust implementations of Pomar contract behavior.
+
+pub mod session_log;
+
+/// Host-only TCP publication policy, corresponding to internal/portpolicy.
 pub fn valid_ports(mode: &str, ports: &[(u16, u16)]) -> bool {
     mode == "host-only"
         && (1..=8).contains(&ports.len())
