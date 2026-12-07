@@ -2,7 +2,15 @@
 # Download a specific published distribution; no checkout, compiler or sudo.
 set -eu
 version=${1:-}
-prefix=${2:-"$HOME/.local/share/pomar"}
+# A host that declares ZEO_ROOT keeps installs and scratch under it.
+if [ -n "${ZEO_ROOT:-}" ]; then
+  case "$ZEO_ROOT" in /*) ;; *) echo 'ZEO_ROOT must be an absolute path' >&2; exit 2;; esac
+  prefix=${2:-"$ZEO_ROOT/bin/pomar"}
+  scratch="$ZEO_ROOT/tmp"
+else
+  prefix=${2:-"$HOME/.local/share/pomar"}
+  scratch=${TMPDIR:-/tmp}
+fi
 case "$version" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo 'usage: sh install.sh vMAJOR.MINOR.PATCH[-prerelease] [absolute-prefix]' >&2; exit 2;; esac
 # Refuse shell/path/URL metacharacters before using a tag in URLs or filenames.
 case "$version" in *[!a-z0-9.-]* | *..*) echo 'invalid version' >&2; exit 2;; esac
@@ -11,8 +19,8 @@ case "$version" in *[!a-z0-9.-]* | *..*) echo 'invalid version' >&2; exit 2;; es
 major=$(sw_vers -productVersion | cut -d . -f 1)
 [ "$major" -ge 26 ] || { echo 'Pomar requires macOS 26 or later.' >&2; exit 2; }
 case "$prefix" in /*) ;; *) echo 'prefix must be absolute' >&2; exit 2;; esac
-# TMPDIR respects the owner's storage convention; download space is temporary.
-work=$(mktemp -d "${TMPDIR:-/tmp}/pomar-install.XXXXXXXX")
+# Download space is temporary.
+work=$(mktemp -d "$scratch/pomar-install.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 asset="pomar-$version-darwin-arm64.tar.gz"
 url="https://github.com/rodriveracom/pomar/releases/download/$version"
