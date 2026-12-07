@@ -56,3 +56,45 @@ fn portable_whiteout_classification() {
         );
     }
 }
+
+#[test]
+fn portable_listed_marker_update() {
+    use pomar_image::file_kind::FileEffect;
+    use pomar_image::whiteout::ListedEntry;
+
+    let cases: Vec<Value> = serde_json::from_str(include_str!(
+        "../../../contracts/v1/cases/oci-listed-marker-update.json"
+    ))
+    .unwrap();
+    assert!(!cases.is_empty());
+    for case in cases {
+        let flag = case["flag"].as_str().unwrap().as_bytes();
+        assert_eq!(flag.len(), 1);
+        let marker = b"opt/.wh.item";
+        let entry = ListedEntry::new(marker, flag[0], case["body"].as_str().unwrap().len() as u64);
+        assert_eq!(
+            entry.refusal().as_deref(),
+            case["refusal"].as_str().map(str::as_bytes)
+        );
+        for (key, path) in [
+            ("target", b"opt/item".as_slice()),
+            ("marker", marker.as_slice()),
+            ("child", b"opt/.wh.item/child"),
+        ] {
+            // Only the marker can supply new bytes; only target and child existed below.
+            let expected = match (key, case[key].as_str().unwrap()) {
+                ("marker", "ok") => FileEffect::HashContents,
+                ("marker", "missing") | (_, "ok") => FileEffect::Preserve,
+                (_, "missing") => FileEffect::Remove,
+                (_, result) => FileEffect::NonRegular(
+                    result
+                        .strip_prefix("not a regular file: ")
+                        .unwrap()
+                        .as_bytes()
+                        .to_vec(),
+                ),
+            };
+            assert_eq!(entry.effect_on(path), expected, "{case} {key}");
+        }
+    }
+}

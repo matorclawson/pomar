@@ -1,0 +1,47 @@
+[
+  {
+    "id": "nonempty",
+    "flag": "0",
+    "body": "upper",
+    "refusal": "opt/.wh.item is named as a whiteout but is not an empty regular file",
+    "target": "ok",
+    "marker": "ok",
+    "child": "not a regular file: under a regular file at opt/.wh.item"
+  },
+  {
+    "id": "symlink",
+    "flag": "2",
+    "body": "",
+    "refusal": "opt/.wh.item is named as a whiteout but is not an empty regular file",
+    "target": "ok",
+    "marker": "not a regular file: symbolic link",
+    "child": "not a regular file: under a symbolic link at opt/.wh.item"
+  },
+  {
+    "id": "directory",
+    "flag": "5",
+    "body": "",
+    "refusal": "opt/.wh.item is named as a whiteout but is not an empty regular file",
+    "target": "ok",
+    "marker": "not a regular file: directory",
+    "child": "ok"
+  },
+  {
+    "id": "fifo",
+    "flag": "6",
+    "body": "",
+    "refusal": "opt/.wh.item is named as a whiteout but is not an empty regular file",
+    "target": "ok",
+    "marker": "not a regular file: tar entry of type '6'",
+    "child": "not a regular file: under a tar entry of type '6' at opt/.wh.item"
+  },
+  {
+    "id": "valid",
+    "flag": "0",
+    "body": "",
+    "refusal": null,
+    "target": "missing",
+    "marker": "missing",
+    "child": "ok"
+  }
+]

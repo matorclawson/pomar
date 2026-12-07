@@ -3,6 +3,7 @@
 #[derive(Debug, PartialEq, Eq)]
 pub enum FileEffect {
     Preserve,
+    Remove,
     HashContents,
     NonRegular(Vec<u8>),
 }

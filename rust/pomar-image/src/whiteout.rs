@@ -1,5 +1,7 @@
 //! Classify decoded layer entries and apply validated whiteouts to listed paths.
 
+use crate::file_kind::{listed_file_effect, FileEffect};
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum WhiteoutKind {
     OrdinaryEntry,
@@ -16,6 +18,44 @@ pub fn classify_whiteout(path: &[u8], flag: u8, size: u64) -> WhiteoutKind {
         WhiteoutKind::ValidMarker
     } else {
         WhiteoutKind::InvalidMarker
+    }
+}
+
+/// Classify one decoded layer entry before visiting the listed paths.
+/// Record its refusal once per entry, even if there are no listed paths.
+pub struct ListedEntry<'a> {
+    path: &'a [u8],
+    flag: u8,
+    kind: WhiteoutKind,
+}
+
+impl<'a> ListedEntry<'a> {
+    pub fn new(path: &'a [u8], decoded_flag: u8, size: u64) -> Self {
+        Self {
+            path,
+            flag: decoded_flag,
+            kind: classify_whiteout(path, decoded_flag, size),
+        }
+    }
+
+    pub fn refusal(&self) -> Option<Vec<u8>> {
+        if self.kind != WhiteoutKind::InvalidMarker {
+            return None;
+        }
+        let mut message = self.path.to_vec();
+        message.extend_from_slice(b" is named as a whiteout but is not an empty regular file");
+        Some(message)
+    }
+
+    pub fn effect_on(&self, listed: &[u8]) -> FileEffect {
+        if self.kind != WhiteoutKind::ValidMarker {
+            return listed_file_effect(self.flag, self.path, listed);
+        }
+        if whiteout_removes(self.path, listed) {
+            FileEffect::Remove
+        } else {
+            FileEffect::Preserve
+        }
     }
 }
 
