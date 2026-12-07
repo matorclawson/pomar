@@ -331,6 +331,25 @@ pub struct ApiError {
     pub kind: String,
 }
 
+/// What a send or stop that did something reports of itself, the part of its
+/// reply a refusal is told by. Its other members are not read here.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Outcome {
+    pub outcome: String,
+    pub detail: String,
+}
+
+/// An operation result's JSON object, as far as its outcome and detail.
+pub fn read_outcome(payload: &[u8]) -> Decoded<Outcome> {
+    read(payload, Outcome::default(), |m, name, value, bad| {
+        if named(name, "outcome") {
+            text(&mut m.outcome, value, bad);
+        } else if named(name, "detail") {
+            text(&mut m.detail, value, bad);
+        }
+    })
+}
+
 /// A capabilities reply's JSON object.
 pub fn read_capabilities(payload: &[u8]) -> Decoded<Capabilities> {
     read(payload, Capabilities::default(), |m, name, value, bad| {

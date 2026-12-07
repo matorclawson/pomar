@@ -17,7 +17,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use pomar_frame::{read_api_error, read_capabilities};
+use pomar_frame::{read_api_error, read_capabilities, read_outcome};
 use pomar_local::{dial, effective_uid};
 use pomar_pump::Stream;
 
@@ -41,6 +41,9 @@ pub struct Refusal {
     pub status: u16,
     pub kind: String,
     pub message: String,
+    /// The reply's body as it came, which a refusal that reports an outcome
+    /// carries in full.
+    pub body: Vec<u8>,
 }
 
 #[derive(Debug)]
@@ -84,6 +87,7 @@ fn unsupported() -> AttachError {
         kind: "unsupported".into(),
         message: "this session service can't enforce an expected session ID on attach; it was not attached"
             .into(),
+        body: Vec::new(),
     })
 }
 
@@ -214,6 +218,153 @@ impl Client {
             status: reply.status,
             kind,
             message,
+            body: Vec::new(),
+        }))
+    }
+}
+
+/// How much of a call's reply is read, as the reference reads it.
+const CALL_BODY_LIMIT: usize = 4 << 20;
+/// A call's default budget.
+pub const CALL_TIMEOUT: Duration = Duration::from_secs(30);
+/// What a send that waits is given beyond its waits.
+pub const CALL_MARGIN: Duration = Duration::from_secs(15);
+/// No call takes longer than this, whatever its budget.
+pub const CALL_CEILING: Duration = Duration::from_secs(150);
+
+/// How long a call may take: the default, or, for a send that asks the
+/// service to wait, those waits (`ready_wait_ms`, `accept_wait_ms`) plus a
+/// margin, so the client's bound is never shorter than what it asked the
+/// service to do. That can be under the default.
+pub fn call_timeout(send_waits_ms: Option<(u64, u64)>) -> Duration {
+    let waits = send_waits_ms.map_or(0, |(ready, accept)| ready.saturating_add(accept));
+    if waits == 0 {
+        CALL_TIMEOUT
+    } else {
+        Duration::from_millis(waits).saturating_add(CALL_MARGIN)
+    }
+}
+
+/// A reply with a status below 300.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Reply {
+    pub status: u16,
+    pub body: Vec<u8>,
+}
+
+#[derive(Debug)]
+pub enum CallError {
+    /// No service is answering on the root's socket.
+    NoService(String),
+    /// The service did not reply, or its reply was cut short: the request's
+    /// effect is unknown, and is looked up by its operation ID, never resent
+    /// under a new one.
+    NoReply(String),
+    /// A status of 300 or more.
+    Refused(Refusal),
+}
+
+impl CallError {
+    /// The contract's result.
+    pub fn result(&self) -> &'static str {
+        match self {
+            Self::NoService(_) => "no_service",
+            Self::NoReply(_) => "no_reply",
+            Self::Refused(_) => "refused",
+        }
+    }
+}
+
+impl fmt::Display for CallError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoService(why) | Self::NoReply(why) => f.write_str(why),
+            Self::Refused(refusal) => f.write_str(&refusal.message),
+        }
+    }
+}
+
+impl std::error::Error for CallError {}
+
+impl Client {
+    /// Sends one JSON request (`body` as given, with its content type) and
+    /// returns the reply of a status below 300. A redirect is not followed.
+    /// `timeout` is the call's budget, which no call exceeds by more than
+    /// [`CALL_CEILING`]. Decoding the body is the caller's.
+    pub fn call(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&[u8]>,
+        timeout: Duration,
+    ) -> Result<Reply, CallError> {
+        let socket = self.root.join(SOCKET_NAME);
+        let no_service = |why: &dyn fmt::Display| {
+            CallError::NoService(format!(
+                "no session service is running for this root: {why}"
+            ))
+        };
+        std::fs::symlink_metadata(&socket).map_err(|_| {
+            CallError::NoService("no session service is running for this root".into())
+        })?;
+        let stream = dial(&socket, effective_uid()).map_err(|error| no_service(&error))?;
+        let mut conn = Conn {
+            socket: stream,
+            ahead: Vec::new(),
+            deadline: Some(Instant::now() + timeout.min(CALL_CEILING)),
+        };
+        let no_reply = |error: io::Error| {
+            CallError::NoReply(format!(
+                "the session service didn't reply; the request's effect is unknown: {error}"
+            ))
+        };
+        let mut request = format!("{method} {path} HTTP/1.1\r\nHost: sessions\r\n").into_bytes();
+        if let Some(body) = body {
+            request.extend(
+                format!(
+                    "Content-Type: application/json\r\nContent-Length: {}\r\n",
+                    body.len()
+                )
+                .into_bytes(),
+            );
+        }
+        request.extend_from_slice(b"\r\n");
+        if let Some(body) = body {
+            request.extend_from_slice(body);
+        }
+        conn.send(&request).map_err(no_reply)?;
+        let head = conn.read_head().map_err(no_reply)?;
+        let (data, end) = conn.read_body_with(&head, CALL_BODY_LIMIT);
+        if end == End::Failed {
+            return Err(no_reply(io::ErrorKind::UnexpectedEof.into()));
+        }
+        if head.status < 300 {
+            return Ok(Reply {
+                status: head.status,
+                body: data,
+            });
+        }
+        let read = read_api_error(&data);
+        let (kind, message) = if !read.bad_field && !read.message.kind.is_empty() {
+            (read.message.kind, read.message.error)
+        } else {
+            // a send or stop that did something reports its outcome, not a
+            // refusal: the caller still gets the whole body
+            let outcome = read_outcome(&data);
+            if !outcome.bad_field && !outcome.message.outcome.is_empty() {
+                (
+                    "uncertain".to_owned(),
+                    format!("{}: {}", outcome.message.outcome, outcome.message.detail),
+                )
+            } else {
+                ("internal".to_owned(), head.status_text.clone())
+            }
+        };
+        Err(CallError::Refused(Refusal {
+            status: head.status,
+            kind,
+            message,
+            body: data,
         }))
     }
 }
@@ -359,28 +510,39 @@ impl Conn {
         Ok(head)
     }
 
-    /// Up to [`BODY_LIMIT`] bytes of a reply's body, and whether reading it
-    /// did not fail.
+    /// Up to [`BODY_LIMIT`] bytes of a reply's body, and whether it was read
+    /// whole: false for a body over the limit or a failed read.
     fn read_body(&mut self, head: &Head) -> (Vec<u8>, bool) {
+        let (body, end) = self.read_body_with(head, BODY_LIMIT);
+        (body, end == End::Whole)
+    }
+
+    /// Up to `limit` bytes of a reply's body, and how the read ended.
+    fn read_body_with(&mut self, head: &Head, limit: usize) -> (Vec<u8>, End) {
         if head.status == 101 || head.status == 204 || head.status == 304 || head.status < 200 {
-            return (Vec::new(), true);
+            return (Vec::new(), End::Whole);
         }
         let mut body = Vec::new();
         let outcome = if head.chunked {
-            self.read_chunks(&mut body)
+            self.read_chunks(&mut body, limit)
         } else if let Some(length) = head.length {
-            let want = usize::try_from(length).map_or(BODY_LIMIT, |n| n.min(BODY_LIMIT));
+            let want = usize::try_from(length).map_or(limit, |n| n.min(limit));
             self.read_exactly(&mut body, want).and_then(|()| {
-                if usize::try_from(length).is_ok_and(|n| n <= BODY_LIMIT) {
+                if usize::try_from(length).is_ok_and(|n| n <= limit) {
                     Ok(())
                 } else {
                     Err(over_the_limit())
                 }
             })
         } else {
-            self.read_to_end(&mut body)
+            self.read_to_end(&mut body, limit)
         };
-        (body, outcome.is_ok())
+        let end = match outcome {
+            Ok(()) => End::Whole,
+            Err(error) if is_over_the_limit(&error) => End::OverLimit,
+            Err(_) => End::Failed,
+        };
+        (body, end)
     }
 
     fn read_exactly(&mut self, body: &mut Vec<u8>, want: usize) -> io::Result<()> {
@@ -393,15 +555,15 @@ impl Conn {
         Ok(())
     }
 
-    fn read_to_end(&mut self, body: &mut Vec<u8>) -> io::Result<()> {
+    fn read_to_end(&mut self, body: &mut Vec<u8>, limit: usize) -> io::Result<()> {
         // one byte past the limit shows there is more than the limit
-        while self.ahead.len() <= BODY_LIMIT {
+        while self.ahead.len() <= limit {
             if self.fill()? == 0 {
                 break;
             }
         }
-        let count = self.ahead.len().min(BODY_LIMIT);
-        let over = self.ahead.len() > BODY_LIMIT;
+        let count = self.ahead.len().min(limit);
+        let over = self.ahead.len() > limit;
         body.extend(self.take(count));
         if over {
             return Err(over_the_limit());
@@ -437,8 +599,8 @@ impl Conn {
 
     /// A chunked body, whole: every chunk, then the last chunk's trailers and
     /// the empty line, so the next reply starts clean. A body of more than
-    /// [`BODY_LIMIT`] is read to the limit and refused.
-    fn read_chunks(&mut self, body: &mut Vec<u8>) -> io::Result<()> {
+    /// the limit is read to the limit and refused.
+    fn read_chunks(&mut self, body: &mut Vec<u8>, limit: usize) -> io::Result<()> {
         let bad = || io::Error::new(io::ErrorKind::InvalidData, "malformed chunk");
         loop {
             let line = self.read_line()?;
@@ -450,7 +612,7 @@ impl Conn {
             if size == 0 {
                 return self.read_trailers();
             }
-            let want = size.min(BODY_LIMIT - body.len());
+            let want = size.min(limit - body.len());
             self.read_exactly(body, want)?;
             if want < size {
                 return Err(over_the_limit());
@@ -462,8 +624,25 @@ impl Conn {
     }
 }
 
+const OVER_THE_LIMIT: &str = "reply body over the limit";
+
 fn over_the_limit() -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, "reply body over the limit")
+    io::Error::new(io::ErrorKind::InvalidData, OVER_THE_LIMIT)
+}
+
+fn is_over_the_limit(error: &io::Error) -> bool {
+    error
+        .get_ref()
+        .is_some_and(|inner| inner.to_string() == OVER_THE_LIMIT)
+}
+
+/// How reading a reply's body ended.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum End {
+    Whole,
+    /// More than the limit: the first part was read.
+    OverLimit,
+    Failed,
 }
 
 #[cfg(test)]
