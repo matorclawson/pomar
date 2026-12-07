@@ -1007,6 +1007,54 @@ pub fn read_listing(payload: &[u8]) -> Decoded<Listing> {
     })
 }
 
+/// An input's status, as the service replies to `GET .../input`
+/// (`contracts/v1/session/replies.json`, kind `input`).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct InputStatus {
+    pub input_id: String,
+    /// yes, pending, unsupported or unknown.
+    pub accepted: String,
+}
+
+/// An input status's JSON reply.
+pub fn read_input_status(payload: &[u8]) -> Decoded<InputStatus> {
+    read(payload, InputStatus::default(), |m, name, value, bad| {
+        if named(name, "input_id") {
+            text(&mut m.input_id, value, bad);
+        } else if named(name, "accepted") {
+            text(&mut m.accepted, value, bad);
+        }
+    })
+}
+
+/// A session's health, as the service replies to `GET .../health`
+/// (`contracts/v1/session/replies.json`, kind `health`). Diagnostic only.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Health {
+    pub possible_panic: bool,
+    pub possible_readonly_refusal: bool,
+    pub possible_approval_prompt: bool,
+    pub last_output: String,
+    pub pattern_version: String,
+}
+
+/// A health report's JSON reply.
+pub fn read_health(payload: &[u8]) -> Decoded<Health> {
+    read(payload, Health::default(), |m, name, value, bad| {
+        if named(name, "possible_panic") {
+            flag(&mut m.possible_panic, value, bad);
+        } else if named(name, "possible_readonly_refusal") {
+            flag(&mut m.possible_readonly_refusal, value, bad);
+        } else if named(name, "possible_approval_prompt") {
+            flag(&mut m.possible_approval_prompt, value, bad);
+        } else if named(name, "last_output") {
+            text(&mut m.last_output, value, bad);
+        } else if named(name, "pattern_version") {
+            text(&mut m.pattern_version, value, bad);
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

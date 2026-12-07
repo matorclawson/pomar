@@ -1,0 +1,157 @@
+{
+ "about": "Reading two small replies from their JSON: an input's status (sessiond.InputStatusResult, kind input) and a session's health (seatterm.Health, kind health). want.fields is the whole reply as a flat projection. A refusal (bad_field) keeps what was read around the bad member, as the other readers do.",
+ "cases": [
+  {
+   "name": "an input's status",
+   "kind": "input",
+   "input": "{\"input_id\":\"op-1\",\"accepted\":\"yes\"}",
+   "want": {
+    "fields": {
+     "input_id": "op-1",
+     "accepted": "yes"
+    }
+   }
+  },
+  {
+   "name": "nothing given: both empty",
+   "kind": "input",
+   "input": "{}",
+   "want": {
+    "fields": {
+     "input_id": "",
+     "accepted": ""
+    }
+   }
+  },
+  {
+   "name": "names are matched without regard to case",
+   "kind": "input",
+   "input": "{\"INPUT_ID\":\"x\",\"Accepted\":\"pending\"}",
+   "want": {
+    "fields": {
+     "input_id": "x",
+     "accepted": "pending"
+    }
+   }
+  },
+  {
+   "name": "a mistyped member is refused, the rest kept",
+   "kind": "input",
+   "input": "{\"input_id\":5,\"accepted\":\"yes\"}",
+   "want": {
+    "rule": "bad_field",
+    "fields": {
+     "input_id": "",
+     "accepted": "yes"
+    }
+   }
+  },
+  {
+   "name": "null leaves a member already read as it was",
+   "kind": "input",
+   "input": "{\"input_id\":\"a\",\"accepted\":\"no\",\"input_id\":null}",
+   "want": {
+    "fields": {
+     "input_id": "a",
+     "accepted": "no"
+    }
+   }
+  },
+  {
+   "name": "a member it does not know is ignored",
+   "kind": "input",
+   "input": "{\"input_id\":\"a\",\"extra\":{\"b\":[1,2]},\"accepted\":\"unknown\"}",
+   "want": {
+    "fields": {
+     "input_id": "a",
+     "accepted": "unknown"
+    }
+   }
+  },
+  {
+   "name": "a health report as health gives it",
+   "kind": "health",
+   "input": "{\"possible_panic\":true,\"possible_readonly_refusal\":false,\"possible_approval_prompt\":true,\"last_output\":\"panic: x\",\"pattern_version\":\"pomar.seat-health-patterns/v1\"}",
+   "want": {
+    "fields": {
+     "possible_panic": true,
+     "possible_readonly_refusal": false,
+     "possible_approval_prompt": true,
+     "last_output": "panic: x",
+     "pattern_version": "pomar.seat-health-patterns/v1"
+    }
+   }
+  },
+  {
+   "name": "nothing given: every flag false, both texts empty",
+   "kind": "health",
+   "input": "{}",
+   "want": {
+    "fields": {
+     "possible_panic": false,
+     "possible_readonly_refusal": false,
+     "possible_approval_prompt": false,
+     "last_output": "",
+     "pattern_version": ""
+    }
+   }
+  },
+  {
+   "name": "names are matched without regard to case",
+   "kind": "health",
+   "input": "{\"Possible_Panic\":true,\"PATTERN_VERSION\":\"v\"}",
+   "want": {
+    "fields": {
+     "possible_panic": true,
+     "possible_readonly_refusal": false,
+     "possible_approval_prompt": false,
+     "last_output": "",
+     "pattern_version": "v"
+    }
+   }
+  },
+  {
+   "name": "a mistyped flag is refused, the rest kept",
+   "kind": "health",
+   "input": "{\"possible_panic\":\"yes\",\"last_output\":\"o\",\"possible_approval_prompt\":true}",
+   "want": {
+    "rule": "bad_field",
+    "fields": {
+     "possible_panic": false,
+     "possible_readonly_refusal": false,
+     "possible_approval_prompt": true,
+     "last_output": "o",
+     "pattern_version": ""
+    }
+   }
+  },
+  {
+   "name": "null leaves a member already read as it was",
+   "kind": "health",
+   "input": "{\"possible_panic\":true,\"possible_panic\":null,\"last_output\":\"a\",\"last_output\":null}",
+   "want": {
+    "fields": {
+     "possible_panic": true,
+     "possible_readonly_refusal": false,
+     "possible_approval_prompt": false,
+     "last_output": "a",
+     "pattern_version": ""
+    }
+   }
+  },
+  {
+   "name": "the text is unescaped",
+   "kind": "health",
+   "input": "{\"last_output\":\"a\\nb\\u00e9\"}",
+   "want": {
+    "fields": {
+     "possible_panic": false,
+     "possible_readonly_refusal": false,
+     "possible_approval_prompt": false,
+     "last_output": "a\nbé",
+     "pattern_version": ""
+    }
+   }
+  }
+ ]
+}
