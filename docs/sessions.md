@@ -29,6 +29,11 @@ So a console that speaks to one speaks to both.
   acts on the session that held the name when it began, never on a later
   generation that took the name since. Never retry under a new ID: if a reply
   is lost, ask again with the same one.
+- **Operation IDs last only as long as the service that received them.** They
+  are held in memory. After a restart, a retried `new` with an old ID starts
+  the program again. Note the `serve` value from `ls -json` before an
+  operation; if it has changed, don't retry. Read the earlier session's durable
+  log (below) and decide from what it shows.
 - **Sessions don't survive a restart of the service, or a reboot.** On
   start, the service reconciles its journal. It lists the sessions an earlier
   service held and never saw end as out of its reach (`unrecovered` in
