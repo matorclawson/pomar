@@ -256,3 +256,59 @@ fn timeouts() {
         );
     }
 }
+
+/// A service that reads one request and sends `reply` whole.
+fn raw(index: usize, reply: &'static [u8]) -> PathBuf {
+    let parent = std::env::temp_dir()
+        .canonicalize()
+        .expect("a temporary directory");
+    let root = parent.join(format!("pr{}-{index}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).expect("a directory");
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).expect("a mode");
+    let path = root.join("sessions.sock");
+    let listener = UnixListener::bind(&path).expect("a socket");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).expect("a mode");
+    thread::spawn(move || {
+        for mut conn in listener.incoming().flatten() {
+            thread::spawn(move || {
+                if read_request(&mut conn).is_some() {
+                    let _ = conn.write_all(reply);
+                    thread::sleep(Duration::from_secs(5));
+                }
+            });
+        }
+    });
+    root
+}
+
+#[test]
+fn an_interim_reply_is_not_the_answer() {
+    let root = raw(
+        1000,
+        b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n",
+    );
+    let error = Client::new(root.clone())
+        .call(
+            "POST",
+            "/v1/sessions/x/stop",
+            Some(b"{}"),
+            Duration::from_secs(3),
+        )
+        .expect_err("a refusal");
+    match error {
+        CallError::Refused(refusal) => assert_eq!(refusal.status, 404),
+        other => panic!("{other:?}"),
+    }
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_reply_to_head_is_bodyless() {
+    let root = raw(1001, b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n");
+    let reply = Client::new(root.clone())
+        .call("HEAD", "/v1/sessions/x", None, Duration::from_secs(3))
+        .expect("a reply");
+    assert_eq!((reply.status, reply.body), (200, Vec::new()));
+    let _ = fs::remove_dir_all(&root);
+}

@@ -333,8 +333,19 @@ impl Client {
             request.extend_from_slice(body);
         }
         conn.send(&request).map_err(no_reply)?;
-        let head = conn.read_head().map_err(no_reply)?;
-        let (data, end) = conn.read_body_with(&head, CALL_BODY_LIMIT);
+        // an interim reply (100 Continue and the like) is not the answer
+        let head = loop {
+            let head = conn.read_head().map_err(no_reply)?;
+            if (100..200).contains(&head.status) && head.status != 101 {
+                continue;
+            }
+            break head;
+        };
+        let mode = Mode {
+            whole: false,
+            bodyless: method.eq_ignore_ascii_case("HEAD"),
+        };
+        let (data, end) = conn.read_body_with(&head, CALL_BODY_LIMIT, mode);
         if end == End::Failed {
             return Err(no_reply(io::ErrorKind::UnexpectedEof.into()));
         }
@@ -513,29 +524,34 @@ impl Conn {
     /// Up to [`BODY_LIMIT`] bytes of a reply's body, and whether it was read
     /// whole: false for a body over the limit or a failed read.
     fn read_body(&mut self, head: &Head) -> (Vec<u8>, bool) {
-        let (body, end) = self.read_body_with(head, BODY_LIMIT);
+        let (body, end) = self.read_body_with(head, BODY_LIMIT, Mode::WHOLE);
         (body, end == End::Whole)
     }
 
     /// Up to `limit` bytes of a reply's body, and how the read ended.
-    fn read_body_with(&mut self, head: &Head, limit: usize) -> (Vec<u8>, End) {
-        if head.status == 101 || head.status == 204 || head.status == 304 || head.status < 200 {
+    fn read_body_with(&mut self, head: &Head, limit: usize, mode: Mode) -> (Vec<u8>, End) {
+        if mode.bodyless
+            || head.status == 101
+            || head.status == 204
+            || head.status == 304
+            || head.status < 200
+        {
             return (Vec::new(), End::Whole);
         }
         let mut body = Vec::new();
         let outcome = if head.chunked {
-            self.read_chunks(&mut body, limit)
+            self.read_chunks(&mut body, limit, mode)
         } else if let Some(length) = head.length {
             let want = usize::try_from(length).map_or(limit, |n| n.min(limit));
             self.read_exactly(&mut body, want).and_then(|()| {
-                if usize::try_from(length).is_ok_and(|n| n <= limit) {
+                if !mode.whole || usize::try_from(length).is_ok_and(|n| n <= limit) {
                     Ok(())
                 } else {
                     Err(over_the_limit())
                 }
             })
         } else {
-            self.read_to_end(&mut body, limit)
+            self.read_to_end(&mut body, limit, mode)
         };
         let end = match outcome {
             Ok(()) => End::Whole,
@@ -555,15 +571,17 @@ impl Conn {
         Ok(())
     }
 
-    fn read_to_end(&mut self, body: &mut Vec<u8>, limit: usize) -> io::Result<()> {
-        // one byte past the limit shows there is more than the limit
-        while self.ahead.len() <= limit {
+    fn read_to_end(&mut self, body: &mut Vec<u8>, limit: usize, mode: Mode) -> io::Result<()> {
+        // a whole body shows there is more than the limit with one byte past
+        // it; a body read only to the limit stops at the limit
+        let stop = if mode.whole { limit + 1 } else { limit };
+        while self.ahead.len() < stop {
             if self.fill()? == 0 {
                 break;
             }
         }
         let count = self.ahead.len().min(limit);
-        let over = self.ahead.len() > limit;
+        let over = mode.whole && self.ahead.len() > limit;
         body.extend(self.take(count));
         if over {
             return Err(over_the_limit());
@@ -600,7 +618,7 @@ impl Conn {
     /// A chunked body, whole: every chunk, then the last chunk's trailers and
     /// the empty line, so the next reply starts clean. A body of more than
     /// the limit is read to the limit and refused.
-    fn read_chunks(&mut self, body: &mut Vec<u8>, limit: usize) -> io::Result<()> {
+    fn read_chunks(&mut self, body: &mut Vec<u8>, limit: usize, mode: Mode) -> io::Result<()> {
         let bad = || io::Error::new(io::ErrorKind::InvalidData, "malformed chunk");
         loop {
             let line = self.read_line()?;
@@ -614,6 +632,10 @@ impl Conn {
             }
             let want = size.min(limit - body.len());
             self.read_exactly(body, want)?;
+            if !mode.whole && body.len() >= limit {
+                // read to the limit: nothing more is asked of the stream
+                return Ok(());
+            }
             if want < size {
                 return Err(over_the_limit());
             }
@@ -634,6 +656,23 @@ fn is_over_the_limit(error: &io::Error) -> bool {
     error
         .get_ref()
         .is_some_and(|inner| inner.to_string() == OVER_THE_LIMIT)
+}
+
+/// What a body read must do.
+#[derive(Clone, Copy)]
+struct Mode {
+    /// A whole body: a body over the limit is refused and the framing after
+    /// the last chunk is consumed. Otherwise the read stops at the limit.
+    whole: bool,
+    /// The reply has no body whatever its headers say (to a HEAD request).
+    bodyless: bool,
+}
+
+impl Mode {
+    const WHOLE: Self = Self {
+        whole: true,
+        bodyless: false,
+    };
 }
 
 /// How reading a reply's body ended.
@@ -737,6 +776,61 @@ mod tests {
             assert!(!whole, "chunks of {chunk}");
             assert_eq!(body.len(), BODY_LIMIT);
         }
+    }
+
+    /// A connection over bytes a service has sent, with the service still
+    /// connected and silent: a read that asks for more would wait.
+    fn open_conn(bytes: &[u8]) -> (Conn, UnixStream) {
+        let (client, mut service) = UnixStream::pair().expect("a pair");
+        service.write_all(bytes).expect("written");
+        let conn = Conn {
+            socket: client,
+            ahead: Vec::new(),
+            deadline: Some(Instant::now() + Duration::from_secs(3)),
+        };
+        (conn, service)
+    }
+
+    const READ_TO_THE_LIMIT: Mode = Mode {
+        whole: false,
+        bodyless: false,
+    };
+
+    #[test]
+    fn a_body_read_to_the_limit_stops_there_whatever_is_pending() {
+        let limit = 1024;
+        let data = "a".repeat(limit);
+        // a length beyond the limit, a body to the end of the stream, and a
+        // chunk to the limit with its framing still to come
+        for reply in [
+            format!("HTTP/1.1 200 OK\r\nContent-Length: 5000\r\n\r\n{data}"),
+            format!("HTTP/1.1 200 OK\r\n\r\n{data}"),
+            format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n400\r\n{data}"),
+        ] {
+            let (mut conn, _service) = open_conn(reply.as_bytes());
+            let head = conn.read_head().expect("a head");
+            let started = Instant::now();
+            let (body, end) = conn.read_body_with(&head, limit, READ_TO_THE_LIMIT);
+            assert_eq!(end, End::Whole, "{reply:.60}");
+            assert_eq!(body.len(), limit);
+            assert!(started.elapsed() < Duration::from_secs(2), "{reply:.60}");
+        }
+    }
+
+    #[test]
+    fn a_reply_to_head_has_no_body() {
+        let (mut conn, _service) = open_conn(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n");
+        let head = conn.read_head().expect("a head");
+        let mode = Mode {
+            whole: false,
+            bodyless: true,
+        };
+        let started = Instant::now();
+        assert_eq!(
+            conn.read_body_with(&head, 1024, mode),
+            (Vec::new(), End::Whole)
+        );
+        assert!(started.elapsed() < Duration::from_secs(2));
     }
 
     #[test]
