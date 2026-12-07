@@ -1,0 +1,248 @@
+{
+ "about": "Reading what a send or a stop did (the service's opResult reply) from its JSON. want.fields is the whole result as a flat projection. A refusal (bad_field) keeps what was read around the bad member, as the other readers do. The members only a retry's record holds (fp, done) are never on the wire and are ignored if given.",
+ "cases": [
+  {
+   "name": "a stop's reply",
+   "input": "{\"session\":\"0123456789abcdef0123456789abcdef\",\"outcome\":\"stopped\",\"leader\":\"reaped\",\"group\":\"gone\"}",
+   "want": {
+    "fields": {
+     "session": "0123456789abcdef0123456789abcdef",
+     "outcome": "stopped",
+     "detail": "",
+     "mode": "",
+     "input_id": "",
+     "epoch": 0,
+     "queued": false,
+     "written": false,
+     "accepted": "",
+     "leader": "reaped",
+     "group": "gone",
+     "group_killed": false
+    }
+   }
+  },
+  {
+   "name": "a stop that had to kill the group, with its detail",
+   "input": "{\"session\":\"s\",\"outcome\":\"stopped\",\"detail\":\"a straggler\",\"leader\":\"reaped\",\"group\":\"remains\",\"group_killed\":true}",
+   "want": {
+    "fields": {
+     "session": "s",
+     "outcome": "stopped",
+     "detail": "a straggler",
+     "mode": "",
+     "input_id": "",
+     "epoch": 0,
+     "queued": false,
+     "written": false,
+     "accepted": "",
+     "leader": "reaped",
+     "group": "remains",
+     "group_killed": true
+    }
+   }
+  },
+  {
+   "name": "a send's reply, each stage",
+   "input": "{\"session\":\"s\",\"outcome\":\"sent\",\"mode\":\"raw\",\"input_id\":\"op-1\",\"epoch\":5,\"queued\":true,\"written\":true,\"accepted\":\"pending\"}",
+   "want": {
+    "fields": {
+     "session": "s",
+     "outcome": "sent",
+     "detail": "",
+     "mode": "raw",
+     "input_id": "op-1",
+     "epoch": 5,
+     "queued": true,
+     "written": true,
+     "accepted": "pending",
+     "leader": "",
+     "group": "",
+     "group_killed": false
+    }
+   }
+  },
+  {
+   "name": "nothing given: every member is empty",
+   "input": "{}",
+   "want": {
+    "fields": {
+     "session": "",
+     "outcome": "",
+     "detail": "",
+     "mode": "",
+     "input_id": "",
+     "epoch": 0,
+     "queued": false,
+     "written": false,
+     "accepted": "",
+     "leader": "",
+     "group": "",
+     "group_killed": false
+    }
+   }
+  },
+  {
+   "name": "names are matched without regard to case",
+   "input": "{\"SESSION\":\"s\",\"Outcome\":\"stopped\",\"Group_Killed\":true}",
+   "want": {
+    "fields": {
+     "session": "s",
+     "outcome": "stopped",
+     "detail": "",
+     "mode": "",
+     "input_id": "",
+     "epoch": 0,
+     "queued": false,
+     "written": false,
+     "accepted": "",
+     "leader": "",
+     "group": "",
+     "group_killed": true
+    }
+   }
+  },
+  {
+   "name": "a member the reply doesn't know is ignored",
+   "input": "{\"session\":\"s\",\"outcome\":\"stopped\",\"fp\":\"x\",\"done\":true,\"later\":[1,{\"a\":2}]}",
+   "want": {
+    "fields": {
+     "session": "s",
+     "outcome": "stopped",
+     "detail": "",
+     "mode": "",
+     "input_id": "",
+     "epoch": 0,
+     "queued": false,
+     "written": false,
+     "accepted": "",
+     "leader": "",
+     "group": "",
+     "group_killed": false
+    }
+   }
+  },
+  {
+   "name": "the largest epoch is read exactly",
+   "input": "{\"session\":\"s\",\"epoch\":18446744073709551615}",
+   "want": {
+    "fields": {
+     "session": "s",
+     "outcome": "",
+     "detail": "",
+     "mode": "",
+     "input_id": "",
+     "epoch": 18446744073709551615,
+     "queued": false,
+     "written": false,
+     "accepted": "",
+     "leader": "",
+     "group": "",
+     "group_killed": false
+    }
+   }
+  },
+  {
+   "name": "an epoch past 64 bits is refused, the rest kept",
+   "input": "{\"session\":\"s\",\"epoch\":18446744073709551616,\"outcome\":\"sent\"}",
+   "want": {
+    "rule": "bad_field",
+    "fields": {
+     "session": "s",
+     "outcome": "sent",
+     "detail": "",
+     "mode": "",
+     "input_id": "",
+     "epoch": 0,
+     "queued": false,
+     "written": false,
+     "accepted": "",
+     "leader": "",
+     "group": "",
+     "group_killed": false
+    }
+   }
+  },
+  {
+   "name": "a negative epoch is refused, the rest kept",
+   "input": "{\"session\":\"s\",\"epoch\":-1,\"outcome\":\"sent\"}",
+   "want": {
+    "rule": "bad_field",
+    "fields": {
+     "session": "s",
+     "outcome": "sent",
+     "detail": "",
+     "mode": "",
+     "input_id": "",
+     "epoch": 0,
+     "queued": false,
+     "written": false,
+     "accepted": "",
+     "leader": "",
+     "group": "",
+     "group_killed": false
+    }
+   }
+  },
+  {
+   "name": "a mistyped flag is refused, what was read around it is kept",
+   "input": "{\"session\":\"s\",\"queued\":\"yes\",\"outcome\":\"sent\"}",
+   "want": {
+    "rule": "bad_field",
+    "fields": {
+     "session": "s",
+     "outcome": "sent",
+     "detail": "",
+     "mode": "",
+     "input_id": "",
+     "epoch": 0,
+     "queued": false,
+     "written": false,
+     "accepted": "",
+     "leader": "",
+     "group": "",
+     "group_killed": false
+    }
+   }
+  },
+  {
+   "name": "null leaves a member as it was",
+   "input": "{\"session\":\"s\",\"outcome\":null,\"written\":null}",
+   "want": {
+    "fields": {
+     "session": "s",
+     "outcome": "",
+     "detail": "",
+     "mode": "",
+     "input_id": "",
+     "epoch": 0,
+     "queued": false,
+     "written": false,
+     "accepted": "",
+     "leader": "",
+     "group": "",
+     "group_killed": false
+    }
+   }
+  },
+  {
+   "name": "null leaves a member already read as it was",
+   "input": "{\"session\":\"s\",\"outcome\":\"sent\",\"written\":true,\"outcome\":null,\"written\":null}",
+   "want": {
+    "fields": {
+     "session": "s",
+     "outcome": "sent",
+     "detail": "",
+     "mode": "",
+     "input_id": "",
+     "epoch": 0,
+     "queued": false,
+     "written": true,
+     "accepted": "",
+     "leader": "",
+     "group": "",
+     "group_killed": false
+    }
+   }
+  }
+ ]
+}

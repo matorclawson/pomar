@@ -681,6 +681,59 @@ pub fn read_created(payload: &[u8]) -> Decoded<Created> {
     })
 }
 
+/// What a send or a stop did, as the service replies
+/// (`contracts/v1/session/result.json`).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct OpResult {
+    pub session: String,
+    pub outcome: String,
+    pub detail: String,
+    /// A send's: how it was written, and its input's ID.
+    pub mode: String,
+    pub input_id: String,
+    /// A send's grant epoch after it.
+    pub epoch: u64,
+    pub queued: bool,
+    pub written: bool,
+    /// A send's acceptance: yes, pending or unsupported.
+    pub accepted: String,
+    /// A stop's readback.
+    pub leader: String,
+    pub group: String,
+    pub group_killed: bool,
+}
+
+/// A send's or a stop's JSON reply. A member it doesn't know is ignored.
+pub fn read_op_result(payload: &[u8]) -> Decoded<OpResult> {
+    read(payload, OpResult::default(), |m, name, value, bad| {
+        if named(name, "session") {
+            text(&mut m.session, value, bad);
+        } else if named(name, "outcome") {
+            text(&mut m.outcome, value, bad);
+        } else if named(name, "detail") {
+            text(&mut m.detail, value, bad);
+        } else if named(name, "mode") {
+            text(&mut m.mode, value, bad);
+        } else if named(name, "input_id") {
+            text(&mut m.input_id, value, bad);
+        } else if named(name, "epoch") {
+            count(&mut m.epoch, value, bad);
+        } else if named(name, "queued") {
+            flag(&mut m.queued, value, bad);
+        } else if named(name, "written") {
+            flag(&mut m.written, value, bad);
+        } else if named(name, "accepted") {
+            text(&mut m.accepted, value, bad);
+        } else if named(name, "leader") {
+            text(&mut m.leader, value, bad);
+        } else if named(name, "group") {
+            text(&mut m.group, value, bad);
+        } else if named(name, "group_killed") {
+            flag(&mut m.group_killed, value, bad);
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
