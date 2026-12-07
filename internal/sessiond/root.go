@@ -24,7 +24,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"syscall"
 )
 
@@ -35,7 +37,7 @@ const EnvRoot = "POMAR_SESSION_ROOT"
 const SocketName = "sessions.sock"
 
 // DefaultRoot is $POMAR_SESSION_ROOT. Without it, a host that declares
-// ZEO_ROOT uses $ZEO_ROOT/state/pomar/sessions, and any other host uses
+// ZEO_ROOT uses $ZEO_ROOT/state/pomar/USER/sessions, and any other host uses
 // ~/.local/state/pomar/sessions. A host that declares ZEO_ROOT but still has
 // only the home root is refused: switching silently would lose sight of a
 // running service and its logs.
@@ -61,7 +63,15 @@ func DefaultRoot() (string, error) {
 	if !filepath.IsAbs(shared) {
 		return "", errors.New("ZEO_ROOT must be an absolute path")
 	}
-	root := filepath.Join(shared, "state", "pomar", "sessions")
+	// The account the kernel records, never $USER: one directory per user.
+	account, err := user.LookupId(strconv.Itoa(os.Geteuid()))
+	if err != nil {
+		return "", fmt.Errorf("no account name for this user: set %s: %w", EnvRoot, err)
+	}
+	if name := account.Username; name != filepath.Base(name) || name == "." || name == ".." {
+		return "", fmt.Errorf("account name %q is not a directory name: set %s", name, EnvRoot)
+	}
+	root := filepath.Join(shared, "state", "pomar", account.Username, "sessions")
 	if _, err := os.Lstat(root); !errors.Is(err, os.ErrNotExist) {
 		return root, err
 	}
