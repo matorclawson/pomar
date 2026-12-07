@@ -19,8 +19,16 @@ import (
 // The whole path: the operator's client on the owner-only socket, through a
 // proxy shaped like the host's agent proxy, to the guest's terminal route.
 func TestTheTerminalCrossesTheHostProxy(t *testing.T) {
-	root, _ := os.MkdirTemp("/tmp", "seatterm")
-	root, _ = filepath.EvalSymlinks(root)
+	root, scratchErr := os.MkdirTemp(os.TempDir(), "seatterm")
+	if scratchErr != nil {
+		t.Fatal(scratchErr)
+	}
+	canonicalScratch, scratchErr := filepath.EvalSymlinks(root)
+	if scratchErr != nil {
+		os.RemoveAll(root)
+		t.Fatal(scratchErr)
+	}
+	root = canonicalScratch
 	t.Cleanup(func() { os.RemoveAll(root) })
 
 	rt, err := NewRoute(func(s, i string) bool { return s == "session-1" && i == "inc-1" }, func() error { return nil },

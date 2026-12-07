@@ -28,7 +28,10 @@ func TestLiveControllerTool(t *testing.T) {
 		delay = d
 	}
 	work := t.TempDir()
-	sockDir, _ := os.MkdirTemp("/tmp", "pccc")
+	sockDir, scratchErr := os.MkdirTemp(os.TempDir(), "pccc")
+	if scratchErr != nil {
+		t.Fatal(scratchErr)
+	}
 	defer os.RemoveAll(sockDir)
 	sock := filepath.Join(sockDir, "b.sock")
 	var mu sync.Mutex

@@ -50,8 +50,16 @@ func hostWith(t *testing.T) (root string, config string, calls string) {
 func hostGated(t *testing.T, gate string) (root string, config string, calls string) {
 	t.Helper()
 	dir := t.TempDir()
-	root, _ = os.MkdirTemp("/tmp", "pal")
-	root, _ = filepath.EvalSymlinks(root)
+	root, scratchErr := os.MkdirTemp(os.TempDir(), "pal")
+	if scratchErr != nil {
+		t.Fatal(scratchErr)
+	}
+	canonicalScratch, scratchErr := filepath.EvalSymlinks(root)
+	if scratchErr != nil {
+		os.RemoveAll(root)
+		t.Fatal(scratchErr)
+	}
+	root = canonicalScratch
 	os.Mkdir(filepath.Join(root, "records"), 0o700)
 	t.Cleanup(func() { os.RemoveAll(root) })
 	config = filepath.Join(dir, "cfg")

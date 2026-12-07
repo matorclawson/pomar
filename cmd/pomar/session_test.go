@@ -17,7 +17,10 @@ import (
 
 // pomar session's refusals carry fixed exit codes, and its output is JSON.
 func TestSessionCommandsHaveFixedExitCodes(t *testing.T) {
-	dir, _ := os.MkdirTemp("/tmp", "psc")
+	dir, scratchErr := os.MkdirTemp(os.TempDir(), "psc")
+	if scratchErr != nil {
+		t.Fatal(scratchErr)
+	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	root := filepath.Join(dir, "r")
 	var out, errb bytes.Buffer
@@ -87,7 +90,10 @@ func TestASessionsEnvironmentIsExplicit(t *testing.T) {
 // and a when-ready send to a session without a state channel have their
 // own exit codes, and write nothing.
 func TestSessionSendsDashTextAndFencedRefusals(t *testing.T) {
-	dir, _ := os.MkdirTemp("/tmp", "psc")
+	dir, scratchErr := os.MkdirTemp(os.TempDir(), "psc")
+	if scratchErr != nil {
+		t.Fatal(scratchErr)
+	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	root := filepath.Join(dir, "r")
 	s, err := sessiond.Open(root)
@@ -233,7 +239,10 @@ func TestTakeKeyReaderNeverBlocksOnARepeatedKey(t *testing.T) {
 // pomar session logs gives a session's durable output, paged, and it's
 // readable even for a session that has already exited.
 func TestSessionLogsAreDurableAndPaged(t *testing.T) {
-	dir, _ := os.MkdirTemp("/tmp", "psc")
+	dir, scratchErr := os.MkdirTemp(os.TempDir(), "psc")
+	if scratchErr != nil {
+		t.Fatal(scratchErr)
+	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	root := filepath.Join(dir, "r")
 	s, err := sessiond.Open(root)
@@ -280,7 +289,10 @@ func TestSessionLogsAreDurableAndPaged(t *testing.T) {
 // pomar session paste sends a whole file (or stdin) as one write, bracketed
 // as a paste unless -raw, through the same fenced send as a plain send.
 func TestSessionPasteBracketsAndFences(t *testing.T) {
-	dir, _ := os.MkdirTemp("/tmp", "psc")
+	dir, scratchErr := os.MkdirTemp(os.TempDir(), "psc")
+	if scratchErr != nil {
+		t.Fatal(scratchErr)
+	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	root := filepath.Join(dir, "r")
 	s, err := sessiond.Open(root)
@@ -376,7 +388,10 @@ func TestSessionPasteBracketsAndFences(t *testing.T) {
 // pomar session scrollback reads history without attaching, and -lines
 // bounds it; pomar session health is a passive, heuristic screen read.
 func TestSessionScrollbackAndHealth(t *testing.T) {
-	dir, _ := os.MkdirTemp("/tmp", "psc")
+	dir, scratchErr := os.MkdirTemp(os.TempDir(), "psc")
+	if scratchErr != nil {
+		t.Fatal(scratchErr)
+	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	root := filepath.Join(dir, "r")
 	s, err := sessiond.Open(root)
@@ -428,7 +443,10 @@ func TestSessionScrollbackAndHealth(t *testing.T) {
 
 // -expected-sha256 refuses a launch whose binary doesn't match.
 func TestSessionNewExpectedSHA256Refuses(t *testing.T) {
-	dir, _ := os.MkdirTemp("/tmp", "psc")
+	dir, scratchErr := os.MkdirTemp(os.TempDir(), "psc")
+	if scratchErr != nil {
+		t.Fatal(scratchErr)
+	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	root := filepath.Join(dir, "r")
 	s, err := sessiond.Open(root)
