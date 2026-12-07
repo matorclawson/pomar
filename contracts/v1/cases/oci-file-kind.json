@@ -1,0 +1,37 @@
+[
+  {
+    "flag": "0",
+    "direct": "ok",
+    "child": "not a regular file: under a regular file at opt/item"
+  },
+  {
+    "flag": "5",
+    "direct": "not a regular file: directory",
+    "child": "ok"
+  },
+  {
+    "flag": "2",
+    "direct": "not a regular file: symbolic link",
+    "child": "not a regular file: under a symbolic link at opt/item"
+  },
+  {
+    "flag": "1",
+    "direct": "not a regular file: hard link",
+    "child": "not a regular file: under a hard link at opt/item"
+  },
+  {
+    "flag": "6",
+    "direct": "not a regular file: tar entry of type '6'",
+    "child": "not a regular file: under a tar entry of type '6' at opt/item"
+  },
+  {
+    "flag": "3",
+    "direct": "not a regular file: tar entry of type '3'",
+    "child": "not a regular file: under a tar entry of type '3' at opt/item"
+  },
+  {
+    "flag": "'",
+    "direct": "not a regular file: tar entry of type '\\''",
+    "child": "not a regular file: under a tar entry of type '\\'' at opt/item"
+  }
+]
