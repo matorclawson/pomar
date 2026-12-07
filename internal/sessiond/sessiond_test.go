@@ -21,7 +21,7 @@ import (
 // root is a private root short enough for a Unix socket path.
 func root(t *testing.T) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("/tmp", "psd")
+	dir, err := os.MkdirTemp(os.TempDir(), "psd")
 	if err != nil {
 		t.Fatal(err)
 	}

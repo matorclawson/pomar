@@ -26,7 +26,10 @@ func TestLiveBashRules(t *testing.T) {
 	if out, err := exec.Command("git", "-C", work, "init", "-q").CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v %s", err, out)
 	}
-	sockDir, _ := os.MkdirTemp("/tmp", "pccb")
+	sockDir, scratchErr := os.MkdirTemp(os.TempDir(), "pccb")
+	if scratchErr != nil {
+		t.Fatal(scratchErr)
+	}
 	defer os.RemoveAll(sockDir)
 	sock := filepath.Join(sockDir, "b.sock")
 	var mu sync.Mutex

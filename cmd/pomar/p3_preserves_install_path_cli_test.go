@@ -25,7 +25,10 @@ import (
 // refuse is if the CLI's own flag parsing and request construction carried the
 // flag all the way to the launch.
 func TestSessionNewCLIPlumbsPreservesInstallPathToTheLaunch(t *testing.T) {
-	dir, _ := os.MkdirTemp("/tmp", "pscpip")
+	dir, scratchErr := os.MkdirTemp(os.TempDir(), "pscpip")
+	if scratchErr != nil {
+		t.Fatal(scratchErr)
+	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	root := filepath.Join(dir, "r")
 

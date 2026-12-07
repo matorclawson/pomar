@@ -18,7 +18,10 @@ import (
 func TestLiveProbePermissionArguments(t *testing.T) {
 	binary := liveBinary(t)
 	work := t.TempDir()
-	sockDir, _ := os.MkdirTemp("/tmp", "pccp")
+	sockDir, scratchErr := os.MkdirTemp(os.TempDir(), "pccp")
+	if scratchErr != nil {
+		t.Fatal(scratchErr)
+	}
 	defer os.RemoveAll(sockDir)
 	sock := filepath.Join(sockDir, "b.sock")
 	var mu sync.Mutex
