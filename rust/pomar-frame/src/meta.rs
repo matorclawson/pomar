@@ -84,11 +84,11 @@ pub fn write_meta(output: &mut (impl Write + ?Sized), message: &Message) -> Resu
     write_frame(output, kind, object.0.as_bytes())
 }
 
-struct Object(String);
+pub(crate) struct Object(pub(crate) String);
 
 impl Object {
     /// Member names are this module's own and need no escaping.
-    fn name(&mut self, name: &str) {
+    pub(crate) fn name(&mut self, name: &str) {
         if self.0.len() > 1 {
             self.0.push(',');
         }
@@ -97,23 +97,33 @@ impl Object {
         self.0.push_str("\":");
     }
 
-    fn text(&mut self, name: &str, value: &str) {
+    pub(crate) fn text(&mut self, name: &str, value: &str) {
         self.name(name);
         quote(&mut self.0, value);
     }
 
-    fn optional_text(&mut self, name: &str, value: &str) {
+    pub(crate) fn optional_text(&mut self, name: &str, value: &str) {
         if !value.is_empty() {
             self.text(name, value);
         }
     }
 
-    fn number(&mut self, name: &str, value: u64) {
+    pub(crate) fn signed(&mut self, name: &str, value: i64) {
         self.name(name);
         self.0.push_str(&value.to_string());
     }
 
-    fn list(&mut self, name: &str, values: Option<&[String]>) {
+    pub(crate) fn flag(&mut self, name: &str, value: bool) {
+        self.name(name);
+        self.0.push_str(if value { "true" } else { "false" });
+    }
+
+    pub(crate) fn number(&mut self, name: &str, value: u64) {
+        self.name(name);
+        self.0.push_str(&value.to_string());
+    }
+
+    pub(crate) fn list(&mut self, name: &str, values: Option<&[String]>) {
         self.name(name);
         let Some(values) = values else {
             self.0.push_str("null");
@@ -130,7 +140,7 @@ impl Object {
     }
 }
 
-fn quote(out: &mut String, value: &str) {
+pub(crate) fn quote(out: &mut String, value: &str) {
     out.push('"');
     for c in value.chars() {
         match c {

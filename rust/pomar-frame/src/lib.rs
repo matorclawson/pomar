@@ -8,6 +8,7 @@
 mod decode;
 mod json;
 mod meta;
+mod requests;
 
 use std::fmt;
 use std::io::{self, Read, Write};
@@ -18,6 +19,7 @@ pub use decode::{
     Decoded, HeldOp, Listing, OpResult, Outcome, SessionView, Unrecovered, ZERO_TIME,
 };
 pub use meta::{write_meta, AgentState, ControlMsg, Message, PresenceMsg};
+pub use requests::{CreateRequest, SendRequest, StopRequest};
 
 pub const DATA: u8 = b'd';
 pub const RESIZE: u8 = b'r';

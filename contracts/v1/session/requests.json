@@ -1,0 +1,118 @@
+{
+ "about": "The JSON a client sends for a create, a send and a stop: the request's members in the order the request type declares them (the service accepts them in any order), those that are empty or zero left out where the type marks them omitted, and strings escaped as the frame messages are. A request member that is absent in `request` is its empty value (a list is then null).",
+ "cases": [
+  {
+   "name": "a stop names its operation",
+   "kind": "stop",
+   "request": {
+    "operation": "stop-1"
+   },
+   "want": "{\"operation\":\"stop-1\"}"
+  },
+  {
+   "name": "a create with only what is needed writes the rest empty, lists as null",
+   "kind": "create",
+   "request": {
+    "operation": "op",
+    "name": "n",
+    "kind": "k",
+    "path": "/bin/sh"
+   },
+   "want": "{\"operation\":\"op\",\"name\":\"n\",\"kind\":\"k\",\"path\":\"/bin/sh\",\"args\":null,\"env\":null,\"dir\":\"\",\"cols\":0,\"rows\":0}"
+  },
+  {
+   "name": "a create with everything",
+   "kind": "create",
+   "request": {
+    "operation": "op",
+    "name": "n",
+    "kind": "k",
+    "path": "/bin/sh",
+    "args": [
+     "-c",
+     "echo <hi>"
+    ],
+    "env": [
+     "A=1",
+     "B="
+    ],
+    "dir": "/tmp",
+    "cols": 80,
+    "rows": 24,
+    "state_channel": true,
+    "expected_sha256": "ab12",
+    "preserves_install_path": true
+   },
+   "want": "{\"operation\":\"op\",\"name\":\"n\",\"kind\":\"k\",\"path\":\"/bin/sh\",\"args\":[\"-c\",\"echo \\u003chi\\u003e\"],\"env\":[\"A=1\",\"B=\"],\"dir\":\"/tmp\",\"cols\":80,\"rows\":24,\"state_channel\":true,\"expected_sha256\":\"ab12\",\"preserves_install_path\":true}"
+  },
+  {
+   "name": "empty lists are lists, not null",
+   "kind": "create",
+   "request": {
+    "operation": "op",
+    "name": "n",
+    "kind": "k",
+    "path": "/bin/sh",
+    "args": [],
+    "env": []
+   },
+   "want": "{\"operation\":\"op\",\"name\":\"n\",\"kind\":\"k\",\"path\":\"/bin/sh\",\"args\":[],\"env\":[],\"dir\":\"\",\"cols\":0,\"rows\":0}"
+  },
+  {
+   "name": "a send always says whether it takes control",
+   "kind": "send",
+   "request": {
+    "operation": "o",
+    "text": "hi"
+   },
+   "want": "{\"operation\":\"o\",\"text\":\"hi\",\"take\":false}"
+  },
+  {
+   "name": "a send fenced on what was read: an epoch of zero is still an epoch",
+   "kind": "send",
+   "request": {
+    "operation": "o",
+    "text": "hi",
+    "take": true,
+    "session": "s",
+    "epoch": 0
+   },
+   "want": "{\"operation\":\"o\",\"text\":\"hi\",\"take\":true,\"session\":\"s\",\"epoch\":0}"
+  },
+  {
+   "name": "a send fenced with the largest epoch",
+   "kind": "send",
+   "request": {
+    "operation": "o",
+    "text": "x",
+    "session": "s",
+    "epoch": 18446744073709551615
+   },
+   "want": "{\"operation\":\"o\",\"text\":\"x\",\"take\":false,\"session\":\"s\",\"epoch\":18446744073709551615}"
+  },
+  {
+   "name": "a send that waits, pastes and is raw, in the order the request declares them",
+   "kind": "send",
+   "request": {
+    "operation": "o",
+    "text": "x",
+    "when_ready": true,
+    "ready_wait_ms": 100,
+    "accept_wait_ms": 200,
+    "paste": true,
+    "raw": true,
+    "ack_unknown": true
+   },
+   "want": "{\"operation\":\"o\",\"text\":\"x\",\"take\":false,\"when_ready\":true,\"ready_wait_ms\":100,\"accept_wait_ms\":200,\"paste\":true,\"raw\":true,\"ack_unknown\":true}"
+  },
+  {
+   "name": "text is escaped as markup-safe JSON",
+   "kind": "send",
+   "request": {
+    "operation": "o",
+    "text": "a\"b\\c\n\t\u0001<>&\u2028\u00e9\ud83d\ude00"
+   },
+   "want": "{\"operation\":\"o\",\"text\":\"a\\\"b\\\\c\\n\\t\\u0001\\u003c\\u003e\\u0026\\u2028\u00e9\ud83d\ude00\",\"take\":false}"
+  }
+ ]
+}
