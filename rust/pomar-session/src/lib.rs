@@ -401,6 +401,13 @@ fn answer<T>(reply: Reply, read: impl FnOnce(&[u8]) -> Decoded<T>) -> Answer<T> 
 
 /// How long a send may take: as the reference sums its two waits (an `int`,
 /// so a sum that is not above zero is no wait) and adds the margin.
+///
+/// A deliberate divergence, for waits no caller sets: the reference converts
+/// the sum to a `Duration` and adds its margin in 64-bit arithmetic that wraps
+/// past about 9.2e12 ms, so a sum of 9,223,372,036,855 ms gives it 30 s and
+/// 9,223,372,036,854 ms an already expired bound. Here both give the
+/// ceiling, [`CALL_CEILING`], which is what a wait that long can only mean.
+/// The sum of the two waits itself wraps as the reference's does.
 fn send_timeout(request: &SendRequest) -> Duration {
     let sum = request.ready_wait_ms.wrapping_add(request.accept_wait_ms);
     match u64::try_from(sum) {
