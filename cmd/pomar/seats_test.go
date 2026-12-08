@@ -17,8 +17,16 @@ import (
 // seatHost serves the real seat routes on a host-shaped owner socket.
 func seatHost(t *testing.T, mount bool) string {
 	t.Helper()
-	root, _ := os.MkdirTemp("/tmp", "seats")
-	root, _ = filepath.EvalSymlinks(root)
+	root, scratchErr := os.MkdirTemp(os.TempDir(), "seats")
+	if scratchErr != nil {
+		t.Fatal(scratchErr)
+	}
+	canonicalScratch, scratchErr := filepath.EvalSymlinks(root)
+	if scratchErr != nil {
+		os.RemoveAll(root)
+		t.Fatal(scratchErr)
+	}
+	root = canonicalScratch
 	t.Cleanup(func() { os.RemoveAll(root) })
 	store := seatapi.Store{Root: filepath.Join(root, "seats")}
 	os.Mkdir(store.Root, 0o700)

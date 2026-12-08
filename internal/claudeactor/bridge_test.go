@@ -30,7 +30,7 @@ func holdTurn(_ *fakeClaude, session string, _ int, _ string) []string {
 // bridge starts the actor's bridge on a short private socket path.
 func bridge(t *testing.T, a *Actor) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("/tmp", "pcc")
+	dir, err := os.MkdirTemp(os.TempDir(), "pcc")
 	if err != nil {
 		t.Fatal(err)
 	}

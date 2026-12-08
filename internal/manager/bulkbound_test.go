@@ -14,7 +14,10 @@ import (
 // outputs.go's Output all used c.http.Get with no context, on a client with no
 // Timeout, so none of them were actually bounded despite AGENTS.md's claim).
 func TestRawIsBoundedAgainstAHungManager(t *testing.T) {
-	dir, _ := os.MkdirTemp("/tmp", "pomarbulk")
+	dir, scratchErr := os.MkdirTemp(os.TempDir(), "pomarbulk")
+	if scratchErr != nil {
+		t.Fatal(scratchErr)
+	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	sock := filepath.Join(dir, "m.sock")
 	ln, err := net.Listen("unix", sock)

@@ -21,7 +21,7 @@ import (
 // root is a private root short enough for a Unix socket path.
 func root(t *testing.T) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("/tmp", "psd")
+	dir, err := os.MkdirTemp(os.TempDir(), "psd")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,9 @@ func serve(t *testing.T, r string) (*Server, *Client) {
 }
 
 func shell(op, name, script string) CreateRequest {
-	return CreateRequest{Operation: op, Name: name, Path: "/bin/sh", Args: []string{"-c", script}, Env: []string{"TERM=xterm-256color", "PATH=/usr/bin:/bin"}, Cols: 60, Rows: 8}
+	// Tests read socket paths off the first screen line; 128 columns holds any
+	// path within the 103-byte Unix socket limit, wherever TMPDIR is.
+	return CreateRequest{Operation: op, Name: name, Path: "/bin/sh", Args: []string{"-c", script}, Env: []string{"TERM=xterm-256color", "PATH=/usr/bin:/bin"}, Cols: 128, Rows: 8}
 }
 
 func screenOf(t *testing.T, c *Client, name string) seatterm.ScreenText {

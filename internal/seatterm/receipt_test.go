@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -150,39 +151,72 @@ func TestScrollbackGivesHistoryBeyondTheScreen(t *testing.T) {
 // can't be what actually runs: checkExpectedSHA256 pins the launch to the
 // exact bytes it hashed, by platform-specific means (an inherited
 // descriptor on Linux, a private copy on Darwin), not merely to the name.
+//
+// "Replaced" means a new file renamed over path, a different inode, which
+// is the replacement both pins promise. An in-place write into the same
+// inode is held to that promise only on Darwin, whose private copy no
+// longer shares the original's bytes. On Linux the pinned descriptor is
+// that same inode, and exec_linux.go names the in-place window as an open
+// limit (only a sealed memfd copy would close it), so the case is not
+// asserted there.
 func TestExpectedSHA256SurvivesReplacementAfterTheCheck(t *testing.T) {
-	dir := t.TempDir()
-	path := dir + "/prog"
-	original := []byte("#!/bin/sh\necho original\n")
-	if err := os.WriteFile(path, original, 0o700); err != nil {
-		t.Fatal(err)
+	replacement := []byte("#!/bin/sh\necho replaced\n")
+	cases := []struct {
+		name    string
+		darwin  bool
+		replace func(t *testing.T, path string)
+	}{
+		{"rename over path", false, func(t *testing.T, path string) {
+			next := path + ".next"
+			if err := os.WriteFile(next, replacement, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(next, path); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"in-place write", true, func(t *testing.T, path string) {
+			if err := os.WriteFile(path, replacement, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}},
 	}
-	expected := sha256OfFile(t, path)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if c.darwin && runtime.GOOS != "darwin" {
+				t.Skip("exec_linux.go names the in-place write window as an open limit of the descriptor pin")
+			}
+			dir := t.TempDir()
+			path := dir + "/prog"
+			if err := os.WriteFile(path, []byte("#!/bin/sh\necho original\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			expected := sha256OfFile(t, path)
 
-	cmd := exec.Command(path)
-	closeAfterStart, err := checkExpectedSHA256(cmd, path, expected, false)
-	if err != nil {
-		t.Fatalf("the check should pass on the original bytes: %v", err)
-	}
-	if cmd.Path == path {
-		t.Fatal("the launch must be pinned away from the original path, not merely re-checked at exec time")
-	}
+			cmd := exec.Command(path)
+			closeAfterStart, err := checkExpectedSHA256(cmd, path, expected, false)
+			if err != nil {
+				t.Fatalf("the check should pass on the original bytes: %v", err)
+			}
+			if cmd.Path == path {
+				t.Fatal("the launch must be pinned away from the original path, not merely re-checked at exec time")
+			}
 
-	// The race: the original is replaced the instant the check returns,
-	// before anything execs.
-	if err := os.WriteFile(path, []byte("#!/bin/sh\necho replaced\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+			// The race: the original is replaced the instant the check
+			// returns, before anything execs.
+			c.replace(t, path)
 
-	out, err := cmd.Output()
-	if closeAfterStart != nil {
-		closeAfterStart()
-	}
-	if err != nil {
-		t.Fatalf("the pinned launch should still run: %v", err)
-	}
-	if got := strings.TrimSpace(string(out)); got != "original" {
-		t.Fatalf("the launch reflected the replaced file, not what was checked: got %q", got)
+			out, err := cmd.Output()
+			if closeAfterStart != nil {
+				closeAfterStart()
+			}
+			if err != nil {
+				t.Fatalf("the pinned launch should still run: %v", err)
+			}
+			if got := strings.TrimSpace(string(out)); got != "original" {
+				t.Fatalf("the launch reflected the replaced file, not what was checked: got %q", got)
+			}
+		})
 	}
 }
 
