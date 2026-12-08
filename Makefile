@@ -13,10 +13,25 @@ HYGIENE_DENYLIST ?=
 HYGIENE_REQUIRE ?= 0
 HYGIENE_COPY := .hygiene/denylist.txt
 
-.PHONY: verify versions no-docker hygiene gofmt vet test shim swift-build swift-test swift-sign hooks
+.PHONY: verify scratch versions no-docker hygiene gofmt vet test shim swift-build swift-test swift-sign hooks
 
-verify: versions no-docker hygiene gofmt vet test shim swift-build swift-test swift-sign
+verify: scratch versions no-docker hygiene gofmt vet test shim swift-build swift-test swift-sign
 	@echo "=== make verify GREEN ==="
+
+# Tests create their scratch under TMPDIR. Left empty, Go falls back to /tmp and
+# every test still passes, so the gate refuses an empty, relative or missing
+# TMPDIR, and one that resolves to /tmp or below it. The gate runs serially, so
+# nothing starts before that check.
+.NOTPARALLEL:
+
+# Every step that writes scratch depends on the check, so make -k cannot run one
+# after it fails.
+hygiene vet test shim swift-build swift-test swift-sign: scratch
+
+scratch:
+	@test "$$(printf '%.1s' "$$TMPDIR")" = / && dir=$$(cd "$$TMPDIR" 2>/dev/null && pwd -P) \
+		|| { echo "scratch: set TMPDIR to an existing absolute directory"; exit 1; }; \
+	case "$$dir/" in /tmp/*|/private/tmp/*) echo "scratch: TMPDIR must not be under /tmp"; exit 1 ;; esac
 
 versions:
 	@echo "=== versions"
