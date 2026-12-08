@@ -179,7 +179,10 @@ func TestLivePermissionBridge(t *testing.T) {
 			}
 			defer store.Close()
 			broker := agentenv.NewBroker(store, work)
-			sockDir, _ := os.MkdirTemp("/tmp", "pccl")
+			sockDir, scratchErr := os.MkdirTemp(os.TempDir(), "pccl")
+			if scratchErr != nil {
+				t.Fatal(scratchErr)
+			}
 			defer os.RemoveAll(sockDir)
 			sock := filepath.Join(sockDir, "b.sock")
 			mcp, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{MCPServerName: map[string]any{
@@ -257,7 +260,10 @@ func TestLivePermissionBridge(t *testing.T) {
 // The sign-in is then abandoned: no code is sent and no credential is made.
 func TestLiveSignInStartsWithAURL(t *testing.T) {
 	binary := liveBinary(t)
-	home, _ := os.MkdirTemp("/tmp", "pccsi")
+	home, scratchErr := os.MkdirTemp(os.TempDir(), "pccsi")
+	if scratchErr != nil {
+		t.Fatal(scratchErr)
+	}
 	defer os.RemoveAll(home)
 	config := filepath.Join(home, "cfg")
 	env := []string{"PATH=/usr/bin:/bin", "HOME=" + home, "CLAUDE_CONFIG_DIR=" + config, "BROWSER=/usr/bin/false", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"}

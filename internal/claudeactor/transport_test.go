@@ -18,7 +18,7 @@ import (
 // unixListener listens on a short private socket path.
 func unixListener(t *testing.T) (net.Listener, string) {
 	t.Helper()
-	dir, err := os.MkdirTemp("/tmp", "pcct")
+	dir, err := os.MkdirTemp(os.TempDir(), "pcct")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -338,7 +338,8 @@ func TestListingsCarryIdentityAndOutcome(t *testing.T) {
 	_, c := serve(t, root(t))
 	req := shell("op-l", "work", "sleep 60")
 	req.Env = append(req.Env, "GREETING=a-value-never-shown")
-	req.Dir = "/tmp"
+	workDir := t.TempDir()
+	req.Dir = workDir
 	if err := c.Do("POST", "/v1/sessions", req, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +354,7 @@ func TestListingsCarryIdentityAndOutcome(t *testing.T) {
 	json.Unmarshal(raw, &v)
 	host, _ := os.Hostname()
 	for k, want := range map[string]any{"host": host, "uid": float64(os.Geteuid()), "generation": float64(1), "outcome": "running",
-		"program": "/bin/sh", "dir": "/tmp", "name": "work", "state_channel": false} {
+		"program": "/bin/sh", "dir": workDir, "name": "work", "state_channel": false} {
 		if v[k] != want {
 			t.Fatalf("show's %s is %v, want %v: %s", k, v[k], want, raw)
 		}

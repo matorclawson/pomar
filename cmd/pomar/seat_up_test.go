@@ -36,8 +36,16 @@ func lifecycleHost(t *testing.T) (string, seatapi.Store, *fakeHost) {
 // names here as its location ("" names none).
 func lifecycleHostAt(t *testing.T, here string) (string, seatapi.Store, *fakeHost) {
 	t.Helper()
-	root, _ := os.MkdirTemp("/tmp", "seatup")
-	root, _ = filepath.EvalSymlinks(root)
+	root, scratchErr := os.MkdirTemp(os.TempDir(), "seatup")
+	if scratchErr != nil {
+		t.Fatal(scratchErr)
+	}
+	canonicalScratch, scratchErr := filepath.EvalSymlinks(root)
+	if scratchErr != nil {
+		os.RemoveAll(root)
+		t.Fatal(scratchErr)
+	}
+	root = canonicalScratch
 	t.Cleanup(func() { os.RemoveAll(root) })
 	store := seatapi.Store{Root: filepath.Join(root, "seats"), Here: here}
 	os.Mkdir(store.Root, 0o700)
@@ -182,8 +190,16 @@ func catalogue(t *testing.T) string {
 
 func records(t *testing.T) string {
 	t.Helper()
-	d, _ := os.MkdirTemp("/tmp", "seatrec")
-	d, _ = filepath.EvalSymlinks(d)
+	d, scratchErr := os.MkdirTemp(os.TempDir(), "seatrec")
+	if scratchErr != nil {
+		t.Fatal(scratchErr)
+	}
+	canonicalScratch, scratchErr := filepath.EvalSymlinks(d)
+	if scratchErr != nil {
+		os.RemoveAll(d)
+		t.Fatal(scratchErr)
+	}
+	d = canonicalScratch
 	t.Cleanup(func() { os.RemoveAll(d) })
 	return d
 }

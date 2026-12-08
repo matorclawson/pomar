@@ -1,0 +1,32 @@
+{
+  "about": "Offline help, version and argument dispatch",
+  "steps": [
+    {"id": "help", "argv": ["help"], "expect": {"exit": 0, "stdout": "text", "stderr": "empty"}},
+    {"id": "no-arguments", "argv": [], "expect": {"exit": 0, "stdout": "text", "stderr": "empty", "same_stdout_as": "help"}},
+    {"id": "help-long-flag", "argv": ["--help"], "expect": {"exit": 0, "stdout": "text", "stderr": "empty", "same_stdout_as": "help"}},
+    {"id": "help-short-flag", "argv": ["-h"], "expect": {"exit": 0, "stdout": "text", "stderr": "empty", "same_stdout_as": "help"}},
+    {"id": "help-all", "argv": ["help", "all"], "expect": {"exit": 0, "stdout": "text", "stderr": "empty"}},
+    {"id": "help-server", "argv": ["help", "server"], "expect": {"exit": 0, "stdout": "text", "stderr": "empty"}},
+    {"id": "help-install", "argv": ["help", "install"], "expect": {"exit": 0, "stdout": "text", "stderr": "empty"}},
+    {"id": "help-upgrade", "argv": ["help", "upgrade"], "expect": {"exit": 0, "stdout": "text", "stderr": "empty"}},
+    {
+      "id": "help-json",
+      "argv": ["help", "-json"],
+      "expect": {
+        "exit": 0,
+        "stdout": "catalogue",
+        "stderr": "empty",
+        "schema": "pomar.help/v1",
+        "commands": ["doctor", "health", "status", "run", "wait", "jobs", "logs", "attempt get", "attempt result", "result verify", "session"],
+        "exit_codes": ["0", "1", "2", "75", "124", "125", "143", "other"]
+      }
+    },
+    {"id": "help-json-long-flag", "argv": ["help", "--json"], "expect": {"exit": 0, "stdout": "catalogue", "stderr": "empty", "same_stdout_as": "help-json"}},
+    {"id": "help-json-topic", "argv": ["help", "json"], "expect": {"exit": 0, "stdout": "catalogue", "stderr": "empty", "same_stdout_as": "help-json"}},
+    {"id": "version", "argv": ["version"], "expect": {"exit": 0, "stdout": "text", "stderr": "empty"}},
+    {"id": "version-flag", "argv": ["--version"], "expect": {"exit": 0, "stdout": "text", "stderr": "empty", "same_stdout_as": "version"}},
+    {"id": "unknown-command", "argv": ["unknown-command"], "expect": {"exit": 2, "stdout": "empty", "stderr": "text"}},
+    {"id": "unknown-topic", "argv": ["help", "unknown-topic"], "expect": {"exit": 2, "stdout": "empty", "stderr": "text"}},
+    {"id": "extra-topic", "argv": ["help", "all", "extra"], "expect": {"exit": 2, "stdout": "empty", "stderr": "text"}}
+  ]
+}

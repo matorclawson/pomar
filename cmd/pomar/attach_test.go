@@ -20,8 +20,16 @@ import (
 // agent proxy on an owner-only socket.
 func attachHost(t *testing.T, incarnation string) string {
 	t.Helper()
-	root, _ := os.MkdirTemp("/tmp", "attach")
-	root, _ = filepath.EvalSymlinks(root)
+	root, scratchErr := os.MkdirTemp(os.TempDir(), "attach")
+	if scratchErr != nil {
+		t.Fatal(scratchErr)
+	}
+	canonicalScratch, scratchErr := filepath.EvalSymlinks(root)
+	if scratchErr != nil {
+		os.RemoveAll(root)
+		t.Fatal(scratchErr)
+	}
+	root = canonicalScratch
 	t.Cleanup(func() { os.RemoveAll(root) })
 	rt, err := seatterm.NewRoute(func(s, i string) bool { return s == "session-1" && i == "inc-1" }, func() error { return nil },
 		seatterm.Command{Path: "/bin/sh", Args: []string{"-c", `stty size; read l; echo "got:$l"`}, UID: -1, GID: -1})

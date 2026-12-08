@@ -26,7 +26,10 @@ type fakeManager struct {
 
 func serveFake(t *testing.T, f *fakeManager) string {
 	t.Helper()
-	dir, _ := os.MkdirTemp("/tmp", "pomarax")
+	dir, scratchErr := os.MkdirTemp(os.TempDir(), "pomarax")
+	if scratchErr != nil {
+		t.Fatal(scratchErr)
+	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	sock := filepath.Join(dir, "m.sock")
 	ln, err := net.Listen("unix", sock)
@@ -208,7 +211,10 @@ func TestNoManagerSaysHowToSelectOne(t *testing.T) {
 // replies (hang), or drops the connection without a reply.
 func serveHung(t *testing.T, drop bool) string {
 	t.Helper()
-	dir, _ := os.MkdirTemp("/tmp", "pomarax")
+	dir, scratchErr := os.MkdirTemp(os.TempDir(), "pomarax")
+	if scratchErr != nil {
+		t.Fatal(scratchErr)
+	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	sock := filepath.Join(dir, "m.sock")
 	ln, err := net.Listen("unix", sock)
