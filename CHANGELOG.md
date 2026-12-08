@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added a Rust terminal frame codec and language-neutral frame contracts. No
+  running process uses it yet.
 - Added an offline Rust adapter for the host-only TCP port policy and
   portable CLI and port-policy contract checks.
 - Relicensed Dreamhuggers-owned Pomar code and documentation from Apache-2.0
