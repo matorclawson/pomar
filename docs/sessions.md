@@ -24,11 +24,18 @@ So a console that speaks to one speaks to both.
   controls it. Only the controller's input and window size reach the program,
   and each write is fenced by the controller's grant epoch: a revoked
   controller's queued input never lands.
-- **`new`, `send` and `stop` are once per operation ID.** A retry with the
-  same ID returns what the operation did, and never acts twice. A `stop`
+- **`new`, `send`, `paste` and `stop` are once per operation ID within one
+  running service.** A retry with the same ID to that service returns what the
+  operation did, and never acts twice. A `stop`
   acts on the session that held the name when it began, never on a later
-  generation that took the name since. Never retry under a new ID: if a reply
-  is lost, ask again with the same one.
+  generation that took the name since. Never retry under a new ID. If a reply
+  is lost, ask again with the same one only as the next point allows.
+- **Operation IDs last only as long as the service that received them.** They
+  are held in memory. After a restart, a retried `new` with an old ID starts
+  the program again. Note the `serve` value from `ls -json` before an
+  operation, and retry only while it is unchanged. If it differs, you didn't
+  note it or you can't read it, don't retry: read the earlier session's durable
+  log (below) and decide from what it shows.
 - **Sessions don't survive a restart of the service, or a reboot.** On
   start, the service reconciles its journal. It lists the sessions an earlier
   service held and never saw end as out of its reach (`unrecovered` in
@@ -289,7 +296,7 @@ exist: once the leader is reaped and the group is empty, its id may be reused.
 | 2 | a flag or argument is wrong |
 | 3 | no session service answers for the root |
 | 4 | no session has that name |
-| 5 | refused as it stands: the name is running, another client controls it, or the operation is still running (ask again with the same ID) |
+| 5 | refused as it stands: the name is running, another client controls it, or the operation is still running (ask the same service again with the same ID: check `serve`) |
 | 6 | the session's program has exited |
 | 7 | stale: the send named a generation or epoch the session no longer has; nothing was written |
 | 8 | unsupported: a `-when-ready` send to a session without a state channel; nothing was written |
