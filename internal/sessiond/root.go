@@ -24,7 +24,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"syscall"
 )
 
@@ -34,7 +36,11 @@ const EnvRoot = "POMAR_SESSION_ROOT"
 // SocketName is the service's socket, in its root.
 const SocketName = "sessions.sock"
 
-// DefaultRoot is $POMAR_SESSION_ROOT, or ~/.local/state/pomar/sessions.
+// DefaultRoot is $POMAR_SESSION_ROOT. Without it, a host that declares
+// ZEO_ROOT uses $ZEO_ROOT/state/pomar/USER/sessions, and any other host uses
+// ~/.local/state/pomar/sessions. A host that declares ZEO_ROOT and has a home
+// root is refused, whether or not the shared one exists: choosing silently would
+// lose sight of a running service and its logs.
 func DefaultRoot() (string, error) {
 	if r := os.Getenv(EnvRoot); r != "" {
 		if !filepath.IsAbs(r) {
@@ -42,11 +48,46 @@ func DefaultRoot() (string, error) {
 		}
 		return filepath.Clean(r), nil
 	}
+	var inHome string
 	home, err := os.UserHomeDir()
-	if err != nil || !filepath.IsAbs(home) {
-		return "", fmt.Errorf("no home directory: set %s", EnvRoot)
+	if err == nil && filepath.IsAbs(home) {
+		inHome = filepath.Join(home, ".local", "state", "pomar", "sessions")
 	}
-	return filepath.Join(home, ".local", "state", "pomar", "sessions"), nil
+	shared := os.Getenv("ZEO_ROOT")
+	if shared == "" {
+		if inHome == "" {
+			return "", fmt.Errorf("no home directory: set %s", EnvRoot)
+		}
+		return inHome, nil
+	}
+	if !filepath.IsAbs(shared) {
+		return "", errors.New("ZEO_ROOT must be an absolute path")
+	}
+	// The account the kernel records, never $USER: one directory per user.
+	account, err := user.LookupId(strconv.Itoa(os.Geteuid()))
+	if err != nil {
+		return "", fmt.Errorf("no account name for this user: set %s: %w", EnvRoot, err)
+	}
+	if name := account.Username; name != filepath.Base(name) || name == "." || name == ".." {
+		return "", fmt.Errorf("account name %q is not a directory name: set %s", name, EnvRoot)
+	}
+	root := filepath.Join(shared, "state", "pomar", account.Username, "sessions")
+	_, sharedErr := os.Lstat(root)
+	if sharedErr != nil && !errors.Is(sharedErr, os.ErrNotExist) {
+		return "", sharedErr
+	}
+	if inHome != "" {
+		if _, err := os.Lstat(inHome); !errors.Is(err, os.ErrNotExist) {
+			if err != nil {
+				return "", err
+			}
+			if sharedErr == nil {
+				return "", fmt.Errorf("both %s and %s exist, so a command without ZEO_ROOT may be using the first: stop its service and move the directory not in use aside, or set %s", inHome, root, EnvRoot)
+			}
+			return "", fmt.Errorf("sessions still live in %s: stop that service and move it to %s, or set %s", inHome, root, EnvRoot)
+		}
+	}
+	return root, nil
 }
 
 // PrepareRoot makes the root if it is missing, mode 0700, and refuses one

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -180,21 +181,33 @@ func serverCmd(args []string, stdout, stderr io.Writer) int {
 const installHelp = `Usage: pomar install -bundle EXTRACTED_DIR [-prefix ABSOLUTE_DIR]
 
 Verify every release file and install an immutable version under PREFIX/releases.
-PREFIX defaults to $HOME/.local/share/pomar. PREFIX/current selects this version;
+PREFIX defaults to $ZEO_ROOT/bin/pomar when ZEO_ROOT is set, and otherwise to
+$HOME/.local/share/pomar. PREFIX/current selects this version;
 previous versions remain available. Add PREFIX/current/bin to PATH.
 No sudo, account, socket, service, provider or data-root changes are made.
 `
+
+// defaultInstallPrefix follows the host's shared root when it declares one.
+// A relative ZEO_ROOT is refused rather than ignored.
+func defaultInstallPrefix() (string, error) {
+	if root := os.Getenv("ZEO_ROOT"); root != "" {
+		if !filepath.IsAbs(root) {
+			return "", errors.New("ZEO_ROOT must be an absolute path")
+		}
+		return filepath.Join(root, "bin", "pomar"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".local", "share", "pomar"), nil
+}
 
 func installCmd(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("install", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	bundle := fs.String("bundle", "", "extracted release directory")
-	home, err := os.UserHomeDir()
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
-	prefix := fs.String("prefix", filepath.Join(home, ".local", "share", "pomar"), "user-owned installation prefix")
+	prefix := fs.String("prefix", "", "user-owned installation prefix")
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -208,6 +221,14 @@ func installCmd(args []string, stdout, stderr io.Writer) int {
 	if os.Geteuid() == 0 {
 		fmt.Fprintln(stderr, "install: use your own account; permanent-service provisioning is separate")
 		return 2
+	}
+	if *prefix == "" {
+		p, err := defaultInstallPrefix()
+		if err != nil {
+			fmt.Fprintln(stderr, "install:", err)
+			return 1
+		}
+		*prefix = p
 	}
 	m, err := distribution.Install(*bundle, *prefix)
 	if err != nil {
