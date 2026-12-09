@@ -147,6 +147,8 @@ case "$1:$2" in
 esac
 STUB
 chmod +x "$scratch/swift-bin/pomar-host"
+# A prefix assignment before a shell function can outlive the call; restore the valid scratch.
+export TMPDIR="$scratch"
 fixture_make swift-sign > "$scratch/sign.log" 2>&1 || fail 'correct host signing identifier rejected'
 if POMAR_FIXTURE_HOST_IDENTIFIER=io.github.rodriveracom.pomar fixture_make swift-sign > "$scratch/wrong-sign.log" 2>&1; then
     fail 'wrong host signing identifier accepted'
