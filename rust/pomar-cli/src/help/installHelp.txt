@@ -1,0 +1,6 @@
+Usage: pomar install -bundle EXTRACTED_DIR [-prefix ABSOLUTE_DIR]
+
+Verify every release file and install an immutable version under PREFIX/releases.
+PREFIX defaults to $HOME/.local/share/pomar. PREFIX/current selects this version;
+previous versions remain available. Add PREFIX/current/bin to PATH.
+No sudo, account, socket, service, provider or data-root changes are made.

@@ -1,0 +1,27 @@
+Pomar — isolated Linux jobs and development seats on Apple silicon
+
+Usage: pomar COMMAND [OPTIONS]
+
+Everyday commands:
+  run       Start a job: pomar run -id build-1 -class CLASS -- COMMAND
+  status    Show manager capacity and admission limits
+  jobs      List attempts
+  logs      Read a completed job's log: pomar logs -id build-1
+  seats     List declared development seats
+  seat      Inspect, start, stop or attach to a declared seat
+  doctor    Check this client, bundled tools and an explicit manager socket
+  health    Explain manager response, current room and unknowns (add -json)
+  version   Print client version and source commit
+
+Installation and development owners:
+  install   Verify and install an extracted release in a user-owned prefix
+  upgrade   Check, upgrade or roll back an already provisioned service
+  server    Prepare a base/kernel or start a foreground development manager
+
+Set POMAR_SOCKET to the control socket supplied by your host owner.
+No socket or data root is guessed. Options go before positional arguments.
+Job admission is not completion: retrieve the result and verify its signature.
+
+More: pomar help all | pomar help server | pomar help install | pomar help upgrade
+Agents and scripts: pomar help -json (commands, exit codes, the loop); see AGENTS.md
+Docs: https://github.com/rodriveracom/pomar/tree/main/docs

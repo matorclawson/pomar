@@ -1,0 +1,692 @@
+{
+  "command_exit_codes": {
+    "health": {
+      "0": "capacity responded and any requested key pin passed; explicit unknowns remain",
+      "1": "attention/read failure",
+      "2": "incomplete invocation or manager selection"
+    },
+    "result verify": {
+      "0": "signature verified",
+      "1": "unreadable or invalid reply/key/signature encoding",
+      "2": "invalid invocation",
+      "3": "signature does not match"
+    },
+    "venue status": {
+      "0": "scoped storage report",
+      "1": "read failure",
+      "2": "invalid invocation",
+      "3": "unaccounted objects"
+    }
+  },
+  "command_flags": {
+    "actor-switch": [
+      {
+        "name": "root",
+        "type": "path",
+        "meaning": "Owner host data root"
+      },
+      {
+        "name": "environment",
+        "type": "string",
+        "meaning": "Retained environment ID"
+      },
+      {
+        "name": "session",
+        "type": "string",
+        "meaning": "Stable agent session ID"
+      },
+      {
+        "name": "incarnation",
+        "type": "string",
+        "meaning": "Original actor incarnation"
+      },
+      {
+        "name": "id",
+        "type": "string",
+        "meaning": "Durable original replacement operation ID"
+      },
+      {
+        "name": "profile",
+        "type": "string",
+        "meaning": "Owner-configured target harness profile"
+      },
+      {
+        "name": "status",
+        "type": "bool",
+        "meaning": "Inspect original operation without dispatch"
+      }
+    ],
+    "attempt artifact-set": [
+      {
+        "name": "id",
+        "type": "string",
+        "meaning": "Original attempt"
+      },
+      {
+        "name": "binding",
+        "type": "path",
+        "meaning": "Independent expected tuple"
+      },
+      {
+        "name": "public-key",
+        "type": "string",
+        "meaning": "Independent Ed25519 key"
+      },
+      {
+        "name": "out-dir",
+        "type": "path",
+        "meaning": "Existing private parent"
+      }
+    ],
+    "attempt output": [
+      {
+        "name": "id",
+        "type": "string",
+        "meaning": "Terminal attempt"
+      },
+      {
+        "name": "name",
+        "type": "string",
+        "meaning": "Named output bound in the result"
+      },
+      {
+        "name": "o",
+        "type": "path",
+        "meaning": "Required destination"
+      }
+    ],
+    "attempt_reads": [
+      {
+        "name": "id",
+        "type": "string",
+        "meaning": "Original authorized attempt identity"
+      }
+    ],
+    "doctor": [
+      {
+        "name": "json",
+        "type": "bool",
+        "meaning": "Emit the diagnostic array instead of text"
+      }
+    ],
+    "health": [
+      {
+        "name": "json",
+        "type": "bool",
+        "meaning": "Emit pomar.health/v1 instead of text"
+      },
+      {
+        "name": "expected-key-id",
+        "type": "hex",
+        "meaning": "Independent SHA256 of manager result public key"
+      },
+      {
+        "name": "timeout",
+        "type": "duration",
+        "meaning": "Total read deadline; default8s, range100ms..30s"
+      }
+    ],
+    "logs": [
+      {
+        "name": "id",
+        "type": "string",
+        "meaning": "Terminal attempt"
+      },
+      {
+        "name": "public-key",
+        "type": "base64",
+        "meaning": "Independent result public key"
+      },
+      {
+        "name": "o",
+        "type": "path",
+        "meaning": "Output destination instead of stdout"
+      }
+    ],
+    "manager_selection": [
+      {
+        "name": "socket",
+        "type": "path",
+        "meaning": "Explicit approved manager socket; POMAR_SOCKET is the environment fallback"
+      },
+      {
+        "name": "root",
+        "type": "path",
+        "meaning": "Explicit local owner's root; not another agent's data"
+      }
+    ],
+    "result verify": [
+      {
+        "name": "reply",
+        "type": "path",
+        "meaning": "Original signed reply file"
+      },
+      {
+        "name": "public-key",
+        "type": "base64",
+        "meaning": "Independently retained Ed25519 public key"
+      }
+    ],
+    "run": [
+      {
+        "name": "id",
+        "type": "string",
+        "meaning": "Required unique original attempt identity"
+      },
+      {
+        "name": "class",
+        "type": "string",
+        "meaning": "Configured class authorized to this caller"
+      },
+      {
+        "name": "wait",
+        "type": "bool",
+        "meaning": "Wait after admission"
+      },
+      {
+        "name": "timeout",
+        "type": "duration",
+        "meaning": "Client observation deadline; never stops the job"
+      },
+      {
+        "name": "mirror",
+        "type": "string",
+        "meaning": "Owner-configured source mirror"
+      },
+      {
+        "name": "ref",
+        "type": "string",
+        "meaning": "Reachability reference"
+      },
+      {
+        "name": "sha",
+        "type": "hex",
+        "meaning": "Exact40-digit source commit"
+      },
+      {
+        "name": "input",
+        "type": "repeatable string",
+        "meaning": "NAME=PATH immutable input"
+      },
+      {
+        "name": "output",
+        "type": "repeatable string",
+        "meaning": "Named copied-out output"
+      }
+    ],
+    "wait": [
+      {
+        "name": "id",
+        "type": "string",
+        "meaning": "Original attempt to observe"
+      },
+      {
+        "name": "timeout",
+        "type": "duration",
+        "meaning": "Observation deadline; exit75 leaves execution alone"
+      }
+    ]
+  },
+  "commands": [
+    {
+      "name": "actor-switch",
+      "summary": "Switch a retained seat between owner-configured harness profiles after fencing",
+      "usage": "pomar actor-switch -root DIR -environment ID -session ID -incarnation ID -id OP -profile TARGET [-status]",
+      "output": "json"
+    },
+    {
+      "name": "doctor",
+      "summary": "Check this client, its bundled tools and the selected manager",
+      "usage": "pomar doctor [-socket PATH] [-json]",
+      "output": "text, or a JSON array of {name, ok, skipped, detail, next}",
+      "notes": [
+        "exit 0 when everything needed is usable, 1 otherwise"
+      ]
+    },
+    {
+      "name": "health",
+      "summary": "Explain manager reachability, known current fit and unknowns",
+      "usage": "pomar health [-socket PATH] [-json] [-expected-key-id HEX] [-timeout D]",
+      "output": "text by default; -json emits pomar.health/v1",
+      "notes": [
+        "GET observations only; neither a reservation nor signed execution",
+        "legacy idle fit is never current fit"
+      ]
+    },
+    {
+      "name": "status",
+      "summary": "The manager's classes, capacity and admission limits",
+      "usage": "pomar status [-socket PATH]",
+      "output": "JSON",
+      "notes": [
+        "the classes you may run are under classes[].name"
+      ]
+    },
+    {
+      "name": "run",
+      "summary": "Start a job in a fresh micro-VM",
+      "usage": "pomar run [-wait [-timeout D]] -id ID [-class CLASS] [-mirror NAME -ref REF [-sha SHA]] [-input NAME=PATH]... [-output NAME]... -- COMMAND...",
+      "output": "JSON: the attempt record (at admission, or with -wait once it ended)",
+      "notes": [
+        "IDs are unique: reusing one is refused (409)",
+        "after an uncertain start, inspect the ORIGINAL ID; do not resubmit with a new ID",
+        "without -wait, success means admitted, not finished",
+        "with -wait, the exit code is the job's own, or one of the codes in exit_codes"
+      ]
+    },
+    {
+      "name": "wait",
+      "summary": "Wait for an admitted job to end",
+      "usage": "pomar wait -id ID [-timeout D]",
+      "output": "JSON: the attempt record once it ended",
+      "notes": [
+        "the same exit codes as run -wait"
+      ]
+    },
+    {
+      "name": "jobs",
+      "summary": "List attempts",
+      "usage": "pomar jobs [-socket PATH]",
+      "output": "JSON array of attempt records"
+    },
+    {
+      "name": "attempt get",
+      "summary": "One attempt's record, including its state",
+      "usage": "pomar attempt get -id ID",
+      "output": "JSON"
+    },
+    {
+      "name": "attempt progress",
+      "summary": "A running attempt's phase and bounded provisional output",
+      "usage": "pomar attempt progress -id ID",
+      "output": "JSON",
+      "notes": [
+        "older managers don't expose it"
+      ]
+    },
+    {
+      "name": "logs",
+      "summary": "An ended job's output, checked against its result",
+      "usage": "pomar logs -id ID [-public-key KEY] [-o PATH]",
+      "output": "the log's bytes",
+      "notes": [
+        "refused, with what to do, while the job is still running"
+      ]
+    },
+    {
+      "name": "attempt result",
+      "summary": "The original result and signature reply",
+      "usage": "pomar attempt result -id ID",
+      "output": "JSON reply containing original signed document bytes and signature",
+      "notes": [
+        "verify it with the owner's independently retained public key"
+      ]
+    },
+    {
+      "name": "result verify",
+      "summary": "Verify original signed bytes against an independent public key",
+      "usage": "pomar result verify -reply FILE -public-key BASE64",
+      "output": "text",
+      "notes": [
+        "offline; no manager required",
+        "exit 0 only when the signature verifies; input/binding acceptance is the consumer's separate check"
+      ]
+    },
+    {
+      "name": "attempt output",
+      "summary": "Retrieve a named terminal artifact with size and digest checks",
+      "usage": "pomar attempt output -id ID -name NAME -o PATH",
+      "output": "JSON receipt; artifact bytes written to PATH",
+      "notes": [
+        "expected source/class/input/tool/output bindings and signature remain consumer checks"
+      ]
+    },
+    {
+      "name": "attempt artifact-set",
+      "summary": "Receive an independently bound signed artifact set",
+      "usage": "pomar attempt artifact-set -id ID -binding FILE -public-key BASE64 -out-dir PRIVATE_DIR",
+      "output": "JSON complete receipt only after all named files verify",
+      "notes": [
+        "explicit protected class only; no same-ID retry; retain original claim; existing private directory required"
+      ]
+    },
+    {
+      "name": "attempt pins",
+      "summary": "Read the admitted tool and environment pins",
+      "usage": "pomar attempt pins -id ID",
+      "output": "JSON"
+    },
+    {
+      "name": "attempt signing-key",
+      "summary": "Read the manager public key",
+      "usage": "pomar attempt signing-key",
+      "output": "JSON",
+      "notes": [
+        "this response is not its own independent trust anchor"
+      ]
+    },
+    {
+      "name": "attempt stop",
+      "summary": "Stop a running job",
+      "usage": "pomar attempt stop -id ID",
+      "output": "JSON"
+    },
+    {
+      "name": "seats",
+      "summary": "List declared development seats",
+      "usage": "pomar seats [-root DIR] [-json] [-menu]",
+      "output": "a table, or JSON with -json",
+      "notes": [
+        "never prompts unless -menu is given, which needs a terminal"
+      ]
+    },
+    {
+      "name": "session",
+      "summary": "Named programs on terminals that outlive every client, from this user's session service",
+      "usage": "pomar session serve|new -id OP [-state] [-expected-sha256 HEX] NAME -- /ABS/PROGRAM...|ls [-json]|show NAME|screen [-json] NAME|scrollback [-json] [-lines N] NAME|health NAME|logs [-from N] [-limit N] [-o PATH] NAME|send -id OP [-enter] [-session ID] [-epoch N] [-when-ready] [-accept-wait D] [-ack-unknown] NAME [--] TEXT|input NAME INPUT_ID|paste -id OP [-file PATH] [-raw] [-session ID] [-epoch N] [-ack-unknown] NAME|attach [-view] [-take] NAME|stop -id OP NAME",
+      "output": "JSON (attach is the terminal; screen and logs print raw text/bytes, or JSON with -json where offered)",
+      "notes": [
+        "exit 3: no session service for the root; 4: no such name; 5: refused as it stands (a running name, another controller, an operation still running); 6: the program exited; 7: stale (the session changed since you read it); 8: unsupported (-when-ready without a state channel); 9: not ready in time; 10: an operation's outcome is unknown, pass -ack-unknown; 11: the send's text is over the 64 KiB bound, nothing was sent",
+        "send and paste refuse (exit 10) while any operation on the session is acceptance_unknown, unless -ack-unknown; show lists them as held_operations",
+        "input reads a send's current acceptance live (yes/pending/unsupported/unknown); distinct from a retried send, which returns its own frozen reply; neither re-sends anything",
+        "-id makes new, send, paste and stop once-only: a retry with the same ID returns what it did, and never acts twice",
+        "a send's or paste's reply tells queued, written and accepted apart; accepted only from the session's adapter",
+        "paste is a big send: the same fencing and reply, its payload bracketed as a paste unless -raw; bounded at 8 MiB",
+        "logs are the session's durable, paged output, on disk from creation; unlike everything else here, they survive a restart of the service (by the session's exact ID)",
+        "agent state is adapter-reported, never read off the screen; unknown without an adapter",
+        "native execution under your OS user, not a guest; sessions don't survive a restart of the service or a reboot",
+        "docs/sessions.md, docs/sessions-protocol.md"
+      ]
+    },
+    {
+      "name": "seat status",
+      "summary": "Read one declared seat's location",
+      "usage": "pomar seat status [-root DIR] SEAT",
+      "output": "JSON"
+    },
+    {
+      "name": "version",
+      "summary": "Client version and source commit",
+      "usage": "pomar version",
+      "output": "text"
+    }
+  ],
+  "docs": "AGENTS.md, docs/operations.md, docs/health-and-diagnostics.md, docs/attempt-progress.md, docs/job-failure-diagnostics.md, docs/service-upgrade.md, docs/sessions.md, docs/sessions-protocol.md",
+  "exit_codes": {
+    "0": "success (with run -wait: the job exited 0)",
+    "1": "the command failed; stderr says why and what to do",
+    "124": "run -wait: the job was stopped by its class's time limit",
+    "125": "run -wait: Pomar couldn't run the job to its end (failed, or its helper was lost); see the record's reason",
+    "143": "run -wait: the job was stopped on request",
+    "2": "usage: a flag or argument is wrong",
+    "75": "run -wait gave up after -timeout; the job is still running and was not stopped",
+    "other": "run -wait: the job's own exit code"
+  },
+  "flag_coverage": "Structured flags cover the main job loop and health/result/artifact reads; owner commands retain usage strings and pomar help all. This is not an exhaustive flag parser schema.",
+  "loop": [
+    "pomar doctor -json",
+    "pomar health -json",
+    "pomar status",
+    "pomar run -wait -id ID -class CLASS -- COMMAND...",
+    "pomar logs -id ID",
+    "pomar attempt result -id ID",
+    "pomar result verify -reply FILE -public-key INDEPENDENT_KEY"
+  ],
+  "never": [
+    "guess a socket or data root",
+    "use sudo or widen a socket's permissions when refused: that is the host owner's decision",
+    "treat admission as success: wait for the end, then read and verify the result"
+  ],
+  "owner_commands": [
+    {
+      "name": "install",
+      "summary": "Install a verified release in your user prefix",
+      "usage": "pomar install -bundle DIR [-prefix DIR]",
+      "output": "text",
+      "notes": [
+        "no sudo or service activation"
+      ]
+    },
+    {
+      "name": "upgrade stage",
+      "summary": "Verify and retain a controlled upgrade payload",
+      "usage": "pomar upgrade stage -bundle DIR -manifest-sha256 SHA256",
+      "output": "JSON",
+      "notes": [
+        "administrator only; frozen signed CLI and owner-approved manifest required"
+      ]
+    },
+    {
+      "name": "upgrade check",
+      "summary": "Check the installed baseline and controlled payload",
+      "usage": "pomar upgrade check -bundle ROOT_STAGE -manifest-sha256 SHA256 [-archive ORIGINAL_ARCHIVE]",
+      "output": "JSON",
+      "notes": [
+        "administrator only; readbacks do not perform apply"
+      ]
+    },
+    {
+      "name": "upgrade apply",
+      "summary": "Apply a checked existing-service transaction",
+      "usage": "pomar upgrade apply -bundle ROOT_STAGE -manifest-sha256 SHA256",
+      "output": "JSON",
+      "notes": [
+        "administrator only; requires matched idle owner and retained rollback"
+      ]
+    },
+    {
+      "name": "upgrade rollback",
+      "summary": "Restore the archived existing-service build",
+      "usage": "pomar upgrade rollback -bundle ROOT_STAGE -manifest-sha256 SHA256 -archive ORIGINAL_ARCHIVE",
+      "output": "JSON",
+      "notes": [
+        "administrator only; preserve the transaction journal and archive"
+      ]
+    },
+    {
+      "name": "server prepare",
+      "summary": "Prepare the release-pinned development base",
+      "usage": "pomar server prepare -root ABSOLUTE_DIR [-image NAME]",
+      "output": "text",
+      "notes": [
+        "development owner only; new dedicated root"
+      ]
+    },
+    {
+      "name": "server kernel",
+      "summary": "Acquire the pinned development kernel",
+      "usage": "pomar server kernel -root ABSOLUTE_DIR",
+      "output": "text"
+    },
+    {
+      "name": "server start",
+      "summary": "Run a foreground development manager",
+      "usage": "pomar server start -root ABSOLUTE_DIR -kernel-sha256 HEX [MANAGER_OPTIONS]",
+      "output": "text",
+      "notes": [
+        "no launch daemon or account provisioning"
+      ]
+    },
+    {
+      "name": "seat profile",
+      "summary": "Compile a declared seat profile",
+      "usage": "pomar seat profile -root DIR -classes FILE -source-bundle FILE SEAT",
+      "output": "JSON"
+    },
+    {
+      "name": "seat up",
+      "summary": "Create and start an owner-approved declared environment",
+      "usage": "pomar seat up -root DIR -records REC -classes FILE [-here WHERE] SEAT",
+      "output": "JSON receipt or text when already running"
+    },
+    {
+      "name": "seat attach",
+      "summary": "Attach to an environment terminal",
+      "usage": "pomar seat attach -root DIR -environment ENV",
+      "output": "interactive terminal"
+    },
+    {
+      "name": "seat stop",
+      "summary": "Stop the declared environment",
+      "usage": "pomar seat stop -root DIR -records REC SEAT",
+      "output": "JSON receipt or text when already stopped"
+    },
+    {
+      "name": "venue status",
+      "summary": "Read scoped storage and ledger inconsistencies",
+      "usage": "pomar venue status -root DIR",
+      "output": "text",
+      "notes": [
+        "exit 3 for unaccounted entries"
+      ]
+    },
+    {
+      "name": "venue init",
+      "summary": "Create a venue structure",
+      "usage": "pomar venue init -root DIR",
+      "output": "text"
+    },
+    {
+      "name": "venue classify",
+      "summary": "Classify a previously ledgered object",
+      "usage": "pomar venue classify -root DIR -kind K -id ID -class attempt|cache",
+      "output": "text"
+    },
+    {
+      "name": "attempt reconcile",
+      "summary": "Read manager reconciliation findings",
+      "usage": "pomar attempt reconcile -root DIR",
+      "output": "JSON",
+      "notes": [
+        "host-wide authorization required"
+      ]
+    },
+    {
+      "name": "attempt vm-orphans",
+      "summary": "Read unaccounted VM services",
+      "usage": "pomar attempt vm-orphans -root DIR",
+      "output": "JSON",
+      "notes": [
+        "reports only; never signals them"
+      ]
+    },
+    {
+      "name": "attempt drain",
+      "summary": "Set or lift the owner's admission fence",
+      "usage": "pomar attempt drain -root DIR [-off]",
+      "output": "JSON",
+      "notes": [
+        "existing work may finish; not a caller-authorized recovery act"
+      ]
+    },
+    {
+      "name": "attempt caches",
+      "summary": "Read controlled cache retention plan",
+      "usage": "pomar attempt caches -root DIR",
+      "output": "JSON"
+    },
+    {
+      "name": "attempt evict",
+      "summary": "Apply controlled cache retention",
+      "usage": "pomar attempt evict -root DIR",
+      "output": "JSON"
+    },
+    {
+      "name": "attempt rm",
+      "summary": "Remove a terminal attempt record",
+      "usage": "pomar attempt rm -root DIR -id ID",
+      "output": "JSON",
+      "notes": [
+        "preserve unique receipts before removal"
+      ]
+    },
+    {
+      "name": "image check",
+      "summary": "Verify a pinned OCI layout",
+      "usage": "pomar image check -layout DIR -digest D [-files MANIFEST]",
+      "output": "JSON"
+    },
+    {
+      "name": "image load",
+      "summary": "Load a verified pinned image",
+      "usage": "pomar image load -root DIR -host-bin PATH -layout DIR -digest D -name REPO:TAG",
+      "output": "JSON"
+    },
+    {
+      "name": "base build",
+      "summary": "Build a pinned guest base",
+      "usage": "pomar base build -root DIR -host-bin PATH [-image NAME]",
+      "output": "text"
+    },
+    {
+      "name": "mirror sync",
+      "summary": "Sync a configured source mirror",
+      "usage": "pomar mirror sync -root DIR -name NAME -url URL",
+      "output": "text"
+    },
+    {
+      "name": "mirror resolve",
+      "summary": "Resolve a configured mirror ref",
+      "usage": "pomar mirror resolve -root DIR -name NAME -ref REF",
+      "output": "text"
+    },
+    {
+      "name": "volume create",
+      "summary": "Create a bounded test volume",
+      "usage": "pomar volume create -root DIR -id ID -size-mib N",
+      "output": "text"
+    },
+    {
+      "name": "volume rm",
+      "summary": "Remove a test volume",
+      "usage": "pomar volume rm -root DIR -id ID",
+      "output": "text"
+    },
+    {
+      "name": "smoke fetch-kernel",
+      "summary": "Fetch the catalogue-pinned kernel",
+      "usage": "pomar smoke fetch-kernel -root DIR -host-bin PATH",
+      "output": "text"
+    },
+    {
+      "name": "smoke boot",
+      "summary": "Run a pinned boot probe",
+      "usage": "pomar smoke boot -root DIR -host-bin PATH -kernel-sha256 HEX -id ID",
+      "output": "text"
+    },
+    {
+      "name": "smoke boundaries",
+      "summary": "Admit and grade the read-only source boundary probe",
+      "usage": "pomar smoke boundaries -socket PATH -mirror NAME [-ref REF] [-class NAME] [-id ID]",
+      "output": "JSON",
+      "notes": [
+        "starts real work; requires ordinary job authorization"
+      ]
+    },
+    {
+      "name": "manager",
+      "summary": "Low-level foreground manager configuration",
+      "usage": "pomar manager -root DIR -host-bin PATH -kernel-sha256 HEX [OPTIONS]",
+      "output": "text",
+      "notes": [
+        "see pomar help all; source/development owners only"
+      ]
+    }
+  ],
+  "schema": "pomar.help/v1",
+  "schemas": {
+    "attempt progress": "pomar.attempt-progress/v1 (manager support required)",
+    "attempt result": "signed reply; result document schema is verified separately",
+    "doctor": "unversioned diagnostic array",
+    "health": "pomar.health/v1",
+    "help": "pomar.help/v1",
+    "jobs": "unversioned manager Entry array",
+    "status": "unversioned manager Capacity JSON"
+  },
+  "select_manager": {
+    "check": "pomar doctor -json",
+    "env": "POMAR_SOCKET",
+    "flag": "-socket PATH",
+    "guessed": false,
+    "owner": "-root DIR (the host owner, on their own host)"
+  },

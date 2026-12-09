@@ -1,0 +1,81 @@
+usage:
+  pomar version
+  pomar actor-switch -root DIR -environment ID -session ID -incarnation ID -id OP -profile TARGET [-status]
+                                    replace a retained seat harness after fencing; inspect original with -status
+  pomar seats [-root DIR] [-json] [-menu]  list the declared seats; -menu offers a numbered pick
+  pomar session serve|new|ls|show|screen|send|attach|stop ...
+                                    named programs on terminals that outlive every client; "pomar session" for its usage
+  pomar seat status [-root DIR] SEAT
+                                    one seat's declaration and location, as JSON
+  pomar seat attach [-root DIR] -environment ENV
+                                    the seat environment's interactive terminal; Ctrl-b d detaches
+  pomar seat profile [-root DIR] -classes FILE -source-bundle FILE SEAT
+                                    the seat's compiled profile, for the host's configuration
+  pomar seat up [-root DIR] -records REC -classes FILE [-here WHERE] SEAT
+                                    create and start the seat's environment where its location says
+  pomar seat stop [-root DIR] -records REC SEAT
+  pomar venue status [-root DIR]    fill, open ledgered objects, unaccounted entries (exit 3)
+  pomar venue init [-root DIR]      create the structure directories (idempotent)
+  pomar venue classify [-root DIR] -kind K -id ID -class attempt|cache
+                                    class an object ledgered before classes existed
+  pomar manager [-root DIR] -host-bin PATH -kernel-sha256 HEX [-shim-bin PATH]
+                [-class-name NAME -class-vcpu N -class-memory-mib M -class-disk-peak-gib G -class-concurrency N]
+                [-class-time-limit D] [-budget-vcpu N -budget-memory-gib G]
+                [-ctl-socket PATH] [-sign-results] [-mirror-url NAME=URL]... [-class-job-user] [-class-npm [-class-npm-lock PATH]] [-class-image NAME]
+                [-classes-file PATH] (replaces the class-* flags; explicit callers and source mirrors per class)
+                [-class-allow NAME=USER[,USER...]]...
+                                    with -shim-bin, attempts with a source get the Go module proxy
+                                    supervise helpers; reconcile on start; serve the socket
+  pomar attempt start [-root DIR | -socket PATH] -id ID [-class NAME] [-mirror NAME -ref REF [-sha SHA] | -mirror NAME -sha SHA -base-sha SHA] [-git] [-readonly-source] [-input NAME=PATH]... [-output NAME]...] -- CMD...
+                                    with a mirror, REF is pinned to a commit SHA at admission; with -sha, to exactly
+                                    that commit, which must be in REF's history (refused otherwise)
+                                    -sha with -base-sha (and -git): exactly that head, with history back to the base;
+                                    both must be commits the mirror has (a pull request's head is one)
+                                    -output: a file the command leaves at /pomar/outputs/NAME, copied out when it exits
+                                    -readonly-source: /work stays root-owned and not writable by the job
+  pomar base build [-root DIR] -host-bin PATH [-image NAME]
+                                    unpack the pinned image once into a read-only base rootfs
+  pomar image check -layout DIR -digest D [-files MANIFEST [-files-root DIR]]
+  pomar image load [-root DIR] -host-bin PATH -layout DIR -digest D -name REPO:TAG [-files MANIFEST [-files-root DIR]]
+  pomar image load [-root DIR] -host-bin PATH -layout DIR -catalogue NAME [-files MANIFEST [-files-root DIR]]
+                                    an OCI image layout, pinned by its linux/arm64 manifest digest D: every blob
+                                    by hash, the platform, the diff IDs, no credential files or Env; load stages
+                                    a checked copy and loads that into the image store
+                                    -files: a sha256sum manifest; each file must be a regular file with exactly
+                                    those bytes in the image's final filesystem (relative paths under -files-root)
+  pomar mirror sync [-root DIR] -name NAME -url URL
+  pomar mirror resolve [-root DIR] -name NAME -ref REF
+  pomar attempt list|reconcile|vm-orphans [-root DIR]
+                                    vm-orphans: VM services no live attempt accounts for (reported, never signalled)
+  pomar attempt get|stop|rm|result [-root DIR | -socket PATH] -id ID
+  pomar attempt progress [-root DIR | -socket PATH] -id ID
+                                    read current phase, bounded provisional output and registry activity
+                                    result: the attempt's result document and signature
+  pomar attempt log [-root DIR | -socket PATH] -id ID [-o PATH]
+                                    an ended attempt's output log, checked against its recorded sha256
+                                    (capped; says so on stderr when truncated)
+  pomar attempt drain [-root DIR] [-off]
+                                    the owner sets (or with -off lifts) the drain: new starts are refused
+                                    (draining) while live attempts finish; capacity shows it
+  pomar attempt pins [-root DIR | -socket PATH] -id ID
+                                    the pins document, the same bytes the guest reads at /pomar/pins.json
+  pomar attempt output [-root DIR | -socket PATH] -id ID -name NAME -o PATH
+  pomar attempt artifact-set [-root DIR | -socket PATH] -id ID -binding FILE -public-key BASE64 -out-dir PRIVATE_DIR
+                                    write a copied-out output to PATH, checked against its recorded sha256
+  pomar attempt signing-key [-root DIR | -socket PATH]
+                                    the public key the manager signs results with
+  pomar result verify -reply FILE -public-key BASE64
+                                    exit 0 only if the result verifies against the pinned key
+  pomar attempt capacity [-root DIR] the job class, slots, space and how many fit when idle
+  pomar attempt caches|evict [-root DIR]
+                                    cache budgets and planned evictions; evict applies them
+  pomar volume create [-root DIR] -id ID -size-mib N
+                                    a bounded APFS volume from a sparse image, for tests
+  pomar volume rm [-root DIR] -id ID
+  pomar smoke fetch-kernel [-root DIR] -host-bin PATH
+  pomar smoke boot [-root DIR] -host-bin PATH -kernel-sha256 HEX -id ID
+  pomar smoke boundaries [-root DIR | -socket PATH] -mirror NAME [-ref REF] [-class NAME] [-id ID]
+                                    run the boundary probe as a job with a read-only source; grade it on
+                                    the host; exit 0 only if all four checks pass
+
+The data root comes from -root or POMAR_DATA_ROOT. It has no default.

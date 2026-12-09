@@ -1,0 +1,104 @@
+[
+  {
+    "id": "linux-arm64",
+    "platform": {
+      "os": "linux",
+      "architecture": "arm64"
+    },
+    "role": "image"
+  },
+  {
+    "id": "linux-arm64-v8",
+    "platform": {
+      "os": "linux",
+      "architecture": "arm64",
+      "variant": "v8"
+    },
+    "role": "image"
+  },
+  {
+    "id": "linux-arm64-empty-variant",
+    "platform": {
+      "os": "linux",
+      "architecture": "arm64",
+      "variant": ""
+    },
+    "role": "image"
+  },
+  {
+    "id": "linux-arm64-v9",
+    "platform": {
+      "os": "linux",
+      "architecture": "arm64",
+      "variant": "v9"
+    },
+    "role": "unsupported"
+  },
+  {
+    "id": "unknown-pair",
+    "platform": {
+      "os": "unknown",
+      "architecture": "unknown"
+    },
+    "role": "attestation"
+  },
+  {
+    "id": "unknown-pair-with-variant",
+    "platform": {
+      "os": "unknown",
+      "architecture": "unknown",
+      "variant": "v8"
+    },
+    "role": "attestation"
+  },
+  {
+    "id": "unknown-os-only",
+    "platform": {
+      "os": "unknown",
+      "architecture": "arm64"
+    },
+    "role": "unsupported"
+  },
+  {
+    "id": "unknown-arch-only",
+    "platform": {
+      "os": "linux",
+      "architecture": "unknown"
+    },
+    "role": "unsupported"
+  },
+  {
+    "id": "other-os",
+    "platform": {
+      "os": "darwin",
+      "architecture": "arm64"
+    },
+    "role": "unsupported"
+  },
+  {
+    "id": "other-arch",
+    "platform": {
+      "os": "linux",
+      "architecture": "amd64"
+    },
+    "role": "unsupported"
+  },
+  {
+    "id": "case-sensitive",
+    "platform": {
+      "os": "Linux",
+      "architecture": "arm64"
+    },
+    "role": "unsupported"
+  },
+  {
+    "id": "absent",
+    "platform": null,
+    "role": "unsupported"
+  },
+  {
+    "id": "empty",
+    "platform": {},
+    "role": "unsupported"
+  }
+]

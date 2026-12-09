@@ -1,0 +1,75 @@
+[
+  {
+    "id": "distribution",
+    "text": "ID=alpine\nVERSION_ID=\"3.21\"\nPRETTY_NAME=\"Alpine Linux\"\nVERSION_CODENAME=edge",
+    "expected_hex": {
+      "ID": "616c70696e65",
+      "VERSION_ID": "332e3231",
+      "PRETTY_NAME": "416c70696e65204c696e7578",
+      "VERSION_CODENAME": "65646765"
+    }
+  },
+  {
+    "id": "ignored",
+    "text": "NAME=other\nid=lower\n#ID=comment\nID\nID =spaced\n",
+    "expected_hex": {}
+  },
+  {
+    "id": "last-entry-wins",
+    "text": "ID=old\nVERSION_ID=1\nID=new\n",
+    "expected_hex": {
+      "ID": "6e6577",
+      "VERSION_ID": "31"
+    }
+  },
+  {
+    "id": "trim-line-edges",
+    "text": "\u2003PRETTY_NAME=  A=B\u2003\r\n",
+    "expected_hex": {
+      "PRETTY_NAME": "2020413d42"
+    }
+  },
+  {
+    "id": "trim-quote-set",
+    "text": "ID='\"distro\"'\nVERSION_ID='''\n",
+    "expected_hex": {
+      "ID": "64697374726f",
+      "VERSION_ID": ""
+    }
+  },
+  {
+    "id": "literal-value",
+    "text": "PRETTY_NAME=\"a\\nb #literal\"\n",
+    "expected_hex": {
+      "PRETTY_NAME": "615c6e6220236c69746572616c"
+    }
+  },
+  {
+    "id": "empty-value",
+    "text": "ID=\n",
+    "expected_hex": {
+      "ID": ""
+    }
+  },
+  {
+    "id": "invalid-value-bytes",
+    "input_hex": "2049443d22ff8022200a",
+    "expected_hex": {
+      "ID": "ff80"
+    }
+  },
+  {
+    "id": "terminal-invalid-after-space",
+    "input_hex": "49443d7820ff",
+    "expected_hex": {
+      "ID": "7820ff"
+    }
+  },
+  {
+    "id": "unicode-space-after-invalid",
+    "input_hex": "49443d7820ffe28083",
+    "expected_hex": {
+      "ID": "7820ff"
+    }
+  }
+]
