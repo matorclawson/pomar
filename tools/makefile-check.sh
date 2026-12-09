@@ -84,27 +84,29 @@ for tool in gofmt codesign shasum file strip; do
 done
 chmod +x "$fake/"*
 snapshot() { find "$fixture" -type f -exec cksum {} \; | sort; }
+# Every case below sets its own inputs in a subshell; this is the environment each one must leave untouched.
+baseline_env=$(env | LC_ALL=C sort)
 snapshot > "$scratch/before"
-HYGIENE_DENYLIST= HYGIENE_REQUIRE=0 POMAR_SOCKET= POMAR_DEV_ROOT= POMAR_KERNEL_SHA256= VERSION= RELEASE_OUT= \
-    fixture_make doctor > "$scratch/doctor.log" 2>&1 || { cat "$scratch/doctor.log"; fail 'healthy fixture doctor failed'; }
+(HYGIENE_DENYLIST= HYGIENE_REQUIRE=0 POMAR_SOCKET= POMAR_DEV_ROOT= POMAR_KERNEL_SHA256= VERSION= RELEASE_OUT= \
+    fixture_make doctor) > "$scratch/doctor.log" 2>&1 || { cat "$scratch/doctor.log"; fail 'healthy fixture doctor failed'; }
 snapshot > "$scratch/after"
 cmp "$scratch/before" "$scratch/after" >/dev/null || fail 'doctor changed checkout or Git files'
 grep -q 'PASS hooks' "$scratch/doctor.log" || fail 'doctor missed installed hook'
-if POMAR_FIXTURE_GO=go1.26.0 fixture_make doctor > "$scratch/wrong-go.log" 2>&1; then fail 'wrong Go line accepted'; fi
+if (POMAR_FIXTURE_GO=go1.26.0 fixture_make doctor) > "$scratch/wrong-go.log" 2>&1; then fail 'wrong Go line accepted'; fi
 grep -q 'FIX  Go:' "$scratch/wrong-go.log" || fail 'wrong Go line lacks repair guidance'
-if POMAR_FIXTURE_SWIFT=6.1.0 fixture_make doctor > "$scratch/wrong-swift.log" 2>&1; then fail 'old Swift accepted'; fi
+if (POMAR_FIXTURE_SWIFT=6.1.0 fixture_make doctor) > "$scratch/wrong-swift.log" 2>&1; then fail 'old Swift accepted'; fi
 grep -q 'FIX  Swift:' "$scratch/wrong-swift.log" || fail 'old Swift lacks repair guidance'
 sed 's/0.45.0/0.44.0/g' "$repo/host/Package.resolved" > "$fixture/host/Package.resolved"
 if fixture_make doctor > "$scratch/wrong-pin.log" 2>&1; then fail 'changed dependency pin accepted'; fi
 grep -q 'FIX  dependency-lock:' "$scratch/wrong-pin.log" || fail 'changed pin lacks repair guidance'
 cp "$repo/host/Package.resolved" "$fixture/host/Package.resolved"
-if POMAR_FIXTURE_NETWORK=down fixture_make doctor > "$scratch/network.log" 2>&1; then fail 'network refusal hidden'; fi
+if (POMAR_FIXTURE_NETWORK=down fixture_make doctor) > "$scratch/network.log" 2>&1; then fail 'network refusal hidden'; fi
 grep -q 'FIX  network:' "$scratch/network.log" || fail 'network refusal lacks repair guidance'
 secret_marker=DO_NOT_PRINT_PRIVATE_ENV_VALUE
-if HYGIENE_REQUIRE=1 HYGIENE_DENYLIST="$scratch/$secret_marker" POMAR_SOCKET="$scratch/$secret_marker" \
+if (HYGIENE_REQUIRE=1 HYGIENE_DENYLIST="$scratch/$secret_marker" POMAR_SOCKET="$scratch/$secret_marker" \
     POMAR_DEV_ROOT="$scratch/$secret_marker" POMAR_KERNEL_SHA256="$secret_marker" \
     TMPDIR="$scratch/$secret_marker" VERSION="$secret_marker" RELEASE_OUT="$secret_marker" \
-    fixture_make doctor > "$scratch/private.log" 2>&1; then fail 'invalid private inputs accepted'; fi
+    fixture_make doctor) > "$scratch/private.log" 2>&1; then fail 'invalid private inputs accepted'; fi
 if grep -q "$secret_marker" "$scratch/private.log"; then fail 'make doctor exposed a private fixture value'; fi
 grep -q 'FIX  TMPDIR:' "$scratch/private.log" || fail 'doctor missed unavailable temporary storage'
 grep -q 'FIX  VERSION:' "$scratch/private.log" || fail 'doctor missed an invalid candidate version'
@@ -112,12 +114,12 @@ grep -q 'FIX  RELEASE_OUT:' "$scratch/private.log" || fail 'doctor missed an inv
 git -C "$fixture" config --local --unset core.hooksPath
 if fixture_make doctor > "$scratch/missing-hook.log" 2>&1; then fail 'missing hook ignored'; fi
 grep -q 'FIX  hooks:' "$scratch/missing-hook.log" || fail 'missing hook lacks repair guidance'
-if VERSION= RELEASE_OUT= fixture_make release-candidate > "$scratch/candidate-inputs.log" 2>&1; then fail 'candidate without explicit inputs accepted'; fi
-if VERSION=v0.1.0 RELEASE_OUT="$scratch/candidate" fixture_make release-candidate > "$scratch/candidate-version.log" 2>&1; then fail 'final version accepted as a candidate'; fi
-if VERSION=v0.1.0-rc.1 RELEASE_OUT=relative-output fixture_make release-candidate > "$scratch/candidate-output.log" 2>&1; then fail 'relative candidate output accepted'; fi
-if VERSION=v0.1.0 RELEASE_OUT="$scratch/candidate" fixture_make release > "$scratch/release.log" 2>&1; then fail 'unconfigured final publication accepted'; fi
+if (VERSION= RELEASE_OUT= fixture_make release-candidate) > "$scratch/candidate-inputs.log" 2>&1; then fail 'candidate without explicit inputs accepted'; fi
+if (VERSION=v0.1.0 RELEASE_OUT="$scratch/candidate" fixture_make release-candidate) > "$scratch/candidate-version.log" 2>&1; then fail 'final version accepted as a candidate'; fi
+if (VERSION=v0.1.0-rc.1 RELEASE_OUT=relative-output fixture_make release-candidate) > "$scratch/candidate-output.log" 2>&1; then fail 'relative candidate output accepted'; fi
+if (VERSION=v0.1.0 RELEASE_OUT="$scratch/candidate" fixture_make release) > "$scratch/release.log" 2>&1; then fail 'unconfigured final publication accepted'; fi
 grep -q 'Release promotion is not configured' "$scratch/release.log" || fail 'release refusal omits the missing route'
-if POMAR_DEV_ROOT= POMAR_KERNEL_SHA256= fixture_make run > "$scratch/run.log" 2>&1; then fail 'run without explicit inputs accepted'; fi
+if (POMAR_DEV_ROOT= POMAR_KERNEL_SHA256= fixture_make run) > "$scratch/run.log" 2>&1; then fail 'run without explicit inputs accepted'; fi
 mkdir "$scratch/preserved-build"
 printf retained > "$scratch/preserved-build/marker"
 ln -s "$scratch/preserved-build" "$fixture/.build"
@@ -127,7 +129,9 @@ if fixture_make clean > "$scratch/clean.log" 2>&1; then fail 'clean accepted a r
 
 # Exercise swift-sign with a fake host and read back the identifier separately.
 mkdir "$scratch/swift-bin"
+[ "$(env | LC_ALL=C sort)" = "$baseline_env" ] || fail 'a fixture setting leaked between cases'
 export POMAR_FIXTURE_SWIFT_BIN="$scratch/swift-bin"
+baseline_env=$(env | LC_ALL=C sort)
 printf '#!/bin/sh\n[ "$1" = version ]\n' > "$scratch/swift-bin/pomar-host"
 cat > "$fake/swift" <<'STUB'
 #!/bin/sh
@@ -147,10 +151,11 @@ case "$1:$2" in
 esac
 STUB
 chmod +x "$scratch/swift-bin/pomar-host"
-# A prefix assignment before a shell function can outlive the call; restore the valid scratch.
-export TMPDIR="$scratch"
+# Each prefixed fixture call runs in a subshell: /bin/sh keeps a prefix assignment made before a function call, which
+# would leak into every later case. Fail if any fixture setting escaped, so each refusal case proves its own cause.
+[ "$(env | LC_ALL=C sort)" = "$baseline_env" ] || fail 'a fixture setting leaked between cases'
 fixture_make swift-sign > "$scratch/sign.log" 2>&1 || fail 'correct host signing identifier rejected'
-if POMAR_FIXTURE_HOST_IDENTIFIER=io.github.rodriveracom.pomar fixture_make swift-sign > "$scratch/wrong-sign.log" 2>&1; then
+if (POMAR_FIXTURE_HOST_IDENTIFIER=io.github.rodriveracom.pomar fixture_make swift-sign) > "$scratch/wrong-sign.log" 2>&1; then
     fail 'wrong host signing identifier accepted'
 fi
 grep -q 'Host signature must use identifier' "$scratch/wrong-sign.log" || fail 'wrong identifier lacks a diagnostic'
