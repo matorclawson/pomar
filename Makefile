@@ -20,7 +20,7 @@ export HYGIENE_DENYLIST HYGIENE_REQUIRE
 export VERSION RELEASE_OUT POMAR_DEV_ROOT POMAR_KERNEL_SHA256
 
 .PHONY: help help-all help-check doctor setup verify scratch versions no-docker hygiene gofmt vet lint test
-.PHONY: shim swift-build swift-test swift-sign go-build guest build prepare kernel run release-candidate release clean makefile-check hooks
+.PHONY: shim swift-build swift-test swift-sign go-build guest build prepare kernel run release-candidate release clean makefile-check quickstart-check hooks
 
 help: ## First-time guide: what Pomar does and the five starting commands
 	@printf '%s\n' 'Pomar runs isolated Linux jobs and retained development environments on Apple silicon.' \
@@ -176,6 +176,9 @@ release: ## Refuse final publication until the reviewed same-byte promotion rout
 clean: ## Remove generated local binaries and shim; keep VM data and Swift dependency cache
 	@test ! -L .build && test ! -L .build/bin && test ! -L .build-shim || { echo 'Refusing to clean redirected build directories.'; exit 1; }
 	@rm -rf .build/bin .build-shim
+
+quickstart-check: ## Run the README quick start from a fresh clone and check it takes under five minutes (needs the network)
+	@sh tools/quickstart-check.sh
 
 makefile-check: ## Exercise help, read-only doctor and main-push refusals with lightweight fixtures
 	@sh tools/makefile-check.sh
