@@ -2,12 +2,14 @@
 
 ## Propose a change
 
-Open an issue in [the Pomar repository](https://github.com/rodriveracom/pomar/issues)
-for a bug report or a substantial change. Describe the current behavior, the
-expected behavior, affected callers and how to check it. Include a minimal
-reproduction for a bug and remove credentials, local paths and private job
-output. For changes to a public interface or security boundary, agree the
-interface and compatibility plan with the maintainers before implementation.
+Propose every change, a bug fix or a larger idea, as a pull request to
+[the Pomar repository](https://github.com/rodriveracom/pomar/pulls). Describe
+the current behavior, the expected behavior, affected callers and how to check
+it. For a bug, include a minimal reproduction, as a failing test where you can,
+and remove credentials, local paths and private job output. For a change to a
+public interface or security boundary, open a small pull request that
+describes the interface and compatibility plan first, and agree it with the
+maintainers before the implementation.
 
 Contributions can improve diagnostics, replay-safe APIs, bounded logs and
 exports, capacity accounting, execution profiles, sessions and documentation.
