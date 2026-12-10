@@ -70,6 +70,13 @@ var GuestImages = []GuestImage{
 	{Name: "node24-python314-chromium", Repo: "localhost/pomar/runner-tools", Tag: "20261007-v5", LocalLayout: true,
 		Digest: "sha256:498c46febe123361a398475cdf47da02426ee1b6d6982ca15f190ac5bcc320bd",
 		Arm64:  "sha256:ab317bddf37bbc3bc03e5f51b40636512b9e2ef1266983791e8e439e24a4d7ae"},
+	// The runner tools rebuilt on 2026-12-10 from the same recorded recipe,
+	// because the 20261007-v5 layout is no longer held anywhere. A new
+	// digest, so a new name; see docs/runner-tools-image.md. It names the
+	// image only; it qualifies no class, project gate or release.
+	{Name: "node24-python314-chromium-v6", Repo: "localhost/pomar/runner-tools", Tag: "20261210-v6", LocalLayout: true,
+		Digest: "sha256:3688486df8e611d3277307a7d0f21096f2fd61685b86dec49a5c53a79648ebb1",
+		Arm64:  "sha256:cce0a0b0ba26b0901b29e2c830b11aa60c72aae811b5f165f77dceb158920ad6"},
 	// The same runner tools with tmux, for interactive seats: its base is the
 	// runner-tools layout plus SeatPackages. This names the image only; it
 	// qualifies no seat, agent version or class.

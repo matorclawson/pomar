@@ -58,6 +58,49 @@ signer, reviewed source/input identity, measured shared capacity and the
 project's complete fixed gate.
 
 
+## Rebuilt layout: `node24-python314-chromium-v6`
+
+The `20261007-v5` layout is no longer held anywhere, and a rebuild cannot
+reproduce its digest. `node24-python314-chromium-v6` names the layout
+`localhost/pomar/runner-tools:20261210-v6`, rebuilt on 2026-12-10 from the
+recorded inputs in [runner-tools-image.json](runner-tools-image.json), with no
+Docker and nothing from the image run on the host. Its index is
+`sha256:3688486df8e611d3277307a7d0f21096f2fd61685b86dec49a5c53a79648ebb1`;
+its ARM64 manifest is
+`sha256:cce0a0b0ba26b0901b29e2c830b11aa60c72aae811b5f165f77dceb158920ad6`.
+
+- Every recorded input matched its recorded sha256 and size: both base
+  images by digest, the 111 Debian packages, the uv binary and the Pillow
+  wheel. Three of the packages, `chromium` and `chromium-common`
+  154.0.8037.92-1~deb12u1 and `libcups2` 2.4.2-3+deb12u9, have left the
+  Debian mirrors and came from snapshot.debian.org.
+- The native uv is the `uv-aarch64-unknown-linux-musl` release binary of
+  0.12.23, the binary the recorded `native_sha256` names.
+- The rewritten npm layer, minus the empty `.npmrc`, has exactly the
+  recorded `new_diff_id`.
+- Git 2.39.5 (`1:2.39.5-0+deb12u3`) comes from the pinned Node base itself,
+  as it did in v5; no package was added for it.
+- Five of the six files in
+  [runner-tools-image.files.sha256](runner-tools-image.files.sha256) match.
+  The `uv` wrapper's bytes were not recorded, so it was written again with
+  the documented behaviour (frozen, offline, no interpreter downloads, the
+  fixed `/work/.venv`). Its hash is new, and
+  [runner-tools-image-v6.files.sha256](runner-tools-image-v6.files.sha256)
+  lists it. `/work/.venv` is assembled again too, so its export is not the
+  recorded one.
+
+```sh
+pomar image check -layout REVIEWED_LAYOUT \
+  -digest sha256:cce0a0b0ba26b0901b29e2c830b11aa60c72aae811b5f165f77dceb158920ad6 \
+  -files docs/runner-tools-image-v6.files.sha256 -files-root /
+pomar image load -root DATA_ROOT -host-bin SIGNED_HELPER \
+  -layout REVIEWED_LAYOUT -catalogue node24-python314-chromium-v6
+```
+
+Pomar's checker passed this layout with the v6 files manifest on
+2026-12-10. That qualifies none of what the v5 guest checks covered; a
+guest run of this layout is its own record.
+
 ## Synthetic staging ownership regression
 
 `TestStageFilesOwnsEveryReachedSourceBlob` builds a temporary linux/arm64 OCI

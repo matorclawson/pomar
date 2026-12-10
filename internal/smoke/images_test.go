@@ -43,6 +43,10 @@ func TestGuestImagesCatalogue(t *testing.T) {
 	if err != nil || !local.LocalLayout || local.Ref() != "localhost/pomar/runner-tools:20261007-v5" || local.PackageSet() != "" {
 		t.Fatalf("local tools image: %+v, %v", local, err)
 	}
+	v6, err := GuestImageByName("node24-python314-chromium-v6")
+	if err != nil || !v6.LocalLayout || v6.Ref() != "localhost/pomar/runner-tools:20261210-v6" || v6.PackageSet() != "" || v6.Arm64 == local.Arm64 {
+		t.Fatalf("rebuilt local tools image: %+v, %v", v6, err)
+	}
 }
 
 // The consistency check refuses what a bad edit to the catalogue would add.
