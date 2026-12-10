@@ -86,6 +86,8 @@ yet: build from source. See the [project status](docs/verification.md#project-st
   environments, and moving an environment to another Mac. These are plans, not
   promises, and carry no dates.
 
+![Two successful native build and test runs took 133 and 136 seconds on Apple silicon.](docs/images/pomar-verification.svg)
+
 ## Contribute
 
 ```sh
