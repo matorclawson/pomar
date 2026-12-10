@@ -103,8 +103,8 @@ Good first contributions:
 - Fix a guide that confused you, or add a missing example to one.
 - Add a test for a documented exit code in `pomar help -json` that has none.
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) before a larger change: it explains how
-to propose it and what the gate checks.
+Propose changes as pull requests. Read [CONTRIBUTING.md](CONTRIBUTING.md) before
+a larger change: it explains how to propose it and what the gate checks.
 
 ## Guides
 
