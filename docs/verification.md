@@ -6,7 +6,7 @@
 | --- | --- |
 | Latest release | [No binary release published](https://github.com/rodriveracom/pomar/releases). Build from source to try Pomar. |
 | On `main` | Batch jobs with signed results, retained developer environments, terminal sessions, and opt-in notification integration. The macOS service migration and rollback ([#192](https://github.com/rodriveracom/pomar/pull/192)) and MIT licensing ([#193](https://github.com/rodriveracom/pomar/pull/193)) are merged. |
-| In review | [#215](https://github.com/rodriveracom/pomar/pull/215) documents and guards the source workflow (`make help`, `make doctor`). |
+| Source workflow | [#215](https://github.com/rodriveracom/pomar/pull/215) documents and guards the source workflow (`make help`, `make doctor`). |
 
 ## Measured results
 

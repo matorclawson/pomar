@@ -19,7 +19,8 @@ With Go 1.27 on an Apple silicon Mac, clone the repository and run the CLI:
 git clone https://github.com/rodriveracom/pomar.git
 cd pomar
 go run ./cmd/pomar version
-go run ./cmd/pomar help -json | sed -n '1,8p'
+help_json=$(go run ./cmd/pomar help -json)
+printf '%s\n' "$help_json" | sed -n '1,8p'
 ```
 <!-- quickstart:end -->
 
