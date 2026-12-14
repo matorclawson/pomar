@@ -21,7 +21,9 @@ block=$(awk '/<!-- quickstart:begin -->/ { on = 1; next } /<!-- quickstart:end -
 printf '%s\n' "$block" | grep -qF "git clone $url" ||
     { echo "quickstart-check: the quick start does not clone $url" >&2; exit 1; }
 if [ $# -gt 0 ]; then
-    block=$(printf '%s\n' "$block" | sed "s#git clone $url#git clone $1 pomar#")
+    # Keep SOURCE as a positional argument: it is data, never shell code or
+    # a sed replacement, even when it contains spaces or metacharacters.
+    block=$(printf '%s\n' "$block" | sed 's#git clone https://github[.]com/rodriveracom/pomar[.]git#git clone -- "$1" pomar#')
 fi
 
 case "${TMPDIR:-}" in
@@ -40,7 +42,7 @@ rc=0
     cd "$scratch/work"
     GOPATH="$scratch/gopath" GOCACHE="$scratch/gocache" GOFLAGS= GOENV=off GOTOOLCHAIN=local GOTELEMETRY=off \
         GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
-        sh -ec "$block"
+        sh -ec "$block" quickstart "${1:-}"
 ) > "$transcript" 2>&1 || rc=$?
 seconds=$(( $(date +%s) - start ))
 
