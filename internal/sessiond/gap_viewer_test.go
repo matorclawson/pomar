@@ -38,7 +38,7 @@ func TestLogForcedGapMatchesViewer(t *testing.T) {
 		}
 	}
 	s, c := serve(t, r)
-	script := `while [ ! -f "$POMAR_GAP_START" ]; do sleep .02; done; stty onlcr || exit 1; block=$(printf '%01024d' 0); i=0; while [ "$i" -lt 600 ]; do printf %s "$block"; sleep .003; i=$((i+1)); done; printf ready > "$POMAR_GAP_READY"; while [ ! -f "$POMAR_GAP_PROCEED" ]; do sleep .02; done; seq 1 600000; printf END`
+	script := `while [ ! -f "$POMAR_GAP_START" ]; do sleep .02; done; stty opost onlcr || exit 1; block=$(printf '%01024d' 0); i=0; while [ "$i" -lt 600 ]; do printf %s "$block"; sleep .003; i=$((i+1)); done; printf ready > "$POMAR_GAP_READY"; while [ ! -f "$POMAR_GAP_PROCEED" ]; do sleep .02; done; seq 1 600000; printf END`
 	req := shell("op-forced-viewer", "forcedviewer", script)
 	req.Env = append(req.Env, "POMAR_GAP_START="+start, "POMAR_GAP_READY="+ready, "POMAR_GAP_PROCEED="+proceed)
 	var made Created
