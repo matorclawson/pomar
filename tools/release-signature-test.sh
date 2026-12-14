@@ -1,5 +1,7 @@
 #!/bin/sh
 set -eu
+# Do not let the caller select a fake codesign failure for this fixture.
+unset SIGN_FAULT
 case "${TMPDIR:-}" in /*) ;; *) exit 2 ;; esac
 d=$(mktemp -d "$TMPDIR/pomar-signature.XXXXXXXX")
 trap 'rm -rf "$d"' EXIT HUP INT TERM
