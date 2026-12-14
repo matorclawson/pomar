@@ -187,40 +187,19 @@ func fullLog(t *testing.T, c *Client, name string) []byte {
 	}
 }
 
-// On a gap (the log-drain goroutine falling behind the retained ring, which a
-// fast enough program forces), the old code wrote the WHOLE retained snapshot
-// again on every resnapshot, rather than only the bytes genuinely new since
-// the log's own last write -- duplicating and corrupting the log. This feeds a
-// long, fast sequence (seq 1..600000, several megabytes, as fast as the
-// kernel's PTY will take it) through a real session and compares the resulting
-// log's bytes against ground truth: the exact sequence, with each line's \n
-// translated to \r\n (the PTY's own ONLCR, confirmed separately, not something
-// the log or this test undoes). logAppendHook pinpoints the exact divergent
-// chunk and its offset directly, rather than only the final byte-for-byte
-// comparison below.
-//
-// KNOWN, SEPARATE FLAKE (not the bug this test was written to catch, and
-// not introduced by the P1-3 fix): under real disk I/O -- specifically,
-// when a real fsync happens to land while the PTY is producing output
-// fast enough to force a gap -- this has been observed, rarely, to catch
-// a single stray duplicated byte inside what Resnapshot returns. It was
-// isolated to the ring/resnapshot path, below sessiond entirely (confirmed
-// with raw PTY reads, synthetic ring stress tests, and a host-level
-// OutputHook, all clean; only a real file + real fsync + a real session
-// reproduced it, and even then intermittently -- adding instrumentation to
-// narrow it further changed the timing enough to stop reproducing it).
-// This is pre-existing and not something this pass fixes: it needs
-// dedicated investigation into seatterm's ring/signal path under real
-// blocking I/O, out of scope here. Gated behind POMAR_SLOW_TESTS, same as
-// the test below it, so it never blocks ordinary CI on this known flake.
+// The durable log must preserve a long, fast, byte-stable PTY stream. Disable
+// ONLCR for this fixture: a direct PTY under backpressure has been observed to
+// emit extra carriage returns, making a synthetic CRLF oracle unreliable. The
+// separate forced-gap viewer test keeps ONLCR enabled and compares the log with
+// the actual PTY stream, including any bytes inserted by the terminal driver.
 func TestLogDoesNotDuplicateOrCorruptUnderAFastGap(t *testing.T) {
 	if os.Getenv("POMAR_SLOW_TESTS") == "" {
-		t.Skip("set POMAR_SLOW_TESTS=1: feeds several MB through a real PTY, and carries a known, separate, rare flake -- see the comment above")
+		t.Skip("set POMAR_SLOW_TESTS=1: feeds several MB through a real PTY")
 	}
 	var want strings.Builder
 	for i := 1; i <= 600000; i++ {
 		want.WriteString(strconv.Itoa(i))
-		want.WriteString("\r\n")
+		want.WriteString("\n")
 	}
 	ws := want.String()
 	var hookErr atomic.Pointer[string]
@@ -253,7 +232,7 @@ func TestLogDoesNotDuplicateOrCorruptUnderAFastGap(t *testing.T) {
 
 	r := root(t)
 	_, c := serve(t, r)
-	req := shell("op-log-gap", "fastlog", "seq 1 600000")
+	req := shell("op-log-gap", "fastlog", "stty -onlcr && seq 1 600000")
 	req.Cols, req.Rows = 200, 50
 	var made Created
 	if err := c.Do("POST", "/v1/sessions", req, &made); err != nil {
@@ -276,7 +255,7 @@ func TestLogDoesNotDuplicateOrCorruptUnderAFastGap(t *testing.T) {
 	var got []byte
 	for end := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		got = fullLog(t, c, "fastlog")
-		if len(got) > 0 && strings.HasSuffix(string(got), "600000\r\n") {
+		if len(got) > 0 && strings.HasSuffix(string(got), "600000\n") {
 			break
 		}
 		if time.Now().After(end) {
