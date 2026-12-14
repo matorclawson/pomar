@@ -25,8 +25,12 @@ case "$mode" in
    codesign --force --sign - --identifier "$identifier" "$file"
   fi
   codesign --verify --strict "$file"
-  codesign -dv "$file" 2>&1 | grep -qx 'Signature=adhoc'
-  if [ "$#" -eq 4 ]; then codesign -d --entitlements - --xml "$file" 2>/dev/null | grep -q com.apple.security.virtualization; fi
+  detail=$(codesign -dv "$file" 2>&1) || { echo 'Signature inspection failed' >&2; exit 1; }
+  printf '%s\n' "$detail" | grep -qx 'Signature=adhoc' || { echo 'Expected ad-hoc signature' >&2; exit 1; }
+  if [ "$#" -eq 4 ]; then
+   entitlements=$(codesign -d --entitlements - --xml "$file" 2>/dev/null) || { echo 'Entitlement inspection failed' >&2; exit 1; }
+   printf '%s' "$entitlements" | python3 -c 'import plistlib,sys; p=plistlib.loads(sys.stdin.buffer.read()); sys.exit(0 if isinstance(p,dict) and p.get("com.apple.security.virtualization") is True else 1)' || { echo 'Virtualization entitlement is not true' >&2; exit 1; }
+  fi
   ;;
  *) echo 'Only unsigned or local ad-hoc mode is allowed' >&2; exit 2 ;;
 esac

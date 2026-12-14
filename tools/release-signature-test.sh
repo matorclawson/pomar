@@ -8,7 +8,8 @@ printf x > "$d/binary"
 cat > "$d/bin/codesign" <<'MOCK'
 #!/bin/sh
 case "$1" in
- -dv) case "$(cat "$SIGN_STATE")" in
+ -dv) if [ "${SIGN_FAULT:-}" = sigfail ]; then echo 'Signature=adhoc' >&2; exit 1; fi
+ case "$(cat "$SIGN_STATE")" in
   unsigned) echo 'code object is not signed at all' >&2; exit 1 ;;
   adhoc) echo 'Signature=adhoc' >&2 ;;
   developer) echo 'Authority=Developer ID Application' >&2 ;;
@@ -17,6 +18,9 @@ case "$1" in
  --remove-signature) printf unsigned > "$SIGN_STATE" ;;
  --force) [ "$2" = --sign ] && [ "$3" = - ] || exit 1; printf adhoc > "$SIGN_STATE" ;;
  --verify) exit 0 ;;
+ -d) if [ "${SIGN_FAULT:-}" = entitlementfail ]; then echo '<plist version="1.0"><dict><key>com.apple.security.virtualization</key><true/></dict></plist>'; exit 1; fi
+ if [ "${SIGN_FAULT:-}" = false ]; then value=false; else value=true; fi
+ printf '<plist version="1.0"><dict><key>com.apple.security.virtualization</key><%s/></dict></plist>\n' "$value" ;;
  *) exit 1 ;;
 esac
 MOCK
@@ -33,5 +37,11 @@ sh tools/release-signature.sh unsigned "$d/binary"
 sh tools/release-signature.sh unsigned "$d/binary"
 sh tools/release-signature.sh local "$d/binary" test.local
 [ "$(cat "$SIGN_STATE")" = adhoc ]
+for fault in sigfail entitlementfail false; do
+ export SIGN_FAULT=$fault
+ if sh tools/release-signature.sh local "$d/binary" test.local "$d/entitlements" >/dev/null 2>&1; then echo "accepted $fault inspection" >&2; exit 1; fi
+done
+unset SIGN_FAULT
+sh tools/release-signature.sh local "$d/binary" test.local "$d/entitlements"
 if sh tools/release-signature.sh DeveloperID "$d/binary" >/dev/null 2>&1; then exit 1; fi
 echo 'PASS release signature state fixtures'
