@@ -30,7 +30,7 @@ case "${TMPDIR:-}" in
 esac
 scratch=$(mktemp -d "$TMPDIR/pomar-quickstart.XXXXXXXX")
 trap 'chmod -R u+w "$scratch" 2>/dev/null; rm -rf "$scratch"' EXIT HUP INT TERM
-mkdir "$scratch/home" "$scratch/work"
+mkdir "$scratch/work"
 
 # A visitor's caches start empty; their Go and git do not read our settings.
 transcript="$scratch/transcript"
@@ -38,7 +38,7 @@ start=$(date +%s)
 rc=0
 (
     cd "$scratch/work"
-    HOME="$scratch/home" GOPATH="$scratch/home/go" GOCACHE="$scratch/home/go-build" GOFLAGS= GOENV=off \
+    GOPATH="$scratch/gopath" GOCACHE="$scratch/gocache" GOFLAGS= GOENV=off GOTOOLCHAIN=local GOTELEMETRY=off \
         GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
         sh -ec "$block"
 ) > "$transcript" 2>&1 || rc=$?
