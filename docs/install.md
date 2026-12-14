@@ -16,7 +16,7 @@ git clone https://github.com/rodriveracom/pomar.git
 cd pomar
 make verify
 out="$(mktemp -d)"
-sh tools/build-release.sh v0.1.0-local "$out/release"
+sh tools/build-release.sh v0.1.0-local "$out/release" local
 tar -xzf "$out/release/pomar-v0.1.0-local-darwin-arm64.tar.gz" -C "$out"
 "$out/pomar-v0.1.0-local-darwin-arm64/bin/pomar" install \
   -bundle "$out/pomar-v0.1.0-local-darwin-arm64"

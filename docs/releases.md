@@ -39,8 +39,15 @@ sh tools/build-release.sh v0.1.0-rc.1 /path/to/new/release-output
 This is a maintainer operation; release users never run it. Go uses local
 Go1.27, readonly modules, clean VCS metadata and two workers. Swift uses the
 resolved Containerization0.45.0 dependency graph, release configuration and two
-workers. Swift source/debug paths are remapped; local debug symbols are removed before
-the host is signed with its Virtualization entitlement. The script
+workers. Swift source/debug paths are remapped and local debug symbols are removed. The
+default output has unsigned Darwin executables and `unsigned-input.json` binds
+the version, source commit and archive SHA256. It is input to the approved
+pipeline, not an executable public release. The pipeline signs the final
+artifacts under the approved `ac.zeo.pomar` identity, applying the source
+`host/pomar-host.entitlements` to the VM host, and regenerates `release.json`,
+the archive and checksums after signing; the unsigned archive digest does not describe signed bytes.
+For a local-only run, pass `local` as the third argument to ad-hoc sign the
+CLI and host with the Virtualization entitlement. The script
 refuses dirty source, an existing output directory and a changed source HEAD.
 It does not fetch/update source, tag, publish or install anything.
 
@@ -69,7 +76,7 @@ Some commands still have unversioned JSON or human output: use each entry's
 reported format and explicit JSON flag, rather than assuming every command is
 machine-readable. Structured flag coverage is stated in the catalogue.
 
-A candidate must also pass an installation smoke in a fresh user-owned prefix,
+The final signed candidate must also pass an installation smoke in a fresh user-owned prefix,
 `version`, `help`, `doctor` against an approved test socket, repeated same-version
 install, changed-byte refusal, upgrade and rollback. Retain archive hash,
 manifest, OS/toolchain versions and the exact results. Do not activate a CI
@@ -95,7 +102,7 @@ service account. An unavailable publisher remains a concrete release action;
 do not describe a local candidate as a downloadable release.
 
 Do not overwrite an existing tag or asset/version with changed bytes. Publish a
-new version. Developer ID signing/notarization and cross-host installation
+new version. Developer ID signing, any required notarization, and cross-host installation
 qualification remain explicit release milestones. Production adoption follows
 its existing reviewed owner procedure, with drain, preserved old binaries/data,
 unchanged key/custody checks and real readbacks. User-tool installation is not
