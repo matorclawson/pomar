@@ -136,3 +136,35 @@ func TestRollbackArchiveChecksBothBinariesBeforeRecovery(t *testing.T) {
 		t.Fatal("archive was not refused before service commands", err)
 	}
 }
+
+func TestPreparedArchiveRejectsChangedBackupBeforeApply(t *testing.T) {
+	path := t.TempDir()
+	m := Manifest{Baseline: Build{Binaries: map[string]FilePin{}}}
+	files := map[string][]byte{"pomar": []byte("original cli"), "pomar-host": []byte("original host"), "install-record": []byte("original record"), "upgrade.json": []byte("original manifest")}
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(path, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if name == "pomar" || name == "pomar-host" {
+			m.Baseline.Binaries[name] = FilePin{digest(data), int64(len(data))}
+		}
+	}
+	record := files["install-record"]
+	m.InstallRecord = FilePin{digest(record), int64(len(record))}
+	manifestSHA := digest(files["upgrade.json"])
+	validate := func() error { return validatePreparedArchive(path, m, manifestSHA, uint32(os.Getuid())) }
+	if err := validate(); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(path, name), []byte("tampered"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := validate(); err == nil {
+			t.Fatalf("accepted altered %s", name)
+		}
+		if err := os.WriteFile(filepath.Join(path, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

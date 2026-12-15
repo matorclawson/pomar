@@ -684,6 +684,9 @@ func (n *Native) Archive(ctx context.Context, before Observation) (string, error
 	if err = durableWrite(filepath.Join(path, "upgrade.json"), raw, 0600); err != nil {
 		return path, err
 	}
+	if err = validatePreparedArchive(path, n.M, n.SHA, 0); err != nil {
+		return path, fmt.Errorf("prepared backup validation failed: %w", err)
+	}
 	return path, nil
 }
 func (n *Native) Save(j Journal) error {

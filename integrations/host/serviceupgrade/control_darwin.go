@@ -42,3 +42,18 @@ func archivedBinaries(path string, build Build, uid uint32) error {
 	}
 	return nil
 }
+
+// validatePreparedArchive verifies the durable copies before any service effect.
+func validatePreparedArchive(path string, m Manifest, manifestSHA string, uid uint32) error {
+	if err := archivedBinaries(path, m.Baseline, uid); err != nil {
+		return err
+	}
+	if _, err := pinnedOwnedFile(filepath.Join(path, "install-record"), m.InstallRecord, uid); err != nil {
+		return fmt.Errorf("archived install record differs: %w", err)
+	}
+	raw, err := readFile(filepath.Join(path, "upgrade.json"), 64<<10, uid)
+	if err != nil || digest(raw) != manifestSHA {
+		return fmt.Errorf("archived upgrade manifest differs")
+	}
+	return nil
+}

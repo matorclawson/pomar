@@ -207,3 +207,13 @@ func TestMigrationDoesNotRecoverBeforeStoppingPhase(t *testing.T) {
 		t.Fatal("pre-stop failure was hidden")
 	}
 }
+
+func TestInvalidBackupRefusesAllServiceEffects(t *testing.T) {
+	f := &fakeDriver{fail: "archive"}
+	if _, err := Apply(context.Background(), f, "frozen-manifest"); err == nil {
+		t.Fatal("archive failure accepted")
+	}
+	if !reflect.DeepEqual(f.events, []string{"check", "observe", "archive"}) {
+		t.Fatalf("service effect after archive failure: %v", f.events)
+	}
+}
