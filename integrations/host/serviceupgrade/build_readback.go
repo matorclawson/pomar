@@ -13,6 +13,10 @@ func checkBuildReadback(raw []byte, version, source string) error {
 	if len(raw) == 0 || len(raw) > 4096 || version == "" || version == "unknown" || !hex40.MatchString(source) || uniqueJSON(raw) != nil {
 		return errors.New("invalid manager build readback or target")
 	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil || len(fields) != 3 || fields["schema"] == nil || fields["version"] == nil || fields["source"] == nil {
+		return errors.New("invalid manager build readback fields")
+	}
 	var got struct {
 		Schema  string `json:"schema"`
 		Version string `json:"version"`
