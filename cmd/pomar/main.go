@@ -527,14 +527,16 @@ func managerCmd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "manager: CI budget %d vCPU, %d GiB (Pomar's reserve: %d CPUs, %d GiB)\n", h.CPUSlots, *budgetGiB, capacity.ReservedCPUs, capacity.ReservedMemory/capacity.GiB)
 	}
 	cfg := manager.Config{
-		Signer:     signer,
-		MirrorURLs: mirrorURLs,
-		JobUser:    *jobUser,
-		NPM:        *npm,
-		NPMLock:    *npmLock,
-		ClassAllow: classAllow,
-		Venue:      v,
-		HostBin:    bin,
+		BuildVersion: version,
+		BuildSource:  sourceCommit,
+		Signer:       signer,
+		MirrorURLs:   mirrorURLs,
+		JobUser:      *jobUser,
+		NPM:          *npm,
+		NPMLock:      *npmLock,
+		ClassAllow:   classAllow,
+		Venue:        v,
+		HostBin:      bin,
 		Guest: manager.Guest{
 			Kernel: e.KernelPath(), KernelSHA256: *kernelSum,
 			InitRef: smoke.InitRepo + "@" + smoke.InitDigest, InitDigest: smoke.InitDigest,

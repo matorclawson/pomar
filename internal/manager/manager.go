@@ -87,10 +87,13 @@ type JobClass struct {
 
 // Config is what a manager needs.
 type Config struct {
-	Venue   *venue.Venue
-	HostBin string // absolute path of the signed pomar-host
-	Guest   Guest
-	Procs   proc.Lister
+	// BuildVersion and BuildSource identify the manager binary, not the caller.
+	BuildVersion string
+	BuildSource  string
+	Venue        *venue.Venue
+	HostBin      string // absolute path of the signed pomar-host
+	Guest        Guest
+	Procs        proc.Lister
 	// Mirrors resolves and snapshots attempt sources; nil disables sources.
 	Mirrors *mirror.Mirrors
 	// Base returns a verified base rootfs for helpers to clone, or "" to have

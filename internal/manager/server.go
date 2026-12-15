@@ -228,6 +228,11 @@ func (m *Manager) mux(full bool) *http.ServeMux {
 	}
 	mux.HandleFunc("GET /v1/caches", m.hostWide(caches(false)))
 	if full {
+		// A claim made by the running manager, not a signed attestation.
+		// The owner must independently bind this socket to the service process.
+		mux.HandleFunc("GET /v1/build", func(w http.ResponseWriter, r *http.Request) {
+			reply(w, http.StatusOK, map[string]string{"schema": "pomar.manager-build/v1", "version": m.cfg.BuildVersion, "source": m.cfg.BuildSource})
+		})
 		mux.HandleFunc("POST /v1/caches/evict", caches(true))
 		// The drain: the owner's alone, like every route that changes what
 		// the manager will do. The control socket can read it in capacity.
