@@ -20,7 +20,7 @@ export HYGIENE_DENYLIST HYGIENE_REQUIRE
 export VERSION RELEASE_OUT POMAR_DEV_ROOT POMAR_KERNEL_SHA256
 
 .PHONY: help help-all help-check doctor setup verify scratch versions no-docker hygiene gofmt vet lint test
-.PHONY: shim swift-build swift-test swift-sign go-build guest build prepare kernel run release-candidate release clean makefile-check quickstart-check hooks release-signature-check
+.PHONY: shim swift-build swift-test swift-sign go-build guest build prepare kernel run release-candidate release clean makefile-check quickstart-check hooks capture-path-check release-signature-check
 
 help: ## First-time guide: what Pomar does and the five starting commands
 	@printf '%s\n' 'Pomar runs isolated Linux jobs and retained development environments on Apple silicon.' \
@@ -46,7 +46,7 @@ doctor: ## Diagnose prerequisites without installing, compiling or changing conf
 
 setup: hooks doctor ## Install the lightweight branch guard, then diagnose prerequisites
 
-verify: scratch versions no-docker hygiene help-check makefile-check release-signature-check gofmt vet test shim swift-build swift-test swift-sign ## Full native merge gate; retain its exact committed-head receipt
+verify: scratch versions no-docker hygiene help-check makefile-check capture-path-check release-signature-check gofmt vet test shim swift-build swift-test swift-sign ## Full native merge gate; retain its exact committed-head receipt
 	@echo "=== make verify GREEN ==="
 
 # Tests create their scratch under TMPDIR. Left empty, Go falls back to /tmp and
@@ -57,7 +57,7 @@ verify: scratch versions no-docker hygiene help-check makefile-check release-sig
 
 # Every step that writes scratch depends on the check, so make -k cannot run one
 # after it fails.
-hygiene vet test shim swift-build swift-test swift-sign release-signature-check: scratch
+hygiene vet test shim swift-build swift-test swift-sign capture-path-check release-signature-check: scratch
 
 scratch: ## Refuse an empty, relative, missing or /tmp scratch directory
 	@test "$$(printf '%.1s' "$$TMPDIR")" = / && dir=$$(cd "$$TMPDIR" 2>/dev/null && pwd -P) \
@@ -187,6 +187,12 @@ hooks: ## Install the lightweight pre-push guard that refuses updates to main
 	@test -x .githooks/pre-push || { echo 'Restore the executable committed .githooks/pre-push first.'; exit 1; }
 	@git config --local core.hooksPath .githooks
 	@echo 'Main-push guard installed; full make verify still belongs on the admitted build host before a PR.'
+
+
+capture-path-check: ## Refuse host-specific paths and exercise capture safety fixtures
+	@sh tools/capture-path-check.sh
+	@sh tools/capture-path-check-test.sh
+	@for test in scripts/pomar-capture/tests/test-*.py; do PYTHONDONTWRITEBYTECODE=1 python3 "$$test" || exit 1; done
 
 release-signature-check: ## Refuse release signing identities other than ad-hoc
 	@python3 tools/release-signature-check.py
