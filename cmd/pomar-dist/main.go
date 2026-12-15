@@ -1,4 +1,4 @@
-// pomar-dist packages already built, signed release executables. It never
+// pomar-dist packages already built release executables. It never
 // fetches source, runs a service, creates a tag or publishes a release.
 package main
 
@@ -30,7 +30,7 @@ func run(args []string) error {
 	fs := flag.NewFlagSet("pomar-dist", flag.ContinueOnError)
 	version := fs.String("version", "", "explicit vMAJOR.MINOR.PATCH[-prerelease]")
 	commit := fs.String("commit", "", "full clean source commit")
-	bins := fs.String("bin-dir", "", "directory of signed darwin/arm64 tools and static linux/arm64 shim")
+	bins := fs.String("bin-dir", "", "directory of darwin/arm64 tools and static linux/arm64 shim")
 	source := fs.String("source", ".", "source containing public docs/LICENSE")
 	swiftCheckouts := fs.String("swift-checkouts", "", "resolved SwiftPM checkouts (default: host/.build/checkouts under source)")
 	out := fs.String("out", "", "new output directory")
@@ -48,7 +48,7 @@ func run(args []string) error {
 		return err
 	}
 	// Validate target formats before creating output. The build script performs
-	// host entitlement signing and verifies clean VCS stamping separately.
+	// signature policy and verifies clean VCS stamping separately.
 	for _, name := range distribution.Files {
 		if !strings.HasPrefix(name, "bin/") {
 			continue

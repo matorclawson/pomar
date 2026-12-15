@@ -4,7 +4,10 @@
 set -eu
 version=${1:-}
 out=${2:-}
-[ -n "$version" ] && [ -n "$out" ] || { echo 'usage: sh tools/build-release.sh vMAJOR.MINOR.PATCH[-prerelease] ABSOLUTE_OUTPUT_DIR' >&2; exit 2; }
+mode=${3:-unsigned}
+case "$mode" in unsigned|local) ;; *) echo 'mode must be unsigned or local' >&2; exit 2 ;; esac
+[ "$#" -le 3 ] || exit 2
+[ -n "$version" ] && [ -n "$out" ] || { echo 'usage: sh tools/build-release.sh vMAJOR.MINOR.PATCH[-prerelease] ABSOLUTE_OUTPUT_DIR [unsigned|local]' >&2; exit 2; }
 printf '%s\n' "$version" | awk '/^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9]+([.-][a-z0-9]+)*)?$/ {ok=1} END {exit !ok}' || { echo 'Use an explicit semantic release version.' >&2; exit 2; }
 case "$out" in /*) ;; *) echo 'output must be absolute' >&2; exit 2;; esac
 [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] || { echo 'Build on an Apple silicon Mac.' >&2; exit 2; }
@@ -40,14 +43,29 @@ swift_release
 host_bin=$(swift_release --show-bin-path)/pomar-host
 cp "$host_bin" "$scratch/bin/pomar-host"
 /usr/bin/strip -S -x "$scratch/bin/pomar-host"
-codesign --force --sign - --identifier io.github.rodriveracom.pomar.pomar "$scratch/bin/pomar"
-codesign --force --sign - --identifier io.github.rodriveracom.pomar.pomar-host --entitlements host/pomar-host.entitlements "$scratch/bin/pomar-host"
-codesign --verify --strict "$scratch/bin/pomar"
-codesign --verify --strict "$scratch/bin/pomar-host"
-codesign -d --entitlements - --xml "$scratch/bin/pomar-host" 2>/dev/null | grep -q com.apple.security.virtualization
+# Public-candidate inputs must have no code signatures, including the ad-hoc
+# signatures emitted by some toolchains. Local execution explicitly opts in.
+if [ "$mode" = local ]; then
+ sh tools/release-signature.sh local "$scratch/bin/pomar" io.github.rodriveracom.pomar.pomar
+ sh tools/release-signature.sh local "$scratch/bin/pomar-host" io.github.rodriveracom.pomar.pomar-host host/pomar-host.entitlements
+else
+ for executable in pomar pomar-agent-owner pomar-ci-caller pomar-agent-host pomar-agent-login pomar-agent-export pomar-host; do
+  sh tools/release-signature.sh unsigned "$scratch/bin/$executable"
+ done
+fi
 [ -z "$(git status --porcelain)" ] || { echo 'Source changed during build.' >&2; exit 1; }
 [ "$(git rev-parse HEAD)" = "$commit" ] || { echo 'Source HEAD changed during build.' >&2; exit 1; }
 # The manifest binds exactly the source and bundled tools; it is not a CI receipt.
 go build -p 2 -o "$scratch/pomar-dist" ./cmd/pomar-dist
 "$scratch/pomar-dist" -version "$version" -commit "$commit" -bin-dir "$scratch/bin" -source "$root" -out "$out"
+if [ "$mode" = unsigned ]; then
+ python3 - "$out" "$version" "$commit" <<'PYMANIFEST'
+import hashlib, json, pathlib, sys
+out = pathlib.Path(sys.argv[1]); version, commit = sys.argv[2:]
+archive = out / ('pomar-' + version + '-darwin-arm64.tar.gz')
+manifest = {'schema': 'pomar.unsigned-input/v1', 'version': version, 'source_commit': commit,
+            'artifact': archive.name, 'sha256': hashlib.sha256(archive.read_bytes()).hexdigest()}
+(out / 'unsigned-input.json').write_text(json.dumps(manifest, sort_keys=True, indent=2) + '\n')
+PYMANIFEST
+fi
 printf 'Prepared %s at %s; no tag, release, installation or service created.\n' "$version" "$out"
