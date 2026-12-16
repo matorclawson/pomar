@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -33,7 +34,9 @@ func TestReadBuildPeerUsesCheckedConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	sha := strings.Repeat("a", 40)
+	var requests atomic.Int32
 	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
 		if r.Method != "GET" || r.URL.Path != "/v1/build" {
 			http.NotFound(w, r)
 			return
@@ -47,6 +50,15 @@ func TestReadBuildPeerUsesCheckedConnection(t *testing.T) {
 	}
 	if readBuildPeer(context.Background(), path, os.Geteuid(), os.Getpid()+1, "v1.2.3", sha) == nil {
 		t.Fatal("wrong peer accepted")
+	}
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("wrong PID reached HTTP handler: %d requests", got)
+	}
+	if readBuildPeer(context.Background(), path, os.Geteuid()+1, os.Getpid(), "v1.2.3", sha) == nil {
+		t.Fatal("wrong peer UID accepted")
+	}
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("wrong UID reached HTTP handler: %d requests", got)
 	}
 	if readBuildPeer(context.Background(), path, os.Geteuid(), os.Getpid(), "v1.2.4", sha) == nil {
 		t.Fatal("wrong version accepted")
