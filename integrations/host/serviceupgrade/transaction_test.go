@@ -152,7 +152,7 @@ func TestJournalRetainsSigningPolicyAndRollbackRefusesAnotherPolicy(t *testing.T
 func TestMigrationRecoversOriginalServiceAtEachPostStopFailure(t *testing.T) {
 	for _, point := range []string{
 		"save:stopping", "stop", "save:installing", "replace", "save:starting", "start",
-		"save:verifying", "verify", "save:opening", "open", "save:complete",
+		"save:verifying", "verify", "save:opening",
 	} {
 		t.Run(point, func(t *testing.T) {
 			var recovery fakeDriver
@@ -195,6 +195,22 @@ func TestMigrationRecoveryHasItsOwnDeadlineAndRetainsBothErrors(t *testing.T) {
 	})
 	if !errors.Is(err, context.Canceled) || !errors.Is(err, unproven) || j.Phase != "installing" {
 		t.Fatalf("failed recovery lost the outcomes: %v, %v", j, err)
+	}
+}
+
+func TestMigrationDoesNotAutoRecoverAfterAdmissionMayHaveOpened(t *testing.T) {
+	for _, point := range []string{"open", "save:complete"} {
+		t.Run(point, func(t *testing.T) {
+			f := &fakeDriver{fail: point}
+			called := false
+			j, err := apply(context.Background(), f, "frozen", func(context.Context, Journal) (Journal, error) {
+				called = true
+				return Journal{}, nil
+			})
+			if err == nil || called || !contains(f.events, "open") || !strings.Contains(err.Error(), "admission must be reconciled") {
+				t.Fatalf("uncertain admission was auto-recovered: journal=%+v events=%v err=%v", j, f.events, err)
+			}
+		})
 	}
 }
 

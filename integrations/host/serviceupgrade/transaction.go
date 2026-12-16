@@ -72,9 +72,10 @@ func apply(ctx context.Context, d Driver, manifestSHA string, recover func(conte
 	}
 	j := Journal{Schema: "pomar.service-upgrade-journal/v1", ManifestSHA: manifestSHA, Phase: "prepared", Before: before, Archive: archive, SigningPolicy: d.SigningPolicy()}
 	stopping := false
+	openingAttempted := false
 	fail := func(cause error) (Journal, error) {
 		failure := fmt.Errorf("upgrade incomplete at %s; retained archive %s: %w", j.Phase, j.Archive, cause)
-		if recover == nil || !stopping {
+		if recover == nil || !stopping || openingAttempted {
 			return j, fmt.Errorf("%w; admission must be reconciled", failure)
 		}
 		// Do not inherit cancellation from the failed forward operation.
@@ -113,7 +114,12 @@ func apply(ctx context.Context, d Driver, manifestSHA string, recover func(conte
 		{"installing", func() error { return d.Replace(ctx) }},
 		{"starting", func() error { return d.Start(ctx) }},
 		{"verifying", func() error { return d.Verify(ctx, before) }},
-		{"opening", func() error { return d.Open(ctx) }},
+		{"opening", func() error {
+			// An error may follow a successful reopen with a lost response.
+			// Do not automatically stop or replace a potentially active service.
+			openingAttempted = true
+			return d.Open(ctx)
+		}},
 	}
 	for _, op := range operations {
 		if err = step(op.phase, op.act); err != nil {
