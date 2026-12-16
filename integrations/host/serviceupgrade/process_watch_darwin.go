@@ -47,4 +47,12 @@ func (w *processWatch) unchanged() error {
 	return nil
 }
 
-func (w *processWatch) close() error { return syscall.Close(w.fd) }
+func (w *processWatch) close() error {
+	w.changed = true
+	if w.fd < 0 {
+		return errors.New("process watch already closed")
+	}
+	fd := w.fd
+	w.fd = -1
+	return syscall.Close(fd)
+}

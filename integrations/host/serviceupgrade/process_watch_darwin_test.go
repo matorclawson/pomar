@@ -5,7 +5,9 @@ package serviceupgrade
 import (
 	"bufio"
 	"io"
+	"os"
 	"os/exec"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -80,4 +82,30 @@ func TestProcessWatchDetectsExec(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("process exec not observed")
+}
+
+func TestProcessWatchRefusesLostMonitor(t *testing.T) {
+	w, err := watchProcess(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Close(w.fd); err != nil {
+		t.Fatal(err)
+	}
+	if w.unchanged() == nil || w.unchanged() == nil {
+		t.Fatal("lost monitor accepted")
+	}
+}
+
+func TestProcessWatchCloseStaysRefused(t *testing.T) {
+	w, err := watchProcess(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.close(); err != nil {
+		t.Fatal(err)
+	}
+	if w.unchanged() == nil {
+		t.Fatal("closed watch accepted")
+	}
 }
