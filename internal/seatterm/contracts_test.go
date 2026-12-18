@@ -229,3 +229,57 @@ func TestContractTerminalFrames(t *testing.T) {
 		}
 	}
 }
+
+func TestContractMetaDecode(t *testing.T) {
+	raw, err := os.ReadFile("../../contracts/v1/terminal/meta-decode.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var contract struct {
+		About string
+		Cases []struct {
+			Name, Kind, Input string
+			Want              struct {
+				Rule  string
+				Bytes contractBytes
+			}
+		}
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&contract); err != nil {
+		t.Fatal(err)
+	}
+	if len(contract.Cases) == 0 {
+		t.Fatal("no cases")
+	}
+	for _, c := range contract.Cases {
+		var v any
+		switch c.Kind[0] {
+		case Control:
+			v = &ControlMsg{}
+		case Presence:
+			v = &PresenceMsg{}
+		case State:
+			v = &AgentState{}
+		default:
+			t.Fatalf("%s: no message of kind %q", c.Name, c.Kind)
+		}
+		// the frame check comes first, so a bad_field is never invalid JSON
+		in := append([]byte{c.Kind[0], byte(len(c.Input) >> 8), byte(len(c.Input))}, c.Input...)
+		if _, _, err := ReadFrameV2(bytes.NewReader(in)); err != nil {
+			t.Fatalf("%s: the input is not a frame: %v", c.Name, err)
+		}
+		rule := ""
+		if err := json.Unmarshal([]byte(c.Input), v); err != nil {
+			rule = "bad_field"
+		}
+		var out bytes.Buffer
+		if err := WriteMeta(&out, c.Kind[0], v); err != nil {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
+		if rule != c.Want.Rule || !bytes.Equal(out.Bytes(), c.Want.Bytes) {
+			t.Errorf("%s: rule %q, read as %q, want %q and %x", c.Name, rule, out.Bytes(), c.Want.Rule, []byte(c.Want.Bytes))
+		}
+	}
+}
