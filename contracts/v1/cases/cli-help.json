@@ -27,6 +27,8 @@
     {"id": "version-flag", "argv": ["--version"], "expect": {"exit": 0, "stdout": "text", "stderr": "empty", "same_stdout_as": "version"}},
     {"id": "unknown-command", "argv": ["unknown-command"], "expect": {"exit": 2, "stdout": "empty", "stderr": "text"}},
     {"id": "unknown-topic", "argv": ["help", "unknown-topic"], "expect": {"exit": 2, "stdout": "empty", "stderr": "text"}},
-    {"id": "extra-topic", "argv": ["help", "all", "extra"], "expect": {"exit": 2, "stdout": "empty", "stderr": "text"}}
+    {"id": "extra-topic", "argv": ["help", "all", "extra"], "expect": {"exit": 2, "stdout": "empty", "stderr": "text"}},
+    {"id": "control-command", "argv": ["bad\u0001"], "expect": {"exit": 2, "stdout": "empty", "stderr": "text", "stderr_exact": "pomar: unknown command \"bad\\x01\"; run pomar help\n"}},
+    {"id": "quoted-topic", "argv": ["help", "q\"\\\t\u000b\u00a0\u00e9\udb40\udc01"], "expect": {"exit": 2, "stdout": "empty", "stderr": "text", "stderr_exact": "unknown help topic \"q\\\"\\\\\\t\\v\\u00a0\u00e9\\U000e0001\"; use pomar help all\n"}}
   ]
 }

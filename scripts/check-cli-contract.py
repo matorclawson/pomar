@@ -62,6 +62,8 @@ def check_result(result, expected, previous):
                 raise ValueError("missing or duplicate catalogue commands")
             if set(expected["exit_codes"]) - set(value["exit_codes"]):
                 raise ValueError("missing catalogue exit codes")
+    if "stderr_exact" in expected and result.stderr != expected["stderr_exact"].encode("utf-8"):
+        raise ValueError("stderr differs from frozen diagnostic bytes")
     if "same_stdout_as" in expected:
         alias = expected["same_stdout_as"]
         if result.stdout != previous[alias]:

@@ -15,6 +15,17 @@ CHECK_PORTS = runpy.run_path(
 )["check_ports"]
 
 
+class DiagnosticCheckerTests(unittest.TestCase):
+    def test_exact_stderr_accepts_and_refuses_byte_changes(self):
+        check = runpy.run_path(str(Path(__file__).with_name("check-cli-contract.py")))["check_result"]
+        expected = {"exit": 2, "stdout": "empty", "stderr": "text", "stderr_exact": "quoted \u00e9\n"}
+        good = subprocess.CompletedProcess([], 2, b"", "quoted \u00e9\n".encode())
+        check(good, expected, {})
+        bad = subprocess.CompletedProcess([], 2, b"", b"quoted e\n")
+        with self.assertRaisesRegex(ValueError, "stderr differs"):
+            check(bad, expected, {})
+
+
 class PortCheckerTests(unittest.TestCase):
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()
