@@ -1,15 +1,16 @@
 // A single persistent child, one attached NDJSON client. No PTY or replay.
 use super::*;
 use std::{
+    collections::VecDeque,
     os::{fd::OwnedFd, unix::process::CommandExt},
     process::Stdio,
 };
 const MAX: usize = 1024 * 1024;
-fn pump(s: &mut UnixStream, b: &mut Vec<u8>) -> io::Result<()> {
+fn pump(s: &mut UnixStream, b: &mut VecDeque<u8>) -> io::Result<()> {
     if b.is_empty() {
         return Ok(());
     }
-    match s.write(b) {
+    match s.write(b.as_slices().0) {
         Ok(0) => Err(io::ErrorKind::BrokenPipe.into()),
         Ok(n) => {
             b.drain(..n);
@@ -19,12 +20,12 @@ fn pump(s: &mut UnixStream, b: &mut Vec<u8>) -> io::Result<()> {
         Err(e) => Err(e),
     }
 }
-fn read(s: &mut UnixStream, buf: &mut Vec<u8>) -> io::Result<bool> {
+fn read(s: &mut UnixStream, buf: &mut impl Extend<u8>) -> io::Result<bool> {
     let mut tmp = [0; 8192];
     match s.read(&mut tmp) {
         Ok(0) => Ok(false),
         Ok(n) => {
-            buf.extend_from_slice(&tmp[..n]);
+            buf.extend(tmp[..n].iter().copied());
             Ok(true)
         }
         Err(e) if transient(&e) => Ok(true),
@@ -58,7 +59,9 @@ pub fn serve(mut cmd: Command, listener: UnixListener, signals: &Signals) -> io:
     drop(cmd);
     let result = (|| -> io::Result<()> {
         let mut client: Option<UnixStream> = None;
-        let (mut partial, mut input, mut output) = (vec![], vec![], vec![]);
+        let mut partial = Vec::new();
+        let mut input = VecDeque::new();
+        let mut output = VecDeque::new();
         let mut scanned = 0;
         loop {
             let mut fds = [

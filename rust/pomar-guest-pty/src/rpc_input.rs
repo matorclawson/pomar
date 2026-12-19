@@ -1,6 +1,10 @@
 // Move complete newline-delimited messages, scanning only bytes added since
 // the previous call. The caller resets `scanned` whenever it clears `partial`.
-pub(crate) fn move_complete(partial: &mut Vec<u8>, input: &mut Vec<u8>, scanned: &mut usize) {
+pub(crate) fn move_complete(
+    partial: &mut Vec<u8>,
+    input: &mut impl Extend<u8>,
+    scanned: &mut usize,
+) {
     if let Some(end) = partial[*scanned..].iter().rposition(|b| *b == b'\n') {
         let end = *scanned + end;
         input.extend(partial.drain(..=end));
