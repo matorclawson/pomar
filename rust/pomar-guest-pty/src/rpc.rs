@@ -4,6 +4,7 @@ use std::{
     collections::VecDeque,
     os::{fd::OwnedFd, unix::process::CommandExt},
     process::Stdio,
+    time::Instant,
 };
 const MAX: usize = 1024 * 1024;
 use crate::rpc_queue::pump;
@@ -17,6 +18,68 @@ fn read(s: &mut UnixStream, buf: &mut impl Extend<u8>) -> io::Result<bool> {
         }
         Err(e) if transient(&e) => Ok(true),
         Err(e) => Err(e),
+    }
+}
+// Drain bytes already emitted by the leader, but do not wait indefinitely for
+// a descendant holding the vendor socket or a client that stops reading.
+fn drain_exit(
+    vendor: &mut UnixStream,
+    client: &mut UnixStream,
+    output: &mut VecDeque<u8>,
+    signals: &Signals,
+) -> io::Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut eof = false;
+    loop {
+        if eof && output.is_empty() {
+            return Ok(());
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "rpc exit drain"));
+        }
+        let mut fds = [
+            pollfd(signals.0.as_raw_fd(), false),
+            pollfd(
+                if !eof && output.len() < MAX {
+                    vendor.as_raw_fd()
+                } else {
+                    -1
+                },
+                false,
+            ),
+            pollfd(
+                if output.is_empty() {
+                    -1
+                } else {
+                    client.as_raw_fd()
+                },
+                true,
+            ),
+        ];
+        let timeout = remaining
+            .as_millis()
+            .saturating_add(1)
+            .min(i32::MAX as u128) as i32;
+        if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, timeout) } < 0 {
+            let e = io::Error::last_os_error();
+            if transient(&e) {
+                continue;
+            }
+            return Err(e);
+        }
+        if signals.stop()? {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "rpc stopped during exit drain",
+            ));
+        }
+        if fds[1].revents != 0 {
+            eof = !read(vendor, output)?;
+        }
+        if fds[2].revents != 0 {
+            pump(client, output)?;
+        }
     }
 }
 pub fn serve(mut cmd: Command, listener: UnixListener, signals: &Signals) -> io::Result<()> {
@@ -77,9 +140,13 @@ pub fn serve(mut cmd: Command, listener: UnixListener, signals: &Signals) -> io:
                 return Ok(());
             }
             if let Some(status) = child.try_wait()? {
+                // Stop socket-holding descendants before awaiting EOF. Bytes
+                // already written by the leader remain in the socket buffer.
+                unsafe {
+                    libc::kill(-(child.id() as i32), libc::SIGKILL);
+                }
                 if let Some(c) = client.as_mut() {
-                    let _ = read(&mut vendor, &mut output);
-                    let _ = pump(c, &mut output);
+                    drain_exit(&mut vendor, c, &mut output, signals)?;
                 }
                 return if status.success() {
                     Ok(())
