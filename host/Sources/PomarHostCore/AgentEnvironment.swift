@@ -39,8 +39,6 @@ public enum AgentEnvironment {
         public var initDigest: String
         public var imageRef: String
         public var imageDigest: String
-        public var guestBinary: String
-        public var shimBinary: String
         public var codexArchive: String
         public var codexArchiveSHA256: String
         public var sourceBundle: String
@@ -53,16 +51,14 @@ public enum AgentEnvironment {
         public var cpus: Int
         public var memoryBytes: UInt64
         public var controllerCapabilities: [String]? = nil
-        /// The coding agent: nil or "codex" (the default), or "claude". The
+        /// The coding agent: nil or "codex" (the default), "claude" or "agy". The
         /// pinned, hash-checked archive above is that agent's package.
         public var agent: String? = nil
-        /// The pinned agent version, required for "claude".
+        /// The pinned agent version, required for "claude" and "agy".
         public var agentVersion: String? = nil
         /// An owner-supplied synthetic file for a qualification profile only
         /// (agentenv QualificationFixture), placed once before the agent starts.
         public var qualificationFixture: QualificationFixture? = nil
-        /// An interactive seat's name (agentenv Seat): the guest runs the
-        /// seat (pomar-agent-guest -actor seat), not a headless actor.
         public var seat: String? = nil
     }
 
@@ -139,6 +135,13 @@ public enum AgentEnvironment {
                     && (o.controllerCapabilities ?? []).isEmpty && o.qualificationFixture == nil
             }
             return o.seatLaunch == nil
+        case "agy":
+            guard o.seatLaunch == nil, o.seat == nil, o.qualificationFixture == nil,
+                  (o.controllerCapabilities ?? []).isEmpty,
+                  let v = o.agentVersion, v.utf8.count <= 32, v.contains(".") else { return false }
+            return v.split(separator: ".", omittingEmptySubsequences: false).allSatisfy { part in
+                !part.isEmpty && part.utf8.allSatisfy { (48...57).contains($0) }
+            }
         case "claude":
             guard o.seatLaunch == nil else { return false }
             // A dotted numeric version only. Controller capabilities pass
@@ -157,7 +160,11 @@ public enum AgentEnvironment {
         }
     }
 
-    public static func valid(_ o: Options) -> Bool {
+    public static func valid(_ o: Options) -> Bool { validVM(o, trial: false) }
+
+    static func validVM(_ o: Options, trial: Bool, retained: Bool = false) -> Bool {
+        let diskDir = retained ? (o.directory as NSString).deletingLastPathComponent : o.directory
+        if retained && (trial || o.requireRetainedDisk != true || o.directory != diskDir + "/" + o.incarnation) { return false }
         let id: (String) -> Bool = { s in
             !s.isEmpty && s.count <= 128 && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
         }
@@ -166,7 +173,7 @@ public enum AgentEnvironment {
             && validControllerCapabilities(o.controllerCapabilities ?? []) && validAgent(o) && validFixture(o)
             && sha(o.sourceSHA, 40) && sha(o.codexArchiveSHA256, 64)
             && o.cpus > 0 && o.cpus <= 4 && o.memoryBytes >= 512 * 1024 * 1024 && o.memoryBytes <= 8 * 1024 * 1024 * 1024
-            && o.rootfs == o.directory + "/workspace.ext4"
+            && o.rootfs == diskDir + (trial ? "/work.img" : "/workspace.ext4")
             && o.controlSocket == o.directory + "/agent.sock"
             && o.egressSocket == o.directory + "/egress.sock"
             && (o.mailSocket == nil || (o.mailSocket == o.directory + "/mail.sock" && !(o.seat ?? "").isEmpty))
@@ -189,12 +196,28 @@ public enum AgentEnvironment {
 
     /// Source is installed once. Restarts retain Git changes, Codex home and
     /// the root-owned broker journal. No host directory is mounted.
-    public static func setupCommand(sourceSHA: String, agent: String = "codex", fixtureSHA256: String? = nil, codexSeat: Bool = false) -> [String] {
+    // Only install the selected payload. A tar member cannot pick the destination.
+    static let installAgy = """
+        mkdir -p /opt/pomar-agy/bin /pomar/job/.gemini/antigravity-cli
+        chmod 700 /pomar/job/.gemini /pomar/job/.gemini/antigravity-cli
+        archive=/pomar/codex-package.tar.gz
+        members=$(tar -tzf "$archive")
+        member=$(printf '%s\\n' "$members" | grep -E '^([.]/)?(bin/)?(agy|antigravity)$')
+        case "$member" in agy|./agy|bin/agy|./bin/agy|antigravity|./antigravity|bin/antigravity|./bin/antigravity) ;; *) exit 1 ;; esac
+        tar -xOzf "$archive" "$member" > /opt/pomar-agy/bin/agy
+        test -s /opt/pomar-agy/bin/agy
+        chmod 755 /opt/pomar-agy /opt/pomar-agy/bin /opt/pomar-agy/bin/agy
+        chmod -R go-w /opt/pomar-agy
+        test -x /opt/pomar-agy/bin/agy
+        chown -R 1000:1000 /pomar/job
+        """
+
+    public static func setupCommand(sourceSHA: String, agent: String = "codex", fixtureSHA256: String? = nil) -> [String] {
         // Codex: /opt/pomar-codex and CODEX_HOME. Claude Code: /opt/pomar-claude
         // and CLAUDE_CONFIG_DIR, and a stale bridge socket from a previous
         // boot removed (the broker refuses to replace one).
         let claude = agent == "claude"
-        let path = claude ? "/opt/pomar-claude/bin" : "/opt/pomar-codex/codex-path"
+        let path = agent == "agy" ? "/opt/pomar-agy/bin:/opt/pomar-agy" : claude ? "/opt/pomar-claude/bin" : "/opt/pomar-codex/codex-path"
         // A qualification fixture is placed once, on the environment's first
         // setup: its copied bytes' digest is checked again in the guest, and
         // it never replaces an existing file at its destination.
@@ -207,26 +230,18 @@ public enum AgentEnvironment {
                 + "install -o 1000 -g 1000 -m 0600 /pomar/qualification-fixture " + dest + "; touch /var/lib/pomar-agent/fixture-placed; fi; "
                 + "rm -f /pomar/qualification-fixture"
         }
-        let install = claude
+        let install = agent == "agy" ? installAgy : claude
             ? "mkdir -p /opt/pomar-claude /pomar/job/.claude; chmod 700 /pomar/job/.claude; rm -f /run/pomar-claude/bridge.sock; "
                 + "tar -xzf /pomar/codex-package.tar.gz -C /opt/pomar-claude; "
                 + "chmod -R go-w /opt/pomar-claude; chown -R 1000:1000 /pomar/job" + fixture
             : "mkdir -p /opt/pomar-codex /pomar/job/.codex; chmod 700 /pomar/job/.codex; "
                 + "tar -xzf /pomar/codex-package.tar.gz -C /opt/pomar-codex; "
                 + "chmod -R go-w /opt/pomar-codex; chown -R 1000:1000 /pomar/job"
-        // tmux needs a passwd lookup for its dedicated numeric identity. This
-        // is guest-only setup; collisions are refused, never repurposed.
-        let custodian = codexSeat && !claude
-            ? "if getent passwd 1001 >/dev/null; then test \"$(getent passwd 1001)\" = 'pomar-terminal:x:1001:1001:Pomar terminal:/run/pomar-codex-terminal:/bin/false'; "
-                + "else ! getent passwd pomar-terminal >/dev/null && printf '%s\\n' 'pomar-terminal:x:1001:1001:Pomar terminal:/run/pomar-codex-terminal:/bin/false' >> /etc/passwd; fi; "
-                + "if getent group 1001 >/dev/null; then test \"$(getent group 1001)\" = 'pomar-terminal:x:1001:'; "
-                + "else ! getent group pomar-terminal >/dev/null && printf '%s\\n' 'pomar-terminal:x:1001:' >> /etc/group; fi; "
-            : ""
         let script =
-            "set -eu; " + Helper.registerJobUser + "; " + custodian
-            + "mkdir -p /pomar/job /var/lib/pomar-agent /run/pomar; "
+            "set -eu; " + Helper.registerJobUser + "; "
+            + "mkdir -p /pomar/job /var/lib/pomar-agent; "
             + "mkdir -p /etc/profile.d; printf '%s\\n' 'export PATH=" + path + ":/pomar/job/.local/bin:/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin' > /etc/profile.d/pomar-agent.sh; chmod 644 /etc/profile.d/pomar-agent.sh; "
-            + "chmod 700 /var/lib/pomar-agent /run/pomar; rm -f /run/pomar/agent.sock; "
+            + "chmod 700 /var/lib/pomar-agent; "
             + "if [ ! -e /var/lib/pomar-agent/workspace-created ]; then "
             // A bundle recorded under its own branch name (the common case:
             // internal/mirror.Bundle names refs/heads/<branch>, never a
@@ -243,7 +258,6 @@ public enum AgentEnvironment {
         return ["/bin/sh", "-c", script]
     }
 
-    /// The broker's arguments: the Codex default, or Claude Code's actor.
     static func ensureRootfs(_ o: Options) throws {
         if !FileManager.default.fileExists(atPath: o.rootfs) {
             guard o.requireRetainedDisk != true else { throw CocoaError(.fileNoSuchFile) }
@@ -251,26 +265,22 @@ public enum AgentEnvironment {
         }
     }
 
-    public static func brokerArguments(_ o: Options) -> [String] {
-        var args = ["/pomar/agent-guest", "-environment", o.environment, "-session", o.session, "-incarnation", o.incarnation, "-source-sha", o.sourceSHA,
-                    "-controller-capabilities", (o.controllerCapabilities ?? []).joined(separator: ",")]
-        if (o.agent ?? "codex") == "codex", let seat = o.seat {
-            args += ["-actor", "codex-seat", "-seat", seat, "-codex", "/opt/pomar-codex/bin/codex", "-codex-version", o.agentVersion ?? "", "-codex-launch", String(data: (try? JSONEncoder().encode(o.seatLaunch)) ?? Data(), encoding: .utf8) ?? ""]
-            if o.mailSocket != nil, let channel = o.notificationChannel {
-                args += ["-notification-channel", channel]
-            }
-        } else if o.agent == "claude" {
-            if let seat = o.seat {
-                args += ["-actor", "seat", "-seat", seat, "-claude", "/opt/pomar-claude/bin/claude", "-claude-version", o.agentVersion ?? ""]
-            } else {
-                args += ["-actor", "claude", "-claude", "/opt/pomar-claude/bin/claude", "-claude-version", o.agentVersion ?? ""]
-            }
-        }
-        return args
+    // Rebuild only root-owned, per-boot inputs and the metrics stage. Never
+    // reinstall into a previously initialized job home or reset its checkout.
+    static let retainedPrepare = """
+        set -eu
+        test ! -L /pomar
+        test ! -L /pomar/outputs
+        rm -f /pomar/guestd /pomar/launch /pomar/source.bundle /pomar/codex-package.tar.gz
+        rm -rf /pomar/outputs/.pomar-stage
+        """
+    static func installOnce(_ install: String) -> String {
+        "set -eu; if [ ! -f /var/lib/pomar-agent/seat-installed ]; then\n" + install
+            + "\ntouch /var/lib/pomar-agent/seat-installed; fi; test -d /work; test -d /pomar/job"
     }
 
-    public static func run(_ o: Options) async -> Int32 {
-        guard valid(o), Entitlement.hasVirtualization() else { return 2 }
+    static func runVM(_ o: Options, trial: RustTrial) async -> Int32 {
+        guard validVM(o, trial: trial.disposable, retained: !trial.disposable), Entitlement.hasVirtualization() else { return 2 }
         // Unix/vsock relay peers disappear on ordinary controller disconnect.
         // Let writers report EPIPE; the default SIGPIPE action would kill this
         // VM owner and every guest task before a stop receipt could be filed.
@@ -282,6 +292,12 @@ public enum AgentEnvironment {
         status(o, "booting")
         var manager: ContainerManager
         var ownedContainer: LinuxContainer?
+        var times = trial.boot ?? [:]
+        var trialDisk = false
+        var safeToRemove = true
+        defer {
+            if trialDisk, safeToRemove, !trial.keepFailedScratch { _ = unlink(o.rootfs) }
+        }
         var stage = "verify-artifacts"
         do {
             let archive = try Data(contentsOf: URL(fileURLWithPath: o.codexArchive))
@@ -292,15 +308,20 @@ public enum AgentEnvironment {
             let initImage = try await manager.imageStore.get(reference: o.initRef)
             let image = try await manager.imageStore.get(reference: o.imageRef)
             guard initImage.digest == o.initDigest, image.digest == o.imageDigest else { throw CocoaError(.fileReadCorruptFile) }
-            try ensureRootfs(o)
+            let diskStart = RustTrial.now()
+            if trial.disposable { try trial.cloneDisk() }
+            else { try trial.checkRetained(ProcessInfo.processInfo.environment) }
+            times["rootfs_clone"] = RustTrial.now() - diskStart
+            trialDisk = trial.disposable
             stage = "record-launch-custody"
-            try AgentLaunchCustody.write(directory: o.directory, rootfs: o.rootfs,
-                environment: o.environment, session: o.session, incarnation: o.incarnation, sourceSHA: o.sourceSHA)
+            try AgentLaunchCustody.write(directory: trial.diskDirectory, rootfs: o.rootfs,
+                environment: o.environment, session: o.session, incarnation: o.incarnation, sourceSHA: o.sourceSHA, trialDisk: trial.disposable)
             // The external rootfs does not create the container's boot-log
             // directory, unlike the CI clone located within that directory.
             stage = "prepare-container"
             try FileManager.default.createDirectory(atPath: o.store + "/containers/agent-" + o.environment + "-" + o.incarnation,
                 withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            let vmStart = RustTrial.now()
             let container = try await manager.create("agent-" + o.environment + "-" + o.incarnation,
                 image: image, rootfs: Rootfs.mount(o.rootfs), networking: false) { config in
                     config.cpus = o.cpus; config.memoryInBytes = o.memoryBytes
@@ -308,30 +329,32 @@ public enum AgentEnvironment {
                     config.process.stdout = try Helper.FileWriter(path: o.directory + "/vm.log")
                     config.process.stderr = config.process.stdout
                     config.interfaces = []; config.dns = Helper.noResolver
-                    config.sockets = [
-                        UnixSocketConfiguration(source: URL(fileURLWithPath: "/run/pomar/agent.sock"),
-                            destination: URL(fileURLWithPath: o.controlSocket), permissions: .init(rawValue: 0o600), direction: .outOf),
+                    // Let the runtime mount the private relay directory before guest exec.
+                    config.mounts.append(RustTrial.runtimeMount)
+                    if trial.credentialID != nil { config.mounts.append(RustTrial.credentialMount) }
+                    config.sockets = trial.ci != nil ? [] : [
+                        UnixSocketConfiguration(source: URL(fileURLWithPath: trial.rpc == true ? "/run/pomar-rpc.sock" : RustTrial.agentSocket),
+                            destination: URL(fileURLWithPath: trial.rpc == true ? o.directory + "/rpc.sock" : o.controlSocket), permissions: .init(rawValue: 0o600), direction: .outOf),
                         UnixSocketConfiguration(source: URL(fileURLWithPath: o.egressSocket),
-                            destination: URL(fileURLWithPath: "/run/pomar/egress.sock"), permissions: .init(rawValue: 0o600), direction: .into),
+                            destination: URL(fileURLWithPath: "/run/pomar-egress.sock"), permissions: .init(rawValue: 0o600), direction: .into),
                         UnixSocketConfiguration(source: URL(fileURLWithPath: o.goProxySocket),
-                            destination: URL(fileURLWithPath: Helper.proxySocket), permissions: .init(rawValue: 0o600), direction: .into),
+                            destination: URL(fileURLWithPath: "/run/pomar-goproxy.sock"), permissions: .init(rawValue: 0o600), direction: .into),
                     ]
-                    if let mail = o.mailSocket {
-                        config.sockets.append(UnixSocketConfiguration(source: URL(fileURLWithPath: mail),
-                            destination: URL(fileURLWithPath: "/run/pomar/mail.sock"), permissions: .init(rawValue: 0o600), direction: .into))
-                    }
                 }
             ownedContainer = container
             stage = "create-vm"
+            safeToRemove = false
             try await container.create(); try await container.start()
+            times["vz_create_start"] = RustTrial.now() - vmStart
         } catch {
-            let failure = "\(stage): \(error)"
+            let failure = stage + " failed"
             if let container = ownedContainer {
                 do {
                     try await container.stop()
+                safeToRemove = true
                     status(o, "boot-failed-stopped", stopped: true, error: failure)
                 } catch {
-                    status(o, "boot-uncertain", error: failure + "; stop: \(error)")
+                    status(o, "boot-uncertain", error: failure + ", stop uncertain")
                 }
             } else {
                 // No create/start was attempted. This is a positive
@@ -342,59 +365,58 @@ public enum AgentEnvironment {
         }
         guard let container = ownedContainer else { return 1 }
         do {
-            let out = try Helper.FileWriter(path: o.directory + "/vm.log")
-            try await container.copyIn(from: URL(fileURLWithPath: o.guestBinary), to: URL(fileURLWithPath: "/pomar/agent-guest"), mode: 0o755)
-            try await container.copyIn(from: URL(fileURLWithPath: o.codexArchive), to: URL(fileURLWithPath: "/pomar/codex-package.tar.gz"), mode: 0o600)
-            try await container.copyIn(from: URL(fileURLWithPath: o.sourceBundle), to: URL(fileURLWithPath: "/pomar/source.bundle"), mode: 0o600)
-            if let f = o.qualificationFixture {
-                // The bytes copied are the bytes checked: read with custody
-                // pinned, staged privately, then copied in and checked again.
-                let data = try readFixture(f)
-                let staged = o.directory + "/qualification-fixture-" + o.incarnation
-                let fd = open(staged, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
-                guard fd >= 0 else { throw FixtureError.custody("the staged copy") }
-                let written = data.withUnsafeBytes { write(fd, $0.baseAddress, data.count) }
-                close(fd)
-                defer { unlink(staged) }
-                guard written == data.count else { throw FixtureError.custody("the staged copy") }
-                try await container.copyIn(from: URL(fileURLWithPath: staged), to: URL(fileURLWithPath: "/pomar/qualification-fixture"), mode: 0o600)
+            if let ci = trial.ci {
+                try await trial.executeCI(container, ci, stop)
+            } else {
+                let setupStart = RustTrial.now()
+                if !trial.disposable {
+                    try await trial.command(container, "retained-prepare", Self.retainedPrepare)
+                }
+                try await container.copyIn(from: URL(fileURLWithPath: o.codexArchive), to: URL(fileURLWithPath: "/pomar/codex-package.tar.gz"), mode: 0o600)
+                try await container.copyIn(from: URL(fileURLWithPath: o.sourceBundle), to: URL(fileURLWithPath: "/pomar/source.bundle"), mode: 0o600)
+                let install = setupCommand(sourceSHA: o.sourceSHA, agent: o.agent ?? "codex")[2]
+                try await trial.command(container, "agent-setup", trial.disposable ? install : Self.installVendor(install, agent: o.agent ?? "codex", digest: o.codexArchiveSHA256), timeout: 180)
+                times["guest_setup"] = RustTrial.now() - setupStart
+                let readyStart = RustTrial.now()
+                let broker = try await trial.start(container)
+                times["guestd_ready"] = RustTrial.now() - readyStart
+                try trial.saveBoot(times)
+                try trial.publish()
+                status(o, "running")
+                var ticks = 0
+                while !stop.isSet && !FileManager.default.fileExists(atPath: o.directory + "/stop") {
+                    try await Task.sleep(for: .milliseconds(250))
+                    ticks += 1
+                    if !trial.disposable { await trial.handleDiff(container) }
+                    if ticks % 8 == 0 {
+                        if try await trial.command(container, "trial-health-\(ticks)", trial.healthScript(RustTrial.pollHealth)) { break }
+                    }
+                }
+                // Stop confirmation, not reporting revocation, is the execution fence.
+                status(o, "stopping")
+                try await trial.finish(container, broker)
             }
-            let setup = try await container.exec("agent-setup") { config in
-                config.arguments = setupCommand(sourceSHA: o.sourceSHA, agent: o.agent ?? "codex", fixtureSHA256: o.qualificationFixture?.sha256, codexSeat: o.seat != nil); config.stdout = out; config.stderr = out
-            }
-            try await setup.start(); let result = try await setup.wait(); try await setup.delete()
-            guard result.exitCode == 0 else { throw CocoaError(.fileReadCorruptFile) }
-            _ = try await Helper.startProxyShim(container, shim: o.shimBinary, output: out, name: "agent-egress-shim",
-                listen: "127.0.0.1:7072", socket: "/run/pomar/egress.sock", ready: "/pomar/egress.ready")
-            _ = try await Helper.startProxyShim(container, shim: o.shimBinary, output: out, name: "agent-go-shim",
-                listen: Helper.proxyListen, socket: Helper.proxySocket, ready: "/pomar/go.ready", copy: false)
-            if o.mailSocket != nil {
-                _ = try await Helper.startProxyShim(container, shim: o.shimBinary, output: out, name: "agent-mail-shim",
-                    listen: "127.0.0.1:7074", socket: "/run/pomar/mail.sock", ready: "/pomar/mail.ready", copy: false)
-            }
-            let broker = try await container.exec("agent-broker") { config in
-                config.arguments = brokerArguments(o)
-                config.stdout = out; config.stderr = out
-            }
-            try await broker.start()
-            status(o, "running")
-            while !stop.isSet && !FileManager.default.fileExists(atPath: o.directory + "/stop") {
-                try await Task.sleep(for: .milliseconds(250))
-            }
-            // Stop confirmation, not reporting revocation, is the execution fence.
-            status(o, "stopping")
             try await container.stop()
+            safeToRemove = true
+            do {
+                try manager.delete("agent-" + o.environment + "-" + o.incarnation)
+                guard !trial.disposable || unlink(o.rootfs) == 0 else { throw CocoaError(.fileWriteUnknown) }
+                trialDisk = false
+            } catch {
+                status(o, "cleanup-failed", stopped: true)
+                return 1
+            }
             status(o, "stopped", stopped: true)
-            try manager.delete("agent-" + o.environment + "-" + o.incarnation)
             return 0
         } catch {
-            let failure = "\(error)"
+            let failure = "trial failed"
             do {
                 try await container.stop()
+                safeToRemove = true
                 status(o, "failed-stopped", stopped: true, error: failure)
             } catch {
                 // Preserve the disk and uncertainty when stop itself fails.
-                status(o, "stop-uncertain", error: failure + "; stop: \(error)")
+                status(o, "stop-uncertain", error: failure + ", stop uncertain")
             }
             return 1
         }

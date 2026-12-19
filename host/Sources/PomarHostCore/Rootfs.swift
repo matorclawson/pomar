@@ -20,7 +20,7 @@ public enum Rootfs {
     ) async throws -> (arm64Manifest: String, ms: Int) {
         let t0 = Date()
         let images = try ImageStore(path: URL(fileURLWithPath: store))
-        let image = try await images.get(reference: imageRef, pull: true)
+        let image = try await images.get(reference: imageRef, pull: false)
         guard image.digest == imageDigest else {
             throw CocoaError(.coderInvalidValue, userInfo: [NSDebugDescriptionErrorKey: "image digest \(image.digest) != pinned \(imageDigest)"])
         }

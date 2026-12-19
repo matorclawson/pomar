@@ -23,11 +23,6 @@ let usage = """
            pomar-host extract-kernel --archive A --member M --out O
            pomar-host boot-smoke --store S --kernel K --init REF --init-digest D \\
                                  --image REF --image-digest D --id ID
-           pomar-host helper --attempt ID --state-dir DIR --store S --kernel K \\
-                             --init REF --init-digest D --image REF --image-digest D [--base ROOTFS] [--source FILE [--source-kind tar|bundle --source-sha SHA] [--inputs DIR]] \\
-                             [--goproxy-socket SOCK --shim BIN] [--npm-socket SOCK] [--outputs NAME,NAME... --outputs-dir DIR --outputs-max BYTES] [--readonly-source yes] [--job-user yes] [--pins FILE] \\
-                             [--cpus N] [--memory-bytes N] -- CMD...
-           pomar-host artifact-helper-v1 (helper flags plus required artifact output limits)
            pomar-host build-base --store S --image REF --image-digest D --out ROOTFS --size-bytes N \\
                                  [--extra-layers PATH,PATH...]
            pomar-host load-image --store S --layout DIR --manifest D --reference REPO:TAG
@@ -90,45 +85,6 @@ case "boot-smoke":
     } catch {
         fail("boot-smoke: \(error)")
     }
-case "helper", "artifact-helper-v1":
-    let rest = args.dropFirst()
-    guard let sep = rest.firstIndex(of: "--"), sep < rest.endIndex - 1,
-        let f = flags(rest[rest.startIndex..<sep]),
-        let a = f["attempt"], let dir = f["state-dir"], let s = f["store"], let k = f["kernel"],
-        let ir = f["init"], let idg = f["init-digest"], let mr = f["image"], let md = f["image-digest"]
-    else {
-        fail(usage, code: 2)
-    }
-    guard let caps = Helper.caps(cpus: f["cpus"], memoryBytes: f["memory-bytes"]) else {
-        fail("helper: --cpus must be a positive integer and --memory-bytes at least 268435456", code: 2)
-    }
-    guard let kind = Helper.sourceKind(f["source-kind"], sha: f["source-sha"]) else {
-        fail("helper: --source-kind is tar or bundle, and a bundle needs --source-sha with a full SHA", code: 2)
-    }
-    guard let readonlySource = Helper.yesFlag(f["readonly-source"]), let jobUser = Helper.yesFlag(f["job-user"]),
-        !readonlySource || f["source"] != nil, f["pins"] == nil || f["source"] != nil,
-        f["npm-socket"] == nil || (f["source"] != nil && f["shim"] != nil)
-    else {
-        fail("helper: --readonly-source and --job-user take yes; --readonly-source and --pins need --source; --npm-socket needs --source and --shim", code: 2)
-    }
-    guard let outs = Helper.outputsFlags(f["outputs"], dir: f["outputs-dir"], max: f["outputs-max"]) else {
-        fail("helper: --outputs, --outputs-dir and --outputs-max go together; names are letters, digits, dot, dash and underscore", code: 2)
-    }
-    guard let artifact = Helper.artifactLimits(perFile: f["artifact-output-per-file"], seconds: f["artifact-output-timeout"], aggregate: outs.max),
-          ((args.first == "artifact-helper-v1") == (artifact.perFile > 0)),
-          artifact.perFile == 0 || (f["source"] != nil && kind.sha != nil && f["shim"] != nil && jobUser && Helper.artifactNamesValid(outs.names))
-    else { fail("helper: artifact output requires bounded limits, source bundle and nonroot job", code: 2) }
-    let command = Array(rest[(sep + 1)...])
-    let code = await Helper.run(
-        .init(
-            attempt: a, stateDir: dir, store: s, kernel: k, initRef: ir, initDigest: idg,
-            imageRef: mr, imageDigest: md, command: command, base: f["base"], source: f["source"],
-            proxySocket: f["goproxy-socket"], shim: f["shim"], sourceBundleSHA: kind.sha, inputs: f["inputs"],
-            outputs: outs.names, outputsDir: outs.dir, outputsMax: outs.max,
-            artifactPerFile: artifact.perFile, artifactSeconds: artifact.seconds,
-            readonlySource: readonlySource, jobUser: jobUser, pins: f["pins"], npmSocket: f["npm-socket"],
-            cpus: caps.cpus, memoryBytes: caps.memoryBytes))
-    exit(code)
 case "agent-environment-holder-diagnostic":
     guard let f = flags(args.dropFirst()), let path = f["config"], getuid() == 0, geteuid() == 0 else { fail("holder diagnostic requires root and --config FILE", code: 2) }
     do {
@@ -145,13 +101,15 @@ case "agent-environment-fence-probe":
         FileHandle.standardOutput.write(try JSONEncoder().encode(evidence))
         FileHandle.standardOutput.write(Data("\n".utf8))
     } catch { fail("agent-environment-fence-probe: \(error)") }
-case "agent-environment":
-    guard let f = flags(args.dropFirst()), let path = f["config"] else { fail("agent-environment requires --config FILE", code: 2) }
+case "rust-seat-trial", "rust-seat-retained", "rust-ci":
+    guard args.count == 7, args[1] == "-actor", args[2] == "rust-seat", args[3] == "--config", args[4] == "-", args[5] == "--scratch-root"
+    else { fail("rust-seat-trial requires the Rust trial owner", code: 2) }
     do {
-        let data = try Data(contentsOf: URL(fileURLWithPath: path))
-        let options = try JSONDecoder().decode(AgentEnvironment.Options.self, from: data)
-        exit(await AgentEnvironment.run(options))
-    } catch { fail("agent-environment: \(error)") }
+        let data = FileHandle.standardInput.readDataToEndOfFile()
+        let trial = try JSONDecoder().decode(AgentEnvironment.RustTrial.self, from: data)
+        guard trial.disposable == (args[0] != "rust-seat-retained"), (trial.ci != nil) == (args[0] == "rust-ci"), trial.scratchRoot == args[6] else { fail("trial root mismatch", code: 2) }
+        exit(await AgentEnvironment.runTrial(trial))
+    } catch { fail("invalid disposable trial configuration", code: 2) }
 case "build-base":
     guard let f = flags(args.dropFirst()), let s = f["store"], let mr = f["image"], let md = f["image-digest"],
         let o = f["out"], let sz = f["size-bytes"].flatMap({ UInt64($0) }),

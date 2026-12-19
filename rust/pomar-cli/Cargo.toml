@@ -1,0 +1,27 @@
+[package]
+name = "pomar-cli"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.91"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "pomar"
+path = "src/main.rs"
+
+[dependencies]
+ring = "=0.17.14"
+pomar-session = { path = "../pomar-session" }
+pomar-capacity = { path = "../pomar-capacity" }
+pomar-image = { path = "../pomar-image" }
+serde_json = "=1.0.140"
+
+[target.'cfg(unix)'.dependencies]
+pomar-frame = { path = "../pomar-frame" }
+pomar-pump = { path = "../pomar-pump" }
+libc = "0.2"
+pomar-local = { path = "../pomar-local" }
+sha2 = "0.10"
+ureq = { version="3", default-features=false, features=["rustls-no-provider","rustls-webpki-roots"] }
+rustls = {version="0.23",default-features=false,features=["ring","std","tls12"]}

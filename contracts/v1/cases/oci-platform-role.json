@@ -1,0 +1,117 @@
+[
+  {
+    "id": "linux-arm64",
+    "platform": {
+      "os": "linux",
+      "architecture": "arm64"
+    },
+    "role": "image"
+  },
+  {
+    "id": "linux-arm64-v8",
+    "platform": {
+      "os": "linux",
+      "architecture": "arm64",
+      "variant": "v8"
+    },
+    "role": "image"
+  },
+  {
+    "id": "linux-arm64-empty-variant",
+    "platform": {
+      "os": "linux",
+      "architecture": "arm64",
+      "variant": ""
+    },
+    "role": "image"
+  },
+  {
+    "id": "linux-arm64-v9",
+    "platform": {
+      "os": "linux",
+      "architecture": "arm64",
+      "variant": "v9"
+    },
+    "role": "unsupported",
+    "diagnostic": "ocilayout: a manifest for another platform (linux/arm64/v9) is in the layout; only linux/arm64 is loaded"
+  },
+  {
+    "id": "unknown-pair",
+    "platform": {
+      "os": "unknown",
+      "architecture": "unknown"
+    },
+    "role": "attestation"
+  },
+  {
+    "id": "unknown-pair-with-variant",
+    "platform": {
+      "os": "unknown",
+      "architecture": "unknown",
+      "variant": "v8"
+    },
+    "role": "attestation"
+  },
+  {
+    "id": "unknown-os-only",
+    "platform": {
+      "os": "unknown",
+      "architecture": "arm64"
+    },
+    "role": "unsupported",
+    "diagnostic": "ocilayout: a manifest for another platform (unknown/arm64) is in the layout; only linux/arm64 is loaded"
+  },
+  {
+    "id": "unknown-arch-only",
+    "platform": {
+      "os": "linux",
+      "architecture": "unknown"
+    },
+    "role": "unsupported",
+    "diagnostic": "ocilayout: a manifest for another platform (linux/unknown) is in the layout; only linux/arm64 is loaded"
+  },
+  {
+    "id": "other-os",
+    "platform": {
+      "os": "darwin",
+      "architecture": "arm64"
+    },
+    "role": "unsupported",
+    "diagnostic": "ocilayout: a manifest for another platform (darwin/arm64) is in the layout; only linux/arm64 is loaded"
+  },
+  {
+    "id": "other-arch",
+    "platform": {
+      "os": "linux",
+      "architecture": "amd64"
+    },
+    "role": "unsupported",
+    "diagnostic": "ocilayout: a manifest for another platform (linux/amd64) is in the layout; only linux/arm64 is loaded"
+  },
+  {
+    "id": "case-sensitive",
+    "platform": {
+      "os": "Linux",
+      "architecture": "arm64"
+    },
+    "role": "unsupported",
+    "diagnostic": "ocilayout: a manifest for another platform (Linux/arm64) is in the layout; only linux/arm64 is loaded"
+  },
+  {
+    "id": "absent",
+    "role": "unsupported",
+    "diagnostic": "ocilayout: a manifest for another platform (none stated) is in the layout; only linux/arm64 is loaded"
+  },
+  {
+    "id": "null-platform",
+    "platform": null,
+    "role": "unsupported",
+    "diagnostic": "ocilayout: a manifest for another platform (none stated) is in the layout; only linux/arm64 is loaded"
+  },
+  {
+    "id": "empty",
+    "platform": {},
+    "role": "unsupported",
+    "diagnostic": "ocilayout: a manifest for another platform (/) is in the layout; only linux/arm64 is loaded"
+  }
+]

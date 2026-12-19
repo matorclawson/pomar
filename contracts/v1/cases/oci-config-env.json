@@ -1,0 +1,183 @@
+[
+  {
+    "id": "empty",
+    "entries": [],
+    "env": [],
+    "refusals": []
+  },
+  {
+    "id": "ordered-and-duplicate",
+    "entries": [
+      "PATH=/bin",
+      "build_token=fixture=one",
+      "PATH=/opt",
+      "build_token=fixture=two",
+      "EMPTY="
+    ],
+    "env": [
+      "PATH=/bin",
+      "build_token=<refused>",
+      "PATH=/opt",
+      "build_token=<refused>",
+      "EMPTY="
+    ],
+    "refusals": [
+      "the config's Env has build_token, which looks like a credential",
+      "the config's Env has build_token, which looks like a credential"
+    ]
+  },
+  {
+    "id": "name-markers",
+    "entries": [
+      "token=fixture",
+      "Secret=fixture",
+      "Password=fixture",
+      "PASSWD=fixture",
+      "ApiKey=fixture",
+      "api_key=fixture",
+      "accesskey=fixture",
+      "access_key=fixture",
+      "PrivateKey=fixture",
+      "PRIVATE_KEY=fixture",
+      "credentials=fixture",
+      "author=fixture"
+    ],
+    "env": [
+      "token=<refused>",
+      "Secret=<refused>",
+      "Password=<refused>",
+      "PASSWD=<refused>",
+      "ApiKey=<refused>",
+      "api_key=<refused>",
+      "accesskey=<refused>",
+      "access_key=<refused>",
+      "PrivateKey=<refused>",
+      "PRIVATE_KEY=<refused>",
+      "credentials=<refused>",
+      "author=<refused>"
+    ],
+    "refusals": [
+      "the config's Env has token, which looks like a credential",
+      "the config's Env has Secret, which looks like a credential",
+      "the config's Env has Password, which looks like a credential",
+      "the config's Env has PASSWD, which looks like a credential",
+      "the config's Env has ApiKey, which looks like a credential",
+      "the config's Env has api_key, which looks like a credential",
+      "the config's Env has accesskey, which looks like a credential",
+      "the config's Env has access_key, which looks like a credential",
+      "the config's Env has PrivateKey, which looks like a credential",
+      "the config's Env has PRIVATE_KEY, which looks like a credential",
+      "the config's Env has credentials, which looks like a credential",
+      "the config's Env has author, which looks like a credential"
+    ]
+  },
+  {
+    "id": "unicode-simple-fold",
+    "entries": [
+      "api_Key=fixture",
+      "ſecret=fixture"
+    ],
+    "env": [
+      "api_Key=<refused>",
+      "ſecret=<refused>"
+    ],
+    "refusals": [
+      "the config's Env has api_Key, which looks like a credential",
+      "the config's Env has ſecret, which looks like a credential"
+    ]
+  },
+  {
+    "id": "value-prefixes",
+    "entries": [
+      "V0=ghp_fixture",
+      "V1=gho_fixture",
+      "V2=ghu_fixture",
+      "V3=ghs_fixture",
+      "V4=ghr_fixture",
+      "V5=github_pat_fixture",
+      "V6=npm_fixture",
+      "V7=glpat-fixture",
+      "V8=xoxa-fixture",
+      "V9=xoxb-fixture",
+      "V10=xoxp-fixture",
+      "V11=xoxr-fixture",
+      "V12=xoxs-fixture",
+      "V13=AKIAfixture",
+      "V14=ASIAfixture",
+      "V15=sk-fixture"
+    ],
+    "env": [
+      "V0=<refused>",
+      "V1=<refused>",
+      "V2=<refused>",
+      "V3=<refused>",
+      "V4=<refused>",
+      "V5=<refused>",
+      "V6=<refused>",
+      "V7=<refused>",
+      "V8=<refused>",
+      "V9=<refused>",
+      "V10=<refused>",
+      "V11=<refused>",
+      "V12=<refused>",
+      "V13=<refused>",
+      "V14=<refused>",
+      "V15=<refused>"
+    ],
+    "refusals": [
+      "the config's Env has V0, which looks like a credential",
+      "the config's Env has V1, which looks like a credential",
+      "the config's Env has V2, which looks like a credential",
+      "the config's Env has V3, which looks like a credential",
+      "the config's Env has V4, which looks like a credential",
+      "the config's Env has V5, which looks like a credential",
+      "the config's Env has V6, which looks like a credential",
+      "the config's Env has V7, which looks like a credential",
+      "the config's Env has V8, which looks like a credential",
+      "the config's Env has V9, which looks like a credential",
+      "the config's Env has V10, which looks like a credential",
+      "the config's Env has V11, which looks like a credential",
+      "the config's Env has V12, which looks like a credential",
+      "the config's Env has V13, which looks like a credential",
+      "the config's Env has V14, which looks like a credential",
+      "the config's Env has V15, which looks like a credential"
+    ]
+  },
+  {
+    "id": "literal-entries",
+    "entries": [
+      "",
+      "BARE",
+      "A=b=c",
+      "AUTH",
+      "=npm_fixture",
+      "=literal"
+    ],
+    "env": [
+      "",
+      "BARE",
+      "A=b=c",
+      "AUTH=<refused>",
+      "=<refused>",
+      "=literal"
+    ],
+    "refusals": [
+      "the config's Env has AUTH, which looks like a credential",
+      "the config's Env has , which looks like a credential"
+    ]
+  },
+  {
+    "id": "case-and-position",
+    "entries": [
+      "URL=path/npm_fixture",
+      "TAG=NPM_fixture",
+      "BUILD=development"
+    ],
+    "env": [
+      "URL=path/npm_fixture",
+      "TAG=NPM_fixture",
+      "BUILD=development"
+    ],
+    "refusals": []
+  }
+]

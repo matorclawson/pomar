@@ -1,0 +1,695 @@
+//! One private venue per host. Serialize only ledger mutations, never the VM lifetime.
+use super::*;
+use pomar_capacity::host::Host;
+use std::{collections::BTreeMap, os::fd::AsRawFd, path::PathBuf};
+pub const MIB: u64 = 1 << 20;
+pub type Args<'a> = BTreeMap<&'a str, &'a str>;
+pub fn arg<'a>(a: &Args<'a>, k: &str) -> Result<&'a str> {
+    a.get(k)
+        .copied()
+        .ok_or_else(|| io::Error::other(format!("missing -{k}")))
+}
+fn number(v: &Value, k: &str) -> Result<u64> {
+    v[k].as_u64()
+        .ok_or_else(|| io::Error::other("invalid resource value"))
+}
+pub fn size(a: &Args, default: u64) -> Result<u64> {
+    let n = a
+        .get("size-mib")
+        .map_or(Ok(default), |s| s.parse::<u64>().map_err(io::Error::other))?;
+    ensure((64..=1048576).contains(&n), "size must be 64..1048576 MiB")?;
+    Ok(n * MIB)
+}
+#[allow(clippy::unnecessary_cast)] // libc integer widths vary between Darwin and Linux.
+fn hardware() -> Result<Host> {
+    // SAFETY: sysconf reads scalar system settings.
+    let cpus = unsafe { libc::sysconf(libc::_SC_NPROCESSORS_ONLN) } as i64;
+    #[cfg(target_os = "macos")]
+    let mem = {
+        let mut bytes = 0u64;
+        let mut len = 8;
+        // SAFETY: the destination is a u64 and its size is supplied to sysctl.
+        if unsafe {
+            libc::sysctlbyname(
+                c"hw.memsize".as_ptr(),
+                (&mut bytes as *mut u64).cast(),
+                &mut len,
+                std::ptr::null_mut(),
+                0,
+            )
+        } != 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        i64::try_from(bytes).unwrap_or(0)
+    };
+    #[cfg(not(target_os = "macos"))]
+    let mem = unsafe {
+        libc::sysconf(libc::_SC_PHYS_PAGES).saturating_mul(libc::sysconf(libc::_SC_PAGESIZE))
+    };
+    ensure(cpus > 0 && mem > 0, "hardware unavailable")?;
+    Ok(Host::from_hardware(cpus, mem))
+}
+const DIRS: [&str; 4] = ["volumes", "images", "bases", "ledger"];
+const POLICY: &str = "venue.json";
+pub struct Venue {
+    pub root: PathBuf,
+    lock: File,
+    policy: Value,
+}
+fn path_text(p: &Path) -> Result<&str> {
+    p.to_str().ok_or_else(|| io::Error::other("invalid path"))
+}
+fn sync(dir: &Path) -> Result {
+    File::open(dir)?.sync_all()
+}
+fn record(path: &Path, v: &Value) -> Result {
+    let dir = path.parent().unwrap();
+    let tmp = dir.join(".pending");
+    save(&tmp, v)?;
+    fs::rename(tmp, path)?;
+    sync(dir)
+}
+fn dir_for(kind: &str) -> Result<&'static str> {
+    match kind {
+        "ci" => Ok("attempts"),
+        "seat" => Ok("retained"),
+        "volume" => Ok("volumes"),
+        "image" => Ok("images"),
+        "base" => Ok("bases"),
+        _ => Err(io::Error::other("unknown object kind")),
+    }
+}
+fn key(kind: &str, id: &str) -> Result<String> {
+    ensure(
+        valid(id) && matches!(kind, "volume" | "image" | "base" | "trial" | "seat" | "ci"),
+        "invalid object identity",
+    )?;
+    Ok(format!("{kind}-{id}"))
+}
+fn lock_root(root: &Path) -> Result<File> {
+    owner::private(root)?;
+    owner::venue_path(root)?;
+    let f = File::options()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(root)?;
+    f.lock()?;
+    Ok(f)
+}
+impl Venue {
+    pub(crate) fn rpc_only(&self) -> bool {
+        self.policy["rpc_only"] == true
+    }
+    fn init(root: &Path, a: &Args) -> Result {
+        let mut host = hardware()?;
+        if a.contains_key("cpus") || a.contains_key("memory-mib") {
+            let n = |k| arg(a, k)?.parse::<i64>().map_err(io::Error::other);
+            host = host
+                .with_budget(n("cpus")?, n("memory-mib")?.saturating_mul(MIB as i64))
+                .map_err(io::Error::other)?;
+        }
+        let limit = a.get("disk-percent").copied().unwrap_or("85");
+        let disk = pomar_capacity::parse_disk_limit("venue", limit.as_bytes());
+        ensure(disk.source == "venue", "disk limit must be 1..99")?;
+        if !root.try_exists()? {
+            owner::before_create(root)?;
+            owner::mkdir(root)?
+        }
+        let _lock = lock_root(root)?;
+        if root.join(POLICY).try_exists()? {
+            ensure(a.len() == 1 && a.contains_key("root"), "already initialized")?;
+            return Ok(());
+        }
+        ensure(
+            root.read_dir()?.next().is_none(),
+            "venue needs an empty private directory",
+        )?;
+        for name in DIRS {
+            owner::mkdir(&root.join(name))?
+        }
+        // Older CLIs must refuse restricted venues instead of silently
+        // ignoring a new policy field on an otherwise valid v1 venue.
+        let rpc_only = a.contains_key("rpc-only");
+        let version = if rpc_only { 2 } else { 1 };
+        record(
+            &root.join(POLICY),
+            &json!({"version":version,"rpc_only":rpc_only,"cpus":host.cpu_slots,"memory":host.memory_bytes,"percent":disk.percent}),
+        )
+    }
+    pub fn open(root: &Path) -> Result<Self> {
+        let lock = lock_root(root)?;
+        let policy = read(&root.join(POLICY))?;
+        ensure(
+            ((policy["version"] == 1 && policy.get("rpc_only").is_none_or(|v| v == false))
+                || (policy["version"] == 2 && policy["rpc_only"] == true))
+                && (1..100).contains(&number(&policy, "percent")?),
+            "invalid venue policy",
+        )?;
+        for name in DIRS {
+            owner::private(&root.join(name))?
+        }
+        for name in ["retained", "credentials", "attempts"] {
+            let path = root.join(name);
+            if path.try_exists()? || path.is_symlink() {
+                owner::private(&path)?;
+            }
+        }
+        Ok(Self {
+            root: root.into(),
+            lock,
+            policy,
+        })
+    }
+    fn ledger(&self, k: &str) -> PathBuf {
+        self.root.join("ledger").join(k)
+    }
+    pub fn object(&self, kind: &str, id: &str) -> Result<PathBuf> {
+        key(kind, id)?;
+        Ok(self.root.join(dir_for(kind)?).join(id))
+    }
+    pub fn put(&self, v: &Value) -> Result {
+        let k = key(field(v, "kind")?, field(v, "id")?)?;
+        record(&self.ledger(&k), v)
+    }
+    pub fn item(&self, kind: &str, id: &str) -> Result<Value> {
+        let v = read(&self.ledger(&key(kind, id)?))?;
+        ensure(
+            v["kind"] == kind && v["id"] == id,
+            "ledger identity mismatch",
+        )?;
+        Ok(v)
+    }
+    pub(crate) fn remove(&self, k: &str) -> Result {
+        fs::remove_file(self.ledger(k))?;
+        sync(&self.root.join("ledger"))
+    }
+    #[allow(clippy::unnecessary_cast)] // statvfs field widths are target-specific.
+    pub fn report(&self) -> Result<Value> {
+        let host = hardware()?;
+        let cpu = number(&self.policy, "cpus")?.min(host.cpu_slots as u64);
+        let mem = number(&self.policy, "memory")?.min(host.memory_bytes as u64);
+        let mut stat = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+        // SAFETY: lock remains open and fstatvfs initializes stat on success.
+        let st = unsafe {
+            if libc::fstatvfs(self.lock.as_raw_fd(), stat.as_mut_ptr()) != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            stat.assume_init()
+        };
+        let unit = st.f_frsize as u64;
+        let free = (st.f_bavail as u64).saturating_mul(unit);
+        let floor = ((st.f_blocks as u128)
+            * unit as u128
+            * (100 - number(&self.policy, "percent")? as u128)
+            / 100)
+            .min(u64::MAX as u128) as u64;
+        let mut used = [0u64; 3];
+        let mut totals = [0u64; 3];
+        let mut future = 0u64;
+        let mut issues = 0;
+        let mut items = BTreeMap::new();
+        for e in self.root.read_dir()? {
+            let n = e?.file_name();
+            let n = n.to_string_lossy();
+            if n != POLICY
+                && n != "retained"
+                && n != "attempts"
+                && n != "credentials"
+                && n != "ci-key.pk8"
+                && !DIRS.contains(&n.as_ref())
+            {
+                issues += 1
+            }
+        }
+        for e in self.root.join("ledger").read_dir()? {
+            let e = e?;
+            let mut v = read(&e.path())?;
+            let kind = field(&v, "kind")?;
+            let id = field(&v, "id")?;
+            let k = key(kind, id)?;
+            ensure(
+                e.file_name() == k.as_str()
+                    && matches!(field(&v, "class")?, "attempt" | "cache" | "retained"),
+                "invalid ledger record",
+            )?;
+            if kind != "trial" {
+                let p = self.object(kind, id)?;
+                if (kind == "seat" && crate::persistent::disk(&p, &v).is_err())
+                    || v["state"] != "ready"
+                    || owner::private(&p).is_err()
+                    || !p
+                        .metadata()
+                        .is_ok_and(|m| v["ino"] == m.ino() && v["dev"] == m.dev())
+                {
+                    issues += 1
+                } else if kind == "seat" || kind == "ci" {
+                    let is_seat = kind == "seat";
+                    let allocated = if is_seat {
+                        allocated_file(&p.join("workspace.ext4"))?
+                    } else {
+                        attempt_bytes(&p, 0)?
+                    };
+                    let active = number(&v, "cpus")? > 0;
+                    let reserve = if active {
+                        ACTIVE_DISK_HEADROOM + if is_seat { 0 } else { CI_EXPORT }
+                    } else {
+                        0
+                    };
+                    let logical = v
+                        .get("logical_disk")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(if is_seat { number(&v, "disk")? } else { 0 });
+                    for (i, (field, n)) in [
+                        ("physical_disk_bytes", allocated),
+                        ("logical_disk_bytes", logical),
+                        ("headroom_bytes", reserve),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        totals[i] = totals[i].saturating_add(n);
+                        v[field] = json!(n);
+                    }
+                    v["allocated_disk"] = json!(allocated);
+                    v["disk_headroom"] = json!(reserve);
+                    v["disk"] = json!(allocated.saturating_add(reserve));
+                }
+            } else if v["state"] != "reserved" {
+                issues += 1
+            }
+            // Allocated blocks are already excluded by f_bavail.
+            future =
+                future.saturating_add(v["disk_headroom"].as_u64().unwrap_or(number(&v, "disk")?));
+            for (i, n) in ["cpus", "memory", "disk"].iter().enumerate() {
+                used[i] = used[i].saturating_add(number(&v, n)?)
+            }
+            items.insert(k, v);
+        }
+        for kind in ["volume", "image", "base", "seat", "ci"] {
+            if kind == "seat" || kind == "ci" {
+                let root = self.root.join(dir_for(kind)?);
+                if matches!(root.symlink_metadata(),Err(e) if e.kind()==io::ErrorKind::NotFound) {
+                    continue;
+                }
+                owner::private(&root)?;
+            }
+            for e in self.root.join(dir_for(kind)?).read_dir()? {
+                let id = e?.file_name();
+                if !items.contains_key(&format!("{kind}-{}", id.to_string_lossy())) {
+                    issues += 1
+                }
+            }
+        }
+        let avail = [
+            cpu.saturating_sub(used[0]),
+            mem.saturating_sub(used[1]),
+            free.saturating_sub(floor).saturating_sub(future),
+        ];
+        Ok(
+            json!({"rpc_only":self.rpc_only(),"physical_disk_bytes":totals[0],"logical_disk_bytes":totals[1],"headroom_bytes":totals[2],"healthy":issues==0 && used[0]<=cpu && used[1]<=mem && free>=floor.saturating_add(future),"disk_promised_bytes":future,"unaccounted":issues,"cpu_slots":cpu,"memory_bytes":mem,"disk_free_bytes":free,"disk_percent":self.policy["percent"],"reserved":{"cpus":used[0],"memory":used[1],"disk":used[2]},"available":{"cpus":avail[0],"memory":avail[1],"disk":avail[2]},"objects":items}),
+        )
+    }
+    pub fn admit(&self, c: u64, m: u64, d: u64) -> Result {
+        let r = self.report()?;
+        let a = &r["available"];
+        ensure(
+            r["healthy"] == true
+                && c <= number(a, "cpus")?
+                && m <= number(a, "memory")?
+                && d <= number(a, "disk")?,
+            "insufficient capacity or inconsistent venue",
+        )
+    }
+    pub fn begin(&self, kind: &str, id: &str, disk: u64) -> Result<Value> {
+        let k = key(kind, id)?;
+        let path = self.object(kind, id)?;
+        ensure(
+            !self.ledger(&k).try_exists()? && !path.try_exists()?,
+            "object exists",
+        )?;
+        self.admit(0, 0, disk)?;
+        let mut v = json!({"kind":kind,"id":id,"class":if kind=="seat"{"retained"}else if kind=="volume"{"attempt"}else{"cache"},"state":"creating","cpus":0,"memory":0,"disk":disk});
+        self.put(&v)?;
+        owner::mkdir(&path)?;
+        let m = path.metadata()?;
+        v["ino"] = json!(m.ino());
+        v["dev"] = json!(m.dev());
+        self.put(&v)?;
+        Ok(v)
+    }
+    pub fn finish(&self, mut v: Value) -> Result<Value> {
+        v["state"] = json!("ready");
+        self.put(&v)?;
+        Ok(v)
+    }
+    pub fn abort(&self, v: &Value) -> Result {
+        let kind = field(v, "kind")?;
+        let id = field(v, "id")?;
+        let p = self.object(kind, id)?;
+        owner::private(&p)?;
+        let m = p.metadata()?;
+        ensure(
+            v["ino"] == m.ino()
+                && v["dev"] == m.dev()
+                && v["state"] == "creating"
+                && kind != "volume",
+            "object changed",
+        )?;
+        fs::remove_dir_all(p)?;
+        self.remove(&key(kind, id)?)
+    }
+    fn reserve(&self, id: &str, c: u64, m: u64, d: u64) -> Result {
+        ensure(
+            c > 0 && m > 0 && !self.ledger(&key("trial", id)?).try_exists()?,
+            "invalid reservation",
+        )?;
+        self.admit(c, m, d)?;
+        self.put(&json!({"kind":"trial","id":id,"state":"reserved","class":"attempt","cpus":c,"memory":m,"disk":d,"owner_pid":std::process::id()}))
+    }
+}
+pub struct Reservation(PathBuf, String);
+impl Reservation {
+    pub fn start(d: &Path, opts: &Value, bytes: u64) -> Result<Option<Self>> {
+        let Some(root) = std::env::var_os("POMAR_VENUE").map(PathBuf::from) else {
+            return Ok(None);
+        };
+        let id = field(opts, "incarnation")?;
+        let v = Venue::open(&root)?;
+        ensure(
+            d.metadata()?.dev() == v.lock.metadata()?.dev(),
+            "scratch must share venue filesystem",
+        )?;
+        v.reserve(
+            id,
+            number(opts, "cpus")?,
+            number(opts, "memoryBytes")?,
+            bytes,
+        )?;
+        Ok(Some(Self(root, id.into())))
+    }
+    pub fn release(self) -> Result {
+        let v = Venue::open(&self.0)?;
+        let item = v.item("trial", &self.1)?;
+        ensure(
+            item["owner_pid"] == std::process::id(),
+            "reservation ownership changed",
+        )?;
+        v.remove(&key("trial", &self.1)?)
+    }
+}
+
+fn disk(args: &[&str]) -> Result {
+    let ok = std::process::Command::new("/usr/bin/hdiutil")
+        .args(args)
+        .env_clear()
+        .stdin(std::process::Stdio::null())
+        .output()?
+        .status
+        .success();
+    ensure(ok, "APFS disk operation failed")
+}
+fn volume(v: &Venue, action: &str, a: &Args) -> Result<Value> {
+    let id = arg(a, "id")?;
+    let p = v.object("volume", id)?;
+    let img = p.join("volume.sparseimage");
+    let mnt = p.join("mnt");
+    ensure(cfg!(target_os = "macos"), "APFS volumes require macOS")?;
+    if action == "create" {
+        arg(a, "size-mib")?;
+        let bytes = size(a, 0)?;
+        let mut rec = v.begin("volume", id, bytes)?;
+        owner::mkdir(&mnt)?;
+        disk(&[
+            "create",
+            "-size",
+            &format!("{}m", bytes / MIB),
+            "-type",
+            "SPARSE",
+            "-fs",
+            "APFS",
+            "-volname",
+            &format!("pomar-{id}"),
+            path_text(&img)?,
+        ])?;
+        disk(&[
+            "attach",
+            "-nobrowse",
+            "-noautoopen",
+            "-owners",
+            "on",
+            "-mountpoint",
+            path_text(&mnt)?,
+            path_text(&img)?,
+        ])?;
+        let mounted = mnt.symlink_metadata()?;
+        ensure(
+            mounted.is_dir() && mounted.dev() != p.metadata()?.dev(),
+            "no APFS mount",
+        )?;
+        rec["mount_dev"] = json!(mounted.dev());
+        rec["image_ino"] = json!(img.symlink_metadata()?.ino());
+        rec["mount"] = json!(mnt);
+        v.finish(rec)
+    } else {
+        let mut rec = v.item("volume", id)?;
+        owner::private(&p)?;
+        let m = p.metadata()?;
+        let file = img.symlink_metadata()?;
+        let mount = mnt.symlink_metadata()?;
+        ensure(
+            rec["state"] == "ready"
+                && rec["ino"] == m.ino()
+                && rec["dev"] == m.dev()
+                && file.is_file()
+                && file.nlink() == 1
+                && rec["image_ino"] == file.ino()
+                && mount.is_dir()
+                && mount.dev() != m.dev()
+                && rec["mount_dev"] == mount.dev()
+                && p.read_dir()?.count() == 2,
+            "volume identity mismatch",
+        )?;
+        disk(&["detach", path_text(&mnt)?])?;
+        ensure(
+            mnt.symlink_metadata()?.dev() == m.dev(),
+            "mount still active",
+        )?;
+        rec["state"] = json!("removing");
+        v.put(&rec)?;
+        fs::remove_dir(mnt)?;
+        fs::remove_file(img)?;
+        fs::remove_dir(p)?;
+        v.remove(&key("volume", id)?)?;
+        Ok(json!({"removed":id}))
+    }
+}
+
+pub fn command(args: &[&str]) -> Result {
+    let (op, flags) = match args {
+        [op @ ("doctor" | "health" | "status"), rest @ ..] => (*op, rest),
+        ["attempt", "capacity", rest @ ..] => ("status", rest),
+        ["venue", op @ ("init" | "status" | "classify"), rest @ ..] => {
+            (if *op == "status" { "venue-status" } else { *op }, rest)
+        }
+        ["volume", op @ ("create" | "rm"), rest @ ..] => (*op, rest),
+        ["image", op @ ("check" | "load"), rest @ ..] => (*op, rest),
+        ["base", "build", rest @ ..] => ("build", rest),
+        _ => return Err(io::Error::other("unknown command, see pomar help")),
+    };
+    let allowed = match op {
+        "init" => "root cpus memory-mib disk-percent",
+        "classify" => "root kind id class",
+        "create" => "root id size-mib",
+        "rm" => "root id",
+        "check" => "layout digest files",
+        "load" => "root layout digest files name host-bin",
+        "build" => "root image size-mib host-bin",
+        _ => "root",
+    };
+    let mut a = Args::new();
+    let mut f = flags;
+    let mut json_flag = false;
+    while let Some((&flag, rest)) = f.split_first() {
+        if flag == "--rpc-only" && op == "init" {
+            ensure(a.insert("rpc-only", "true").is_none(), "duplicate --rpc-only")?;
+            f = rest;
+            continue;
+        }
+        if flag == "-json" && !json_flag && matches!(op, "doctor" | "health" | "status") {
+            json_flag = true;
+            f = rest;
+            continue;
+        }
+        let k = flag
+            .strip_prefix("--")
+            .or_else(|| flag.strip_prefix('-'))
+            .unwrap_or("");
+        let (&val, next) = rest
+            .split_first()
+            .ok_or_else(|| io::Error::other("missing option value"))?;
+        ensure(
+            allowed.split_whitespace().any(|s| s == k)
+                && !val.is_empty()
+                && !val.starts_with('-')
+                && a.insert(k, val).is_none(),
+            "invalid or repeated option",
+        )?;
+        f = next;
+    }
+    if op == "check" {
+        println!("{}", images::check(&a)?);
+        return Ok(());
+    }
+    let root = a
+        .get("root")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("POMAR_VENUE").map(PathBuf::from))
+        .ok_or_else(|| io::Error::other("set POMAR_VENUE or specify -root DIR"))?;
+    if op == "init" {
+        Venue::init(&root, &a)?
+    }
+    let v = Venue::open(&root)?;
+    let r = match op {
+        "classify" => {
+            let kind = arg(&a, "kind")?;
+            dir_for(kind)?;
+            let mut rec = v.item(kind, arg(&a, "id")?)?;
+            let class = arg(&a, "class")?;
+            ensure(
+                kind != "ci"
+                    && kind != "seat"
+                    && rec["state"] == "ready"
+                    && matches!(class, "attempt" | "cache"),
+                "invalid class or state",
+            )?;
+            rec["class"] = json!(class);
+            v.put(&rec)?;
+            rec
+        }
+        "create" | "rm" => volume(&v, op, &a)?,
+        "load" | "build" => images::manage(&v, op, &a)?,
+        _ => {
+            let mut report = v.report()?;
+            if op == "doctor" || op == "health" {
+                let bin = owner::kit()?;
+                report["host_present"] = json!(bin.join("pomar-host").is_file());
+                report["guest_present"] = json!(bin.join("guestd").is_file());
+                report["scope"] = json!("local venue");
+            }
+            report
+        }
+    };
+    println!("{r}");
+    if op == "venue-status" && r["unaccounted"] != 0 {
+        std::process::exit(3)
+    }
+    if matches!(op, "health" | "doctor") {
+        ensure(r["healthy"] == true, "unhealthy venue")?
+    }
+    Ok(())
+}
+
+pub const ACTIVE_DISK_HEADROOM: u64 = 256 * MIB;
+pub const CI_EXPORT: u64 = 16 * MIB;
+pub fn allocated_file(p: &Path) -> Result<u64> {
+    let st = p.symlink_metadata()?;
+    ensure(st.is_file(), "expected regular disk")?;
+    Ok(st.blocks().saturating_mul(512))
+}
+fn attempt_bytes(p: &Path, level: usize) -> Result<u64> {
+    ensure(level <= 72, "attempt path depth")?;
+    let mut bytes = 0u64;
+    for entry in p.read_dir()? {
+        let path = entry?.path();
+        let next = (|| -> Result<u64> {
+            let st = path.symlink_metadata()?;
+            if st.is_dir() {
+                return attempt_bytes(&path, level + 1);
+            }
+            Ok(if st.is_file() {
+                st.blocks().saturating_mul(512)
+            } else {
+                0
+            })
+        })();
+        match next {
+            Ok(n) => bytes = bytes.saturating_add(n),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn dir(name: &str) -> Result<PathBuf> {
+        let root = std::env::temp_dir()
+            .canonicalize()?
+            .join(format!("pm-{name}-{}", std::process::id()));
+        Venue::init(&root, &Args::from([("disk-percent", "99")]))?;
+        Ok(root)
+    }
+    #[test]
+    fn rpc_policy_is_persistent_and_versioned() -> Result {
+        let root = std::env::temp_dir().canonicalize()?.join(format!("pm-rpc-{}", std::process::id()));
+        Venue::init(&root, &Args::from([("rpc-only","true")]))?;
+        assert!(Venue::open(&root)?.rpc_only());
+        assert_eq!(Venue::open(&root)?.report()?["rpc_only"], true);
+        let path = root.join(POLICY);
+        let mut policy = read(&path)?;
+        assert_eq!(policy["version"], 2);
+        policy.as_object_mut().unwrap().remove("rpc_only");
+        record(&path, &policy)?;
+        assert!(Venue::open(&root).is_err());
+        policy["version"] = json!(1);
+        record(&path, &policy)?;
+        assert!(!Venue::open(&root)?.rpc_only());
+        fs::remove_dir_all(root)
+    }
+    #[test]
+    fn custody_and_unaccounted_block_new_work() -> Result {
+        let root = dir("orphans")?;
+        let v = Venue::open(&root)?;
+        assert_eq!(v.report()?["unaccounted"], 0);
+        owner::mkdir(&root.join("bases/unknown"))?;
+        assert_eq!(v.report()?["unaccounted"], 1);
+        assert!(v.admit(0, 0, 0).is_err());
+        assert!(v.item("base", "../unknown").is_err());
+        assert!(v.item("other", "x").is_err());
+        drop(v);
+        fs::remove_dir_all(root)
+    }
+    #[test]
+    fn serial_admission_survives_owner_restart() -> Result {
+        let root = dir("restart")?;
+        let v = Venue::open(&root)?;
+        assert!(v.reserve("oversize", u64::MAX, 1, 0).is_err());
+        assert!(v.admit(0, 0, u64::MAX).is_err());
+        let r = v.report()?;
+        let cpu = number(&r, "cpu_slots")?;
+        let mem = number(&r, "memory_bytes")?;
+        if cpu > 0 && mem > 0 && r["healthy"] == true {
+            v.reserve("first", cpu, mem, 0)?;
+            drop(v);
+            let next = Venue::open(&root)?;
+            assert_eq!(next.report()?["available"]["cpus"], 0);
+            assert!(next.reserve("second", 1, 1, 0).is_err());
+            drop(next);
+            Reservation(root.clone(), "first".into()).release()?;
+            assert_eq!(Venue::open(&root)?.report()?["reserved"]["memory"], 0);
+        } else {
+            assert!(v.reserve("first", 1, 1, 0).is_err());
+        }
+        fs::remove_dir_all(root)
+    }
+    #[test]
+    fn bounded_volume_arguments() {
+        assert!(size(&Args::from([("size-mib", "63")]), 0).is_err());
+        assert!(size(&Args::from([("size-mib", "18446744073709551615")]), 0).is_err());
+        assert_eq!(size(&Args::new(), 64).unwrap(), 64 * MIB);
+        assert!(command(&["volume", "rm", "-root", "/", "-root", "/"]).is_err());
+    }
+}

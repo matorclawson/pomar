@@ -91,7 +91,7 @@ public enum AgentFenceProbe {
         var disk = stat()
         let absent = r.workspaceAbsent == true
         if absent {
-            // Only the Go owner selects this mode after its matching waitpid
+            // Only the owner selects this mode after its matching waitpid
             // receipt reports the helper's reserved pre-effect refusal exit.
             var parent = stat()
             let directory = URL(fileURLWithPath: r.rootfs).deletingLastPathComponent().path
@@ -129,7 +129,7 @@ public enum AgentFenceProbe {
             return !absent && v.vst_dev == out.rootfsDevice && v.vst_ino == out.rootfsInode
         }
         // A second pass covers exits/reparenting and newly observed processes.
-        // The Go owner holds the root launch lock and environment operation lock
+        // The owner holds the root launch lock and environment operation lock
         // throughout both passes AND the subsequent durable receipt commit.
         for _ in 0..<2 {
             let inventory = try pids()

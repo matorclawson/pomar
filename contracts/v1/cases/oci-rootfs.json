@@ -1,0 +1,10 @@
+[
+  {"id":"empty-layers","type":"layers","diff_ids":0,"layers":0,"valid":true},
+  {"id":"one-layer","type":"layers","diff_ids":1,"layers":1,"valid":true},
+  {"id":"two-layers","type":"layers","diff_ids":2,"layers":2,"valid":true},
+  {"id":"missing-diff-id","type":"layers","diff_ids":1,"layers":2,"valid":false},
+  {"id":"extra-diff-id","type":"layers","diff_ids":1,"layers":0,"valid":false},
+  {"id":"missing-type","type":"","diff_ids":0,"layers":0,"valid":false},
+  {"id":"case-sensitive","type":"Layers","diff_ids":1,"layers":1,"valid":false},
+  {"id":"type-and-count","type":"other","diff_ids":0,"layers":1,"valid":false}
+]

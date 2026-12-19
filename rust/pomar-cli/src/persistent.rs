@@ -1,0 +1,843 @@
+//! One detached owner per active seat. Venue ledger changes are serialized,
+//! but neither a blocking terminal nor a VMM holds the global lock.
+use super::*;
+use pomar_session::relay::{Grid, Session};
+use std::{
+    env,
+    io::IsTerminal,
+    os::unix::{fs::PermissionsExt, net::UnixListener, process::CommandExt},
+    path::PathBuf,
+    process::{Command, Stdio},
+    sync::{Arc, Mutex},
+    thread,
+};
+use venue::Venue;
+fn root() -> Result<PathBuf> {
+    env::var_os("POMAR_VENUE")
+        .map(PathBuf::from)
+        .ok_or_else(|| io::Error::other("set POMAR_VENUE"))
+}
+pub(crate) fn open() -> Result<Venue> {
+    Venue::open(&root()?)
+}
+fn name(s: &str) -> Result {
+    ensure(
+        valid(s) && s.len() <= 32 && s == s.to_ascii_lowercase(),
+        "invalid seat name",
+    )
+}
+fn random(prefix: &str) -> Result<String> {
+    let mut b = [0; 8];
+    File::open("/dev/urandom")?.read_exact(&mut b)?;
+    Ok(format!("{prefix}-{:016x}", u64::from_le_bytes(b)))
+}
+pub fn disk(dir: &Path, r: &Value) -> Result {
+    owner::private(dir)?;
+    let m = dir.metadata()?;
+    let f = owner::input(&dir.join("workspace.ext4"))?;
+    let st = f.metadata()?;
+    ensure(
+        r["dev"] == m.dev()
+            && r["ino"] == m.ino()
+            && st.dev() == m.dev()
+            && st.nlink() == 1
+            && st.uid() == pomar_local::effective_uid()
+            && st.mode() & 0o7777 == 0o600
+            && r["disk_inode"] == st.ino()
+            && r.get("logical_disk").unwrap_or(&r["disk"]) == st.len()
+            && st.len() > 0,
+        "workspace missing or replaced",
+    )
+}
+fn validate(o: &Value) -> Result {
+    ensure(
+        matches!(o["cpus"].as_u64(), Some(1..=4))
+            && matches!(o["memoryBytes"].as_u64(), Some(536870912..=8589934592)),
+        "invalid seat resources",
+    )?;
+    for k in ["initRef", "initDigest", "imageRef", "imageDigest"] {
+        field(o, k)?;
+    }
+    if o["agent"] == "claude" {
+        let v = field(o, "agentVersion")?;
+        ensure(
+            v.len() <= 32
+                && v.split('.')
+                    .all(|x| !x.is_empty() && x.bytes().all(|b| b.is_ascii_digit())),
+            "invalid Claude version",
+        )?;
+    }
+    Ok(())
+}
+fn create(id: &str, file: &str) -> Result<Value> {
+    name(id)?;
+    let o = read(Path::new(file))?;
+    validate(&o)?;
+    let path = root()?.join("retained").join(id);
+    let mut profile = o.clone();
+    profile.as_object_mut().unwrap().remove("baseSealSHA256");
+    owner::config(&path, profile, false)?;
+    let (mut base, _) = owner::seed(Some(&path), &o)?;
+    let bytes = base.metadata()?.len();
+    ensure(bytes > 0, "empty base")?;
+    let v = open()?;
+    let parent = v.root.join("retained");
+    if !parent.try_exists()? {
+        owner::mkdir(&parent)?
+    }
+    owner::private(&parent)?;
+    ensure(
+        v.root.metadata()?.dev() == parent.metadata()?.dev()
+            && path
+                .join("i-0000000000000000/history.sock")
+                .as_os_str()
+                .len()
+                < 104,
+        "venue filesystem or socket length",
+    )?;
+    let fallback_free = v.report()?["available"]["disk"].as_u64().unwrap_or(0);
+    let mut row = v.begin("seat", id, 0)?;
+    row["logical_disk"] = json!(bytes);
+    let result = (|| -> Result {
+        let p = path.join("workspace.ext4");
+        if owner::clone_blob(&base, &p)? {
+            fs::set_permissions(&p, fs::Permissions::from_mode(0o600))?
+        } else {
+            // The creating row is already in the ledger. Preflight full-copy fallback before writing.
+            ensure(
+                bytes <= fallback_free,
+                "insufficient capacity for full copy",
+            )?;
+            io::Seek::rewind(&mut base)?;
+            let mut out = File::options()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&p)?;
+            io::copy(&mut base, &mut out)?;
+        }
+        let mut f = owner::input(&p)?;
+        f.sync_all()?;
+        ensure(
+            owner::digest(&mut f)? == field(&o, "baseSHA256")?,
+            "workspace copy mismatch",
+        )?;
+        row["disk"] = json!(f.metadata()?.blocks().saturating_mul(512));
+        row["disk_inode"] = json!(f.metadata()?.ino());
+        disk(&path, &row)?;
+        save(&path.join("profile.json"), &o)?;
+        row["profile_digest"] = json!(owner::digest(&mut owner::input(
+            &path.join("profile.json")
+        )?)?);
+        row["agent"] = o["agent"].clone();
+        row["session"] = json!(random("s")?);
+        row["environment"] = json!(format!("seat-{id}"));
+        row["phase"] = json!("stopped");
+        File::open(&path)?.sync_all()
+    })();
+    if let Err(e) = result {
+        v.abort(&row)?;
+        return Err(e);
+    }
+    v.finish(row)
+}
+fn load(v: &Venue, id: &str) -> Result<(PathBuf, Value)> {
+    name(id)?;
+    let dir = v.object("seat", id)?;
+    let r = v.item("seat", id)?;
+    ensure(
+        r["state"] == "ready"
+            && r["environment"] == format!("seat-{id}")
+            && valid(field(&r, "session")?),
+        "seat unavailable",
+    )?;
+    owner::private(&dir)?;
+    let m = dir.metadata()?;
+    ensure(
+        r["ino"] == m.ino() && r["dev"] == m.dev(),
+        "seat directory changed",
+    )?;
+    Ok((dir, r))
+}
+fn profile(dir: &Path, r: &Value) -> Result<Value> {
+    disk(dir, r)?;
+    let p = dir.join(
+        r["profile_file"]
+            .as_str()
+            .filter(|s| valid(s))
+            .unwrap_or("profile.json"),
+    );
+    let o = read(&p)?;
+    ensure(
+        r["profile_digest"] == owner::digest(&mut owner::input(&p)?)? && o["agent"] == r["agent"],
+        "profile changed",
+    )?;
+    validate(&o)?;
+    Ok(o)
+}
+fn runtime(dir: &Path, r: &Value) -> Result<PathBuf> {
+    let i = field(r, "incarnation")?;
+    ensure(valid(i) && i.starts_with("i-"), "invalid incarnation")?;
+    let d = dir.join(i);
+    owner::private(&d)?;
+    Ok(d)
+}
+fn identity(a: &Value, b: &Value) -> bool {
+    ["session", "environment", "incarnation"]
+        .iter()
+        .all(|k| a[k] == b[k] && a[k].as_str().is_some_and(valid))
+}
+fn status(d: &Path, r: &Value) -> Result<Value> {
+    let st = read(&d.join(format!("vm-status-{}.json", field(r, "incarnation")?)))?;
+    ensure(identity(&st, r), "stale VM receipt")?;
+    Ok(st)
+}
+fn stopped(r: &mut Value, clean: bool) {
+    r["phase"] = json!("stopped");
+    r["cpus"] = json!(0);
+    r["memory"] = json!(0);
+    r["clean"] = json!(clean);
+}
+fn current(v: &Venue, id: &str) -> Result<(PathBuf, Value)> {
+    let (dir, mut r) = load(v, id)?;
+    if r["phase"] == "stopped" {
+        return Ok((dir, r));
+    }
+    let d = runtime(&dir, &r)?;
+    let lock = File::open(&dir)?;
+    let st = status(&d, &r).ok();
+    if lock.try_lock().is_ok()
+        && dir
+            .join(format!("claimed-{}", field(&r, "incarnation")?))
+            .exists()
+    {
+        // Owner crash: a stale PID is never proof that a VM stopped.
+        if st.as_ref().is_some_and(|s| s["vm_stopped"] == "true") {
+            stopped(&mut r, false);
+            v.put(&r)?;
+        } else {
+            r["phase"] = json!("uncertain")
+        }
+    } else if d.join("stop").exists() {
+        r["phase"] = json!("stopping")
+    } else if st.is_some_and(|s| s["phase"] == "running" && s["vm_stopped"] == "false")
+        && read(&d.join("rust-trial.json"))
+            .is_ok_and(|a| identity(&a, &r) && a["agent"] == r["agent"])
+    {
+        r["phase"] = json!("running")
+    }
+    Ok((dir, r))
+}
+fn up(id: &str, prior: &Value, binding: Value) -> Result<Value> {
+    let v = open()?;
+    let (dir, mut r) = current(&v, id)?;
+    ensure(r["phase"] == "stopped", "seat active or stop unconfirmed")?;
+    ensure(&r == prior, "seat changed")?;
+    r = binding;
+    vault::check(&v, &r)?;
+    let o = profile(&dir, &r)?;
+    v.admit(
+        o["cpus"].as_u64().unwrap(),
+        o["memoryBytes"].as_u64().unwrap(),
+        venue::ACTIVE_DISK_HEADROOM,
+    )?;
+    let exe = env::current_exe()?;
+    let inc = random("i")?;
+    let d = dir.join(&inc);
+    owner::mkdir(&d)?;
+    r["incarnation"] = json!(inc);
+    r["phase"] = json!("starting");
+    r["clean"] = Value::Null;
+    r["cpus"] = o["cpus"].clone();
+    r["memory"] = o["memoryBytes"].clone();
+    v.put(&r)?;
+    if r.get("profile_file").is_some() {
+        let tmp = dir.join(format!("new-{inc}"));
+        if save(&tmp, &o).is_ok() {
+            let _ = fs::rename(tmp, dir.join("profile.json"));
+        }
+    }
+    let mut cmd = Command::new(exe);
+    cmd.args(["__seat-owner", id, &inc])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    // SAFETY: setsid is async-signal-safe and no allocation is needed on success.
+    unsafe {
+        cmd.pre_exec(|| {
+            if libc::setsid() < 0 {
+                Err(io::Error::last_os_error())
+            } else {
+                Ok(())
+            }
+        });
+    }
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            stopped(&mut r, false);
+            v.put(&r)?;
+            return Err(e);
+        }
+    };
+    drop(v);
+    let start = Instant::now();
+    loop {
+        let (_, now) = current(&open()?, id)?;
+        ensure(identity(&r, &now), "incarnation changed")?;
+        if now["phase"] == "running"
+            && d.join(if now["mode"] == "rpc" {
+                "rpc.sock"
+            } else {
+                "history.sock"
+            })
+            .exists()
+        {
+            return Ok(now);
+        }
+        ensure(
+            child.try_wait()?.is_none() && now["phase"] != "stopped",
+            "seat startup failed; inspect seat status",
+        )?;
+        ensure(
+            start.elapsed() < Duration::from_secs(300),
+            "startup timeout; check seat status and stop",
+        )?;
+        thread::sleep(Duration::from_millis(100))
+    }
+}
+fn own(id: &str, inc: &str) -> Result {
+    let v = open()?;
+    let (dir, r) = load(&v, id)?;
+    ensure(
+        r["phase"] == "starting" && r["incarnation"] == inc,
+        "stale owner",
+    )?;
+    ensure(!v.rpc_only() || r["mode"] == "rpc", "RPC-only venue")?;
+    disk(&dir, &r)?;
+    let lock = File::open(&dir)?;
+    lock.try_lock().map_err(io::Error::other)?;
+    let d = runtime(&dir, &r)?;
+    // Claim outside the runtime so Swift can validate its exact contents.
+    File::create_new(dir.join(format!("claimed-{inc}")))?;
+    drop(v);
+    let mut safe = true;
+    let result =
+        profile(&dir, &r).and_then(|o| owner::drive(&d, o, false, false, Some(&r), &mut safe));
+    let v = open()?;
+    let mut now = v.item("seat", id)?;
+    ensure(identity(&r, &now), "owner fenced")?;
+    if safe {
+        stopped(&mut now, result.is_ok())
+    } else {
+        now["phase"] = json!("uncertain")
+    }
+    v.put(&now)?;
+    result
+}
+fn session(r: &Value) -> Result<Session> {
+    Session::new(
+        field(r, "environment")?,
+        field(r, "session")?,
+        field(r, "incarnation")?,
+    )
+}
+pub fn observe(d: &Path, r: &Value) {
+    let (d, r) = (d.to_owned(), r.clone());
+    thread::spawn(move || {
+        let hist = Arc::new(Mutex::new(None::<Grid>));
+        let mut listening = false;
+        loop {
+            if let Ok(joined) = session(&r).and_then(|s| s.join(&d)) {
+                if !listening {
+                    let socket = d.join("history.sock");
+                    let Ok(listener) = UnixListener::bind(&socket) else {
+                        return;
+                    };
+                    if fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).is_err() {
+                        return;
+                    }
+                    let shared = hist.clone();
+                    let inc = r["incarnation"].clone();
+                    thread::spawn(move || {
+                        for mut client in listener.incoming().flatten() {
+                            let mut buf = [0; 4];
+                            if client
+                                .set_read_timeout(Some(Duration::from_secs(1)))
+                                .is_err()
+                                || client.read_exact(&mut buf).is_err()
+                            {
+                                continue;
+                            }
+                            let data = {
+                                let mut guard = shared.lock().unwrap();
+                                let Some(g) = guard.as_mut() else { continue };
+                                if buf != [0; 4] {
+                                    let c = u16::from_be_bytes([buf[0], buf[1]]) as usize;
+                                    let h = u16::from_be_bytes([buf[2], buf[3]]) as usize;
+                                    if c * h <= 16384 {
+                                        let _ = g.resize(c, h);
+                                    }
+                                    continue;
+                                }
+                                json!({"incarnation":inc,"screen":g.screen(),"scrollback":g.history()})
+                            };
+                            if client
+                                .set_write_timeout(Some(Duration::from_secs(2)))
+                                .is_ok()
+                            {
+                                let _ = serde_json::to_writer(&mut client, &data);
+                            }
+                        }
+                    });
+                    listening = true
+                }
+                let _ = joined.observe(&hist);
+                *hist.lock().unwrap() = None;
+            }
+            thread::sleep(Duration::from_millis(150))
+        }
+    });
+}
+fn stop(id: &str, r: &Value, d: &Path) -> Result<Value> {
+    if r["phase"] == "stopped" {
+        return Ok(r.clone());
+    }
+    let path = d.join("stop");
+    if let Err(e) = File::create_new(path) {
+        if e.kind() != io::ErrorKind::AlreadyExists {
+            return Err(e);
+        }
+    }
+    let start = Instant::now();
+    loop {
+        let (_, now) = current(&open()?, id)?;
+        ensure(identity(&now, r), "incarnation changed")?;
+        if now["phase"] == "stopped" {
+            return Ok(now);
+        }
+        ensure(
+            start.elapsed() < Duration::from_secs(90),
+            "VM stop unconfirmed; reservation retained",
+        )?;
+        thread::sleep(Duration::from_millis(100))
+    }
+}
+pub(super) fn rpc_socket(id: &str, inc: &str) -> Result<PathBuf> {
+    name(id)?;
+    let (dir, row) = current(&open()?, id)?;
+    ensure(row["incarnation"] == inc && row["phase"] == "running" && row["mode"] == "rpc",
+           "expected a running RPC incarnation")?;
+    Ok(runtime(&dir, &row)?.join("rpc.sock"))
+}
+pub fn command(args: &[&str]) -> Result {
+    if let ["session" | "seat", op, ..] = args {
+        if !matches!(*op, "profile" | "up" | "status" | "rotate-cred" | "switch" | "rm" | "diff" | "stop" | "rpc") {
+            ensure(!open()?.rpc_only(), "RPC-only venue refuses terminal operations")?;
+        }
+    }
+    match args {
+        ["__seat-owner", id, i] => return own(id, i),
+        ["seats"] | ["session", "ls"] => {
+            let v = open()?;
+            let mut rows = vec![];
+            for e in v.root.join("ledger").read_dir()? {
+                let n = e?.file_name();
+                if let Some(id) = n.to_string_lossy().strip_prefix("seat-") {
+                    rows.push(current(&v, id)?.1)
+                }
+            }
+            rows.sort_by_key(|r| r["id"].to_string());
+            println!("{}", json!(rows));
+            return Ok(());
+        }
+        ["seat", "profile", id, "--config", file, "--create-workspace"] => {
+            println!("{}", create(id, file)?);
+            return Ok(());
+        }
+        ["seat", "rm", id] => {
+            let v = open()?;
+            let (d, r) = current(&v, id)?;
+            ensure(r["phase"] == "stopped", "running or uncertain seat")?;
+            disk(&d, &r)?;
+            fs::remove_dir_all(d)?;
+            v.remove(&format!("seat-{id}"))?;
+            return Ok(());
+        }
+        ["seat", op @ ("up" | "rotate-cred" | "switch"), id, flags @ ..] => {
+            println!("{}", change(id, op, flags)?);
+            return Ok(());
+        }
+        _ => (),
+    }
+    let [kind, op, id, flags @ ..] = args else {
+        return Err(io::Error::other("see pomar help"));
+    };
+    ensure(
+        *kind == "session" || matches!(*op, "status" | "stop" | "attach" | "profile" | "diff"),
+        "unknown seat command",
+    )?;
+    let (dir, r) = current(&open()?, id)?;
+    let view = flags.contains(&"-view");
+    let mut rest = flags;
+    if let ["--incarnation", i, tail @ ..] = rest {
+        ensure(r["incarnation"] == *i, "stale incarnation")?;
+        rest = tail;
+    }
+    let (mut epoch, mut seq) = (None, None);
+    if matches!(*op, "send" | "paste") {
+        while let [key, n, tail @ ..] = rest {
+            let slot = match *key {
+                "--expect-seq" => &mut seq,
+                "--expect-epoch" => &mut epoch,
+                _ => break,
+            };
+            ensure(slot.is_none(), "duplicate fence")?;
+            *slot = Some(n.parse::<u64>().map_err(io::Error::other)?);
+            rest = tail;
+        }
+    }
+    ensure(
+        rest.is_empty() || (*op == "attach" && rest == ["-view"]),
+        "invalid flags",
+    )?;
+    if matches!(*op, "show" | "status" | "profile") {
+        if *op == "profile" {
+            let o = profile(&dir, &r)?;
+            owner::seed(Some(&dir), &o)?;
+            let mut copy = o;
+            copy.as_object_mut().unwrap().remove("baseSealSHA256");
+            owner::config(&dir, copy, false)?;
+        }
+        println!("{r}");
+        return Ok(());
+    }
+    if *op == "stop" && r["phase"] == "stopped" {
+        println!("{r}");
+        return Ok(());
+    }
+    let d = runtime(&dir, &r)?;
+    if *op == "stop" {
+        println!("{}", stop(id, &r, &d)?);
+        return Ok(());
+    }
+    ensure(r["phase"] == "running", "session inactive")?;
+    if *op == "diff" {
+        return diff(&d);
+    }
+    if r["mode"] == "rpc" {
+        match *op {
+            "rpc" => return rpc(&d),
+            "state" | "health" => {
+                println!(
+                    "{}",
+                    json!({"session":r["session"],"agent":r["agent"],"id":id,"mode":"rpc","incarnation":r["incarnation"],"credential":r["credential"],"listening":d.join("rpc.sock").exists()})
+                );
+                return Ok(());
+            }
+            _ => return Err(io::Error::other("requires PTY mode")),
+        }
+    }
+    let s = session(&r)?;
+    match *op {
+        "state" => {
+            let mut joined = s.join(&d)?;
+            let (seq, idle, row, col) = joined.snapshot()?;
+            let screen = joined.lines();
+            let excerpt: Vec<_> = screen
+                .iter()
+                .filter(|x| !x.trim().is_empty())
+                .rev()
+                .take(3)
+                .cloned()
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
+            println!(
+                "{}",
+                json!({"id":id,"agent":r["agent"],"credential":r["credential"],"mode":"pty","session":r["session"],"incarnation":r["incarnation"],"epoch":joined.epoch,"controlled":joined.busy,"output_seq":seq,"idle_ms":idle,"cursor":{"row":row,"col":col},"waiting_kind":classify(&excerpt,idle),"prompt_excerpt":excerpt,"screen":screen})
+            );
+        }
+        "health" => {
+            let a = s.join(&d)?;
+            println!(
+                "{}",
+                json!({"session":r["session"],"incarnation":r["incarnation"],"epoch":a.epoch,"controlled":a.busy,"healthy":true})
+            )
+        }
+        "screen" | "scrollback" => {
+            let mut w = pomar_local::dial(&d.join("history.sock"), pomar_local::effective_uid())
+                .map_err(io::Error::other)?;
+            w.write_all(&[0; 4])?;
+            w.set_read_timeout(Some(Duration::from_secs(3)))?;
+            let a: Value = serde_json::from_reader(w.take(8 << 20)).map_err(io::Error::other)?;
+            ensure(a["incarnation"] == r["incarnation"], "observer unavailable")?;
+            println!("{}", a[*op]);
+        }
+        "send" | "paste" => {
+            let mut data = vec![];
+            io::stdin().take(4097).read_to_end(&mut data)?;
+            s.join(&d)?.guarded(&data, *op == "paste", epoch, seq)?;
+        }
+        "attach" => {
+            ensure(
+                io::stdin().is_terminal() && io::stdout().is_terminal(),
+                "interactive terminal required",
+            )?;
+            let (w, i) = s.attach(&d)?;
+            seat::attach_sized(
+                w,
+                i,
+                view,
+                &mut io::stdout().lock(),
+                Some(d.join("history.sock")),
+            )?;
+        }
+        _ => return Err(io::Error::other("unknown session command")),
+    }
+    Ok(())
+}
+#[test]
+fn fencing() {
+    let mut a = json!({"session":"s","incarnation":"i-a","environment":"seat-b","disk":42,"cpus":2,"memory":512});
+    let mut b = a.clone();
+    b["incarnation"] = json!("i-b");
+    assert!(!identity(&a, &b));
+    stopped(&mut a, true);
+    assert_eq!(a["disk"], 42);
+    assert_eq!(a["cpus"], 0);
+    assert_eq!(a["memory"], 0);
+    assert!(name("../a").is_err());
+    assert!(name("Foo").is_err());
+}
+
+#[test]
+fn workspace_is_not_replaceable() -> Result {
+    let dir = env::temp_dir().canonicalize()?.join(random("pm-disk")?);
+    owner::mkdir(&dir)?;
+    let p = dir.join("workspace.ext4");
+    let f = File::options()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&p)?;
+    f.set_len(8)?;
+    let v = json!({"logical_disk":8,"disk":4096,"disk_inode":f.metadata()?.ino(),"dev":dir.metadata()?.dev(),"ino":dir.metadata()?.ino()});
+    disk(&dir, &v)?;
+    let old = dir.join("old");
+    fs::hard_link(&p, &old)?;
+    assert!(disk(&dir, &v).is_err());
+    fs::remove_file(&p)?;
+    assert!(disk(&dir, &v).is_err());
+    File::options()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&p)?
+        .set_len(8)?;
+    assert!(disk(&dir, &v).is_err());
+    fs::remove_dir_all(dir)
+}
+#[test]
+fn profiles_validate_budgets_and_agents() {
+    for agent in ["codex", "agy", "claude"] {
+        let mut o = json!({"agent":agent,"cpus":2,"memoryBytes":4294967296u64,"initRef":"i","initDigest":"d","imageRef":"r","imageDigest":"d","agentVersion":"1.5.32"});
+        assert!(validate(&o).is_ok());
+        o["cpus"] = json!(0);
+        assert!(validate(&o).is_err());
+        o["cpus"] = json!(2);
+        o["memoryBytes"] = json!(-1);
+        assert!(validate(&o).is_err());
+    }
+}
+fn classify(lines: &[String], idle: u64) -> Option<&'static str> {
+    if idle < 250 {
+        return None;
+    }
+    let text = lines.last()?.trim().to_ascii_lowercase();
+    if ["[y/n]", "(y/n)", "[yes/no]", "(yes/no)"]
+        .iter()
+        .any(|s| text.contains(s))
+        || ((text.starts_with("approve ") || text.starts_with("allow ")) && text.ends_with('?'))
+    {
+        Some("yes_no")
+    } else if lines.iter().any(|s| {
+        s.contains("https://")
+            && ["login", "auth", "sign", "device"]
+                .iter()
+                .any(|p| s.contains(p))
+    }) {
+        Some("auth_url")
+    } else if text.contains("choose") || text.contains("select") || text.contains("❯ ") {
+        Some("choice")
+    } else if text.ends_with(':') || text.ends_with('>') || text.ends_with('❯') {
+        Some("input")
+    } else {
+        None
+    }
+}
+fn change(id: &str, op: &str, mut args: &[&str]) -> Result<Value> {
+    let v = open()?;
+    let (dir, mut before) = current(&v, id)?;
+    let mut binding = before.clone();
+    let mut new = None;
+    let mut mode = None;
+    let mut cred = None;
+    while let [k, val, rest @ ..] = args {
+        match *k {
+            "--config" if op == "switch" && new.is_none() => new = Some(read(Path::new(val))?),
+            "--mode" if mode.is_none() && matches!(*val, "rpc" | "pty") => mode = Some(*val),
+            "--cred" if cred.is_none() => cred = Some(*val),
+            _ => return Err(io::Error::other("invalid binding flags")),
+        }
+        args = rest;
+    }
+    ensure(
+        args.is_empty()
+            && (op != "switch" || new.is_some())
+            && (op != "rotate-cred" || cred.is_some()),
+        "missing binding",
+    )?;
+    ensure(
+        before["phase"] == "stopped" || (op != "up" && before["phase"] == "running"),
+        "active or uncertain seat",
+    )?;
+    if v.rpc_only() {
+        ensure(mode != Some("pty"), "RPC-only venue refuses PTY mode")?;
+        mode = Some("rpc");
+    }
+    let old = profile(&dir, &before)?;
+    if let Some(o) = new {
+        validate(&o)?;
+        for k in [
+            "store",
+            "base",
+            "baseSHA256",
+            "sourceSHA",
+            "sourceBundle",
+            "kernel",
+            "initRef",
+            "initDigest",
+            "imageRef",
+            "imageDigest",
+        ] {
+            ensure(o[k] == old[k], "incompatible seat base or source")?
+        }
+        let mut copy = o.clone();
+        copy.as_object_mut().unwrap().remove("baseSealSHA256");
+        owner::config(&dir, copy, false)?;
+        owner::seed(Some(&dir), &o)?;
+        let file = random("profile")?;
+        save(&dir.join(&file), &o)?;
+        File::open(&dir)?.sync_all()?;
+        binding["profile_file"] = json!(file);
+        binding["profile_digest"] = json!(owner::digest(&mut owner::input(&dir.join(&file))?)?);
+        binding["agent"] = o["agent"].clone();
+        binding["credential"] = Value::Null;
+        binding["credential_digest"] = Value::Null;
+    }
+    binding["mode"] = json!(mode.or_else(|| before["mode"].as_str()).unwrap_or("pty"));
+    if let Some(c) = cred {
+        let info = vault::describe(&v, c)?;
+        binding["credential"] = json!(c);
+        binding["credential_digest"] = info["digest"].clone();
+    }
+    vault::check(&v, &binding)?;
+    drop(v);
+    if before["phase"] == "running" {
+        let d = runtime(&dir, &before)?;
+        before = stop(id, &before, &d)?;
+    }
+    if op != "up" && before.get("incarnation").is_some() {
+        let d = runtime(&dir, &before)?;
+        ensure(
+            before["clean"] == true
+                && status(&d, &before)?["vm_stopped"] == "true"
+                && read(&d.join("metrics/trial.json"))?["remaining"] == 0,
+            "prior stop or worker fence missing",
+        )?;
+    }
+    up(id, &before, binding)
+}
+fn rpc(d: &Path) -> Result {
+    let mut wire = pomar_local::dial(&d.join("rpc.sock"), pomar_local::effective_uid())
+        .map_err(io::Error::other)?;
+    let mut tx = wire.try_clone()?;
+    thread::spawn(move || {
+        let _ = io::copy(&mut io::stdin().lock(), &mut tx);
+    });
+    let mut buf = [0; 8192];
+    let mut out = io::stdout().lock();
+    loop {
+        let n = wire.read(&mut buf)?;
+        if n == 0 {
+            return Ok(());
+        }
+        out.write_all(&buf[..n])?;
+        out.flush()?
+    }
+}
+fn diff(d: &Path) -> Result {
+    let name = random("patch")?;
+    let dir = d.join("diff");
+    owner::mkdir(&dir).or_else(|_| owner::private(&dir))?;
+    let f = dir.join("request");
+    // Publish complete requests exclusively, even with concurrent SDKs.
+    let pending = dir.join(format!("pending-{name}"));
+    save(&pending, &json!(name))?;
+    let published = fs::hard_link(&pending, &f);
+    fs::remove_file(pending)?;
+    published?;
+    let start = Instant::now();
+    loop {
+        let ready = dir.join(format!("done-{name}"));
+        if ready.exists() {
+            let path = dir.join(&name).join(&name);
+            let mut input = owner::input(&path)?;
+            let m = input.metadata()?;
+            ensure(
+                m.len() <= 8388608 && m.nlink() == 1 && m.uid() == pomar_local::effective_uid(),
+                "invalid patch",
+            )?;
+            let mut b = vec![];
+            Read::by_ref(&mut input).take(8388609).read_to_end(&mut b)?;
+            ensure(b.len() <= 8388608, "oversize patch")?;
+            fs::remove_dir_all(dir.join(&name))?;
+            fs::remove_file(ready)?;
+            io::stdout().write_all(&b)?;
+            return Ok(());
+        }
+        ensure(
+            !dir.join(format!("failed-{name}")).exists()
+                && start.elapsed() < Duration::from_secs(45),
+            "patch unavailable",
+        )?;
+        thread::sleep(Duration::from_millis(100))
+    }
+}
+#[test]
+fn prompt_detection() {
+    for p in ["Allow? [y/n]", "Approve file (Y/n)"] {
+        assert_eq!(classify(&[p.into()], 300), Some("yes_no"));
+        assert_eq!(classify(&[p.into()], 20), None)
+    }
+    assert_eq!(classify(&["[y/n]".into(), "done".into()], 500), None);
+}
+
+#[test]
+fn sparse_logical_and_allocated() -> Result {
+    let path = env::temp_dir().canonicalize()?.join(random("thin")?);
+    let mut file = File::create_new(&path)?;
+    file.set_len(1 << 30)?;
+    let initial = venue::allocated_file(&path)?;
+    assert!(initial < file.metadata()?.len());
+    file.write_all(b"dirty")?;
+    file.sync_all()?;
+    assert_eq!(
+        venue::allocated_file(&path)?,
+        file.metadata()?.blocks() * 512
+    );
+    assert_eq!(file.metadata()?.len(), 1 << 30);
+    fs::remove_file(path)
+}

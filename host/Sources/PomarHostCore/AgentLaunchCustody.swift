@@ -62,10 +62,10 @@ enum AgentLaunchCustody {
 
     static func write(directory: String, rootfs: String, environment: String,
                       session: String, incarnation: String, sourceSHA: String,
-                      fullSync: (Int32) -> Int32 = { fcntl($0, F_FULLFSYNC) }) throws {
+                      trialDisk: Bool = false, fullSync: (Int32) -> Int32 = { fcntl($0, F_FULLFSYNC) }) throws {
         try writeObserved(directory: directory, rootfs: rootfs, environment: environment,
             session: session, incarnation: incarnation, sourceSHA: sourceSHA,
-            executable: ExecutableAccess(), fullSync: fullSync)
+            executable: ExecutableAccess(), trialDisk: trialDisk, fullSync: fullSync)
     }
 
     // Fixed native operation shared by production and its direct refusal test.
@@ -78,13 +78,13 @@ enum AgentLaunchCustody {
     // Native PID, UID and birth, all file predicates and persistence are shared.
     static func writeObserved(directory: String, rootfs: String, environment: String,
                               session: String, incarnation: String, sourceSHA: String,
-                              executable access: ExecutableAccess,
+                              executable access: ExecutableAccess, trialDisk: Bool = false,
                               fullSync: (Int32) -> Int32 = { fcntl($0, F_FULLFSYNC) },
                               fileSync: (Int32) -> Int32 = { Darwin.fsync($0) }) throws {
         var parent = stat()
         guard lstat(directory, &parent) == 0, parent.st_mode & S_IFMT == S_IFDIR,
               parent.st_uid == getuid(), parent.st_mode & 0o077 == 0,
-              rootfs == directory + "/workspace.ext4",
+              rootfs == directory + (trialDisk ? "/work.img" : "/workspace.ext4"),
               !incarnation.isEmpty, incarnation.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") })
         else { throw Failure.custody }
         let fd = openRootfsDescriptor(rootfs)

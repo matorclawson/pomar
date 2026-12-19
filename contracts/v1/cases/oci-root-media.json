@@ -1,0 +1,10 @@
+[
+  {"id":"oci-manifest","media_type":"application/vnd.oci.image.manifest.v1+json","kind":"manifest"},
+  {"id":"docker-manifest","media_type":"application/vnd.docker.distribution.manifest.v2+json","kind":"manifest"},
+  {"id":"oci-index","media_type":"application/vnd.oci.image.index.v1+json","kind":"index"},
+  {"id":"docker-list","media_type":"application/vnd.docker.distribution.manifest.list.v2+json","kind":"index"},
+  {"id":"config","media_type":"application/vnd.oci.image.config.v1+json","kind":"unsupported"},
+  {"id":"missing","media_type":"","kind":"unsupported"},
+  {"id":"case","media_type":"application/vnd.OCI.image.manifest.v1+json","kind":"unsupported"},
+  {"id":"parameter","media_type":"application/vnd.oci.image.index.v1+json; charset=utf-8","kind":"unsupported"}
+]

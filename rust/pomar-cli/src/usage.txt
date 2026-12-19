@@ -1,0 +1,64 @@
+Pomar • Rust seats and disposable trials
+pomar seat seal -actor rust-seat --config PROFILE
+pomar seat live -actor rust-seat --scratch-root DIR [--claude PROFILE] [--codex PROFILE] [--agy PROFILE] [--verify-full-digest]
+pomar seat trial -actor rust-seat --config PROFILE --scratch-root DIR [--keep-failed-scratch] [--verify-full-digest]
+pomar seat check-root -actor rust-seat --scratch-root DIR
+pomar seat attach -actor rust-seat [-view] -trial-dir DIR -incarnation ID
+pomar seat status|probe|stop|receipt -actor rust-seat -trial-dir DIR -incarnation ID
+Use Ctrl-] to detach. Trial requires an empty private directory and approved offline seed.
+Live requires at least one profile. Trials run in argument order. In view-only mode Ctrl-] detaches.
+
+Local owner commands (JSON output)
+pomar venue init [--rpc-only] -root DIR [-cpus N -memory-mib N] [-disk-percent 1..99]
+pomar venue status -root DIR
+pomar venue classify -root DIR -kind volume|image|base -id ID -class attempt|cache
+pomar status|doctor|health -root DIR
+pomar attempt capacity -root DIR
+pomar volume create -root DIR -id ID -size-mib N
+pomar volume rm -root DIR -id ID
+pomar image check -layout DIR -digest sha256:HEX [-files MANIFEST]
+pomar image load -root DIR -layout DIR -digest sha256:HEX -name REPO:TAG [-files MANIFEST] [-host-bin PATH]
+pomar base build -root DIR [-image REPO:TAG] [-size-mib N] [-host-bin PATH]
+Set POMAR_VENUE to a canonical private venue directory to default -root and apply
+shared admission to seat live and seat trial. Unset means standalone trials.
+
+Retained seats (require POMAR_VENUE)
+pomar seats
+pomar seat profile NAME --config PROFILE --create-workspace
+pomar seat profile|status|stop|rm NAME
+pomar seat up NAME [--cred ID] [--mode pty|rpc]
+pomar seat rotate-cred NAME --cred ID [--mode pty|rpc]
+pomar seat switch NAME --config PROFILE [--cred ID] [--mode pty|rpc]
+pomar seat diff NAME [--incarnation ID]
+pomar cred put ID --agent agy|claude|codex [--dir PRIVATE_DIR] [--env KEY ...]
+pomar cred ls
+pomar cred rm ID
+Use --env KEY to import a supplied environment value. Inline KEY=VALUE is visible in argv.
+pomar session state|rpc NAME [--incarnation ID]
+pomar session send|paste NAME [--incarnation ID] [--expect-epoch N] [--expect-seq N]
+pomar seat attach NAME [--incarnation ID] [-view]
+pomar session ls
+pomar session show|health|screen|scrollback|send|paste|stop|attach NAME [--incarnation ID]
+Use -view last for session attach. send/paste read up to 4096 bytes from stdin.
+Stop ends the guest and keeps workspace.ext4. Ctrl-] leaves the guest running.
+
+Disposable offline CI (requires POMAR_VENUE except offline verification)
+pomar run --config PROFILE [--timeout SECONDS] [--output NAME ...] -- PROGRAM [ARG...]
+pomar jobs
+pomar wait ID
+pomar logs ID
+pomar attempt start --config PROFILE [--timeout SECONDS] [--output NAME ...] -- PROGRAM [ARG...]
+pomar attempt list
+pomar attempt get|progress|wait|stop|rm|log|pins|artifact-set|result ID
+pomar attempt output ID NAME
+pomar attempt signing-key [ID]
+pomar result verify RESULT --key TRUSTED_PUBLIC_KEY [--artifacts DIR]
+Write declared files to $POMAR_OUTPUTS in the guest. Results and artifacts go to stdout.
+Signing-key prints only a public key. Wait returns zero for a passing job.
+pomar mcp   Start the local stdio MCP server with POMAR_VENUE.
+
+RPC-only venues default up, switch and rotate-cred to rpc. Interactive trials and terminal operations are refused.
+pomar session rpc-call NAME --incarnation ID [--timeout-ms N]
+Read one newline-delimited JSON-RPC 2.0 request from stdin. Output the matching response.
+Deadline 1..120000 ms (default 30000). Each line including newline is limited to 262144 bytes.
+On timeout the outcome is unknown. Never automatically retry a write.

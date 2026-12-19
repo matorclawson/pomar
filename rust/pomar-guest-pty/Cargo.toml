@@ -1,0 +1,24 @@
+[package]
+name = "pomar-guest-pty"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.91"
+publish = false
+license = "MIT"
+
+[[bin]]
+name = "pomar-guestd"
+path = "src/main.rs"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+pomar-guest = { path = "../pomar-guest" }
+pomar-termstate = { path = "../pomar-termstate" }
+pomar-frame = { path = "../pomar-frame" }
+
+[dev-dependencies]
+pomar-pump = { path = "../pomar-pump" }
+pomar-image = { path = "../pomar-image" }
+pomar-session = { path = "../pomar-session" }
+pomar-termstate = { path = "../pomar-termstate" }
+libc = "0.2"

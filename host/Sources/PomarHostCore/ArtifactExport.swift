@@ -30,7 +30,7 @@ extension Helper {
         return names.allSatisfy { !$0.contains("..") && !reserved.contains($0.lowercased()) }
     }
 
-    // The existing static Go shim emits one bounded regular-file frame. No
+    // The Rust guest supervisor emits one bounded regular-file frame. No
     // guest interpreter, archive extraction or host credentials are involved.
     static func copyArtifactOutputs(_ container: LinuxContainer, names: [String], to dir: String,
                                     maximum: Int64, perFile: Int64, seconds: Int64) async throws -> Int {
@@ -46,7 +46,7 @@ extension Helper {
             let stderr = ArtifactErrorFlag()
             let duration = try budget.secondsRemaining()
             let process = try await container.exec("pomar-artifact-\(index)") { config in
-                config.arguments = [shimInGuest, "-artifact-export", name, "-artifact-max", String(perFile),
+                config.arguments = ["/pomar/guestd", "-artifact-export", name, "-artifact-max", String(perFile),
                                     "-artifact-timeout-s", String(duration)]
                 config.stdout = frame; config.stderr = stderr
             }

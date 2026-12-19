@@ -1,0 +1,173 @@
+{
+ "about": "Dialling a local owner-only socket: the endpoint's custody is checked before connecting, and refused with a closed code. Not stated here: the kernel's peer uid check after connecting (it needs a service running as another user).",
+ "cases": [
+  {
+   "name": "an owner-only socket in a private directory",
+   "parent": {
+    "mode": "0700",
+    "link": false
+   },
+   "socket": {
+    "kind": "socket",
+    "mode": "0600",
+    "listening": true
+   },
+   "uid": "self",
+   "want": "ok"
+  },
+  {
+   "name": "a socket others may not write, in a directory only its owner writes",
+   "parent": {
+    "mode": "0755",
+    "link": false
+   },
+   "socket": {
+    "kind": "socket",
+    "mode": "0660",
+    "listening": true
+   },
+   "uid": "self",
+   "want": "ok"
+  },
+  {
+   "name": "a directory the group may write is refused",
+   "parent": {
+    "mode": "0775",
+    "link": false
+   },
+   "socket": {
+    "kind": "socket",
+    "mode": "0600",
+    "listening": true
+   },
+   "uid": "self",
+   "want": "ownership_or_privacy"
+  },
+  {
+   "name": "a directory anyone may write is refused",
+   "parent": {
+    "mode": "0777",
+    "link": false
+   },
+   "socket": {
+    "kind": "socket",
+    "mode": "0600",
+    "listening": true
+   },
+   "uid": "self",
+   "want": "ownership_or_privacy"
+  },
+  {
+   "name": "a socket others may read is refused",
+   "parent": {
+    "mode": "0700",
+    "link": false
+   },
+   "socket": {
+    "kind": "socket",
+    "mode": "0604",
+    "listening": true
+   },
+   "uid": "self",
+   "want": "ownership_or_privacy"
+  },
+  {
+   "name": "a socket others may write is refused",
+   "parent": {
+    "mode": "0700",
+    "link": false
+   },
+   "socket": {
+    "kind": "socket",
+    "mode": "0666",
+    "listening": true
+   },
+   "uid": "self",
+   "want": "ownership_or_privacy"
+  },
+  {
+   "name": "a socket owned by another user is refused",
+   "parent": {
+    "mode": "0700",
+    "link": false
+   },
+   "socket": {
+    "kind": "socket",
+    "mode": "0600",
+    "listening": true
+   },
+   "uid": "other",
+   "want": "ownership_or_privacy"
+  },
+  {
+   "name": "a regular file where the socket should be is refused",
+   "parent": {
+    "mode": "0700",
+    "link": false
+   },
+   "socket": {
+    "kind": "file",
+    "mode": "0600",
+    "listening": true
+   },
+   "uid": "self",
+   "want": "ownership_or_privacy"
+  },
+  {
+   "name": "a link to a socket is refused",
+   "parent": {
+    "mode": "0700",
+    "link": false
+   },
+   "socket": {
+    "kind": "link",
+    "mode": "0600",
+    "listening": true
+   },
+   "uid": "self",
+   "want": "ownership_or_privacy"
+  },
+  {
+   "name": "a directory that is a link is refused",
+   "parent": {
+    "mode": "0700",
+    "link": true
+   },
+   "socket": {
+    "kind": "socket",
+    "mode": "0600",
+    "listening": true
+   },
+   "uid": "self",
+   "want": "custody_unavailable"
+  },
+  {
+   "name": "no socket at all",
+   "parent": {
+    "mode": "0700",
+    "link": false
+   },
+   "socket": {
+    "kind": "missing",
+    "mode": "0600",
+    "listening": true
+   },
+   "uid": "self",
+   "want": "custody_unavailable"
+  },
+  {
+   "name": "a socket nobody listens on",
+   "parent": {
+    "mode": "0700",
+    "link": false
+   },
+   "socket": {
+    "kind": "socket",
+    "mode": "0600",
+    "listening": false
+   },
+   "uid": "self",
+   "want": "connect_failed"
+  }
+ ]
+}

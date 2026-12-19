@@ -1,0 +1,11 @@
+test_bad_records (__main__.Audit.test_bad_records) ... ok
+test_complete (__main__.Audit.test_complete) ... ok
+test_late_drift (__main__.Audit.test_late_drift) ... ok
+test_live_pid (__main__.Audit.test_live_pid) ... ok
+test_tamper (__main__.Audit.test_tamper) ... ok
+test_detached_bundle (__main__.Git.test_detached_bundle) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.142s
+
+OK

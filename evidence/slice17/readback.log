@@ -1,0 +1,4 @@
+Slice 17 source SHA matched, 261 files verified, identical guest in Slice 18
+41 payloads matched. Self-referencing manifest line mismatched.
+Reported gate results {'kit_manifest': '5c69a8f6c8504a624afcb5cb8753d2ff83dbb098b455857418fe59bbb1319877', 'profile': '92f1b7dec9d9110b4bd3f1f8f244bf81d39d188da597db3c225d4c8d56052542', 'clean': True, 'vm_stopped': True, 'remaining': 0, 'reserved': 0, 'host_pids_Exited': True, 'attempts_verified': 4, 'incarnations_verified': 3}
+Kenn A verified under supplied same-venue public key. B has job exit 3 and no signed receipt in this package.

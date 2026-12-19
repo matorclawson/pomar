@@ -1,0 +1,11 @@
+Inherited Slice 11 archive checks for unchanged harness installation.
+PASS bin/agy accepted 333992936
+PASS antigravity accepted 333992936
+PASS ./antigravity accepted 4
+PASS bin/antigravity accepted 4
+PASS ./bin/antigravity accepted 4
+PASS agy accepted 4
+PASS ./agy accepted 4
+PASS ./bin/agy accepted 4
+PASS other rejected 4
+PASS both rejected 4

@@ -1,0 +1,265 @@
+{
+ "about": "Reading a create's reply (Created: a session as show gives it, with created beside its members) from the service's JSON. want.created is the flag; want.fields is the view as view.json projects it. A refusal (bad_field) keeps what was read around the bad member.",
+ "cases": [
+  {
+   "name": "a create's reply: the view with created true",
+   "input": "{\"id\":\"0123456789abcdef0123456789abcdef\",\"name\":\"work\",\"running\":true,\"created\":true}",
+   "want": {
+    "created": true,
+    "fields": {
+     "id": "0123456789abcdef0123456789abcdef",
+     "name": "work",
+     "kind": "",
+     "running": true,
+     "exit_code": null,
+     "last_output": "",
+     "cols": 0,
+     "rows": 0,
+     "controller": "",
+     "epoch": 0,
+     "viewers": null,
+     "program": "",
+     "dir": "",
+     "agent": {
+      "state": "",
+      "detail": "",
+      "seen": "",
+      "seq": 0,
+      "state_seq": 0,
+      "accepted_input": ""
+     },
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "generation": 0,
+     "outcome": "",
+     "state_channel": false,
+     "held_operations": null
+    }
+   }
+  },
+  {
+   "name": "an operation that had already created it says created false",
+   "input": "{\"name\":\"work\",\"created\":false}",
+   "want": {
+    "created": false,
+    "fields": {
+     "id": "",
+     "name": "work",
+     "kind": "",
+     "running": false,
+     "exit_code": null,
+     "last_output": "",
+     "cols": 0,
+     "rows": 0,
+     "controller": "",
+     "epoch": 0,
+     "viewers": null,
+     "program": "",
+     "dir": "",
+     "agent": {
+      "state": "",
+      "detail": "",
+      "seen": "",
+      "seq": 0,
+      "state_seq": 0,
+      "accepted_input": ""
+     },
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "generation": 0,
+     "outcome": "",
+     "state_channel": false,
+     "held_operations": null
+    }
+   }
+  },
+  {
+   "name": "no created member is false",
+   "input": "{\"name\":\"work\"}",
+   "want": {
+    "created": false,
+    "fields": {
+     "id": "",
+     "name": "work",
+     "kind": "",
+     "running": false,
+     "exit_code": null,
+     "last_output": "",
+     "cols": 0,
+     "rows": 0,
+     "controller": "",
+     "epoch": 0,
+     "viewers": null,
+     "program": "",
+     "dir": "",
+     "agent": {
+      "state": "",
+      "detail": "",
+      "seen": "",
+      "seq": 0,
+      "state_seq": 0,
+      "accepted_input": ""
+     },
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "generation": 0,
+     "outcome": "",
+     "state_channel": false,
+     "held_operations": null
+    }
+   }
+  },
+  {
+   "name": "created null leaves it false",
+   "input": "{\"name\":\"work\",\"created\":null}",
+   "want": {
+    "created": false,
+    "fields": {
+     "id": "",
+     "name": "work",
+     "kind": "",
+     "running": false,
+     "exit_code": null,
+     "last_output": "",
+     "cols": 0,
+     "rows": 0,
+     "controller": "",
+     "epoch": 0,
+     "viewers": null,
+     "program": "",
+     "dir": "",
+     "agent": {
+      "state": "",
+      "detail": "",
+      "seen": "",
+      "seq": 0,
+      "state_seq": 0,
+      "accepted_input": ""
+     },
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "generation": 0,
+     "outcome": "",
+     "state_channel": false,
+     "held_operations": null
+    }
+   }
+  },
+  {
+   "name": "the name is matched without regard to case",
+   "input": "{\"Name\":\"work\",\"CREATED\":true}",
+   "want": {
+    "created": true,
+    "fields": {
+     "id": "",
+     "name": "work",
+     "kind": "",
+     "running": false,
+     "exit_code": null,
+     "last_output": "",
+     "cols": 0,
+     "rows": 0,
+     "controller": "",
+     "epoch": 0,
+     "viewers": null,
+     "program": "",
+     "dir": "",
+     "agent": {
+      "state": "",
+      "detail": "",
+      "seen": "",
+      "seq": 0,
+      "state_seq": 0,
+      "accepted_input": ""
+     },
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "generation": 0,
+     "outcome": "",
+     "state_channel": false,
+     "held_operations": null
+    }
+   }
+  },
+  {
+   "name": "a mistyped created is refused, and what was read around it is kept",
+   "input": "{\"name\":\"work\",\"created\":\"yes\",\"id\":\"x\"}",
+   "want": {
+    "rule": "bad_field",
+    "created": false,
+    "fields": {
+     "id": "x",
+     "name": "work",
+     "kind": "",
+     "running": false,
+     "exit_code": null,
+     "last_output": "",
+     "cols": 0,
+     "rows": 0,
+     "controller": "",
+     "epoch": 0,
+     "viewers": null,
+     "program": "",
+     "dir": "",
+     "agent": {
+      "state": "",
+      "detail": "",
+      "seen": "",
+      "seq": 0,
+      "state_seq": 0,
+      "accepted_input": ""
+     },
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "generation": 0,
+     "outcome": "",
+     "state_channel": false,
+     "held_operations": null
+    }
+   }
+  },
+  {
+   "name": "a created that comes before the view's members is read the same",
+   "input": "{\"created\":true,\"name\":\"w\",\"generation\":2}",
+   "want": {
+    "created": true,
+    "fields": {
+     "id": "",
+     "name": "w",
+     "kind": "",
+     "running": false,
+     "exit_code": null,
+     "last_output": "",
+     "cols": 0,
+     "rows": 0,
+     "controller": "",
+     "epoch": 0,
+     "viewers": null,
+     "program": "",
+     "dir": "",
+     "agent": {
+      "state": "",
+      "detail": "",
+      "seen": "",
+      "seq": 0,
+      "state_seq": 0,
+      "accepted_input": ""
+     },
+     "host": "",
+     "uid": 0,
+     "user": "",
+     "generation": 2,
+     "outcome": "",
+     "state_channel": false,
+     "held_operations": null
+    }
+   }
+  }
+ ]
+}

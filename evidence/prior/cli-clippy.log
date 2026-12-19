@@ -1,0 +1,9 @@
+    Checking pomar-termstate v0.1.0 (./rust/pomar-termstate)
+    Checking pomar-frame v0.1.0 (./rust/pomar-frame)
+    Checking pomar-local v0.1.0 (./rust/pomar-local)
+    Checking pomar-image v0.1.0 (./rust/pomar-image)
+    Checking pomar-capacity v0.1.0 (./rust/pomar-capacity)
+    Checking pomar-pump v0.1.0 (./rust/pomar-pump)
+    Checking pomar-session v0.1.0 (./rust/pomar-session)
+    Checking pomar-cli v0.1.0 (./rust/pomar-cli)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.08s

@@ -1,0 +1,10 @@
+[
+  {"id":"oci-tar","media":"application/vnd.oci.image.layer.v1.tar","encoding":"tar"},
+  {"id":"docker-tar","media":"application/vnd.docker.image.rootfs.diff.tar","encoding":"tar"},
+  {"id":"oci-gzip","media":"application/vnd.oci.image.layer.v1.tar+gzip","encoding":"gzip"},
+  {"id":"docker-gzip","media":"application/vnd.docker.image.rootfs.diff.tar.gzip","encoding":"gzip"},
+  {"id":"empty","media":"","encoding":"unsupported"},
+  {"id":"zstd","media":"application/vnd.oci.image.layer.v1.tar+zstd","encoding":"unsupported"},
+  {"id":"case-sensitive","media":"application/vnd.oci.image.layer.v1.tar+GZIP","encoding":"unsupported"},
+  {"id":"parameter","media":"application/vnd.oci.image.layer.v1.tar; charset=utf-8","encoding":"unsupported"}
+]

@@ -17,7 +17,13 @@ enum Next {
 }
 
 pub(crate) fn valid(bytes: &[u8]) -> bool {
-    let mut at = 0;
+    value_end(bytes, 0) == Some(bytes.len())
+}
+
+/// The index past the one value that starts at `start`, and any space after
+/// it. Iterative, so nesting costs no stack, and nothing is built.
+pub(crate) fn value_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut at = start;
     // The closing byte of each open container.
     let mut open = Vec::new();
     let mut next = Next::Value;
@@ -25,9 +31,10 @@ pub(crate) fn valid(bytes: &[u8]) -> bool {
         while matches!(bytes.get(at), Some(b' ' | b'\t' | b'\r' | b'\n')) {
             at += 1;
         }
-        let Some(&byte) = bytes.get(at) else {
-            return matches!(next, Next::After) && open.is_empty();
-        };
+        if matches!(next, Next::After) && open.is_empty() {
+            return Some(at);
+        }
+        let byte = *bytes.get(at)?;
         match next {
             Next::FirstItem if byte == b']' => {
                 open.pop();
@@ -59,31 +66,27 @@ pub(crate) fn valid(bytes: &[u8]) -> bool {
                         b'n' => literal(bytes, at, b"null"),
                         _ => None,
                     };
-                    let Some(end) = end else { return false };
+                    let end = end?;
                     at = end;
                     next = Next::After;
                 }
             },
             Next::Name | Next::FirstName => {
                 if byte != b'"' {
-                    return false;
+                    return None;
                 }
-                let Some(mut end) = string(bytes, at) else {
-                    return false;
-                };
+                let mut end = string(bytes, at)?;
                 while matches!(bytes.get(end), Some(b' ' | b'\t' | b'\r' | b'\n')) {
                     end += 1;
                 }
                 if bytes.get(end) != Some(&b':') {
-                    return false;
+                    return None;
                 }
                 at = end + 1;
                 next = Next::Value;
             }
             Next::After => {
-                let Some(&closing) = open.last() else {
-                    return false;
-                };
+                let &closing = open.last()?;
                 if byte == closing {
                     open.pop();
                 } else if byte == b',' {
@@ -93,7 +96,7 @@ pub(crate) fn valid(bytes: &[u8]) -> bool {
                         Next::Value
                     };
                 } else {
-                    return false;
+                    return None;
                 }
                 at += 1;
             }
@@ -102,7 +105,7 @@ pub(crate) fn valid(bytes: &[u8]) -> bool {
 }
 
 /// The index past the string that starts at `at`.
-fn string(bytes: &[u8], at: usize) -> Option<usize> {
+pub(crate) fn string(bytes: &[u8], at: usize) -> Option<usize> {
     let mut at = at + 1;
     loop {
         match *bytes.get(at)? {
@@ -133,7 +136,7 @@ fn digits(bytes: &[u8], at: usize) -> Option<usize> {
 }
 
 /// The index past the number that starts at `at`.
-fn number(bytes: &[u8], at: usize) -> Option<usize> {
+pub(crate) fn number(bytes: &[u8], at: usize) -> Option<usize> {
     let mut at = at + usize::from(bytes.get(at) == Some(&b'-'));
     at = if bytes.get(at) == Some(&b'0') {
         at + 1
@@ -151,7 +154,7 @@ fn number(bytes: &[u8], at: usize) -> Option<usize> {
     Some(at)
 }
 
-fn literal(bytes: &[u8], at: usize, word: &[u8]) -> Option<usize> {
+pub(crate) fn literal(bytes: &[u8], at: usize, word: &[u8]) -> Option<usize> {
     bytes
         .get(at..)?
         .starts_with(word)

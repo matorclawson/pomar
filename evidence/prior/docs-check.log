@@ -1,0 +1,6 @@
+PASS 12 shell blocks and embedded Python syntax
+PASS documented venue, signer export and MCP discovery of 17 tools
+Linux byte model 113 to 85 fits Darwin limit True
+Linux byte model 131 to 103 fits Darwin limit True
+Linux byte model 132 to 104 fits Darwin limit False
+Shared path bytes 50

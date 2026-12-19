@@ -1,0 +1,6 @@
+aarch64
+PASS MCP CI start, wait, signed result
+ci-828ac5d73b8372b78de84a54 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa verified
+PASS verified_review.py MCP and signed pins
+Capacity failures=0
+[   10.755031] reboot: Power down

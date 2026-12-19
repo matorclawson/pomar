@@ -1,0 +1,213 @@
+[
+  {
+    "id": "disk.valid",
+    "operation": "disk.validate",
+    "input": {
+      "name": "db",
+      "path": "/private/pomar/data.ext4",
+      "destination": "/data",
+      "bytes": 67108864
+    },
+    "expected": {
+      "accepted": true
+    }
+  },
+  {
+    "id": "disk.invalid-10",
+    "operation": "disk.validate",
+    "input": {
+      "name": "../db",
+      "path": "/private/pomar/data.ext4",
+      "destination": "/data",
+      "bytes": 67108864
+    },
+    "expected": {
+      "accepted": false
+    }
+  },
+  {
+    "id": "disk.invalid-11",
+    "operation": "disk.validate",
+    "input": {
+      "name": "db",
+      "path": "relative",
+      "destination": "/data",
+      "bytes": 67108864
+    },
+    "expected": {
+      "accepted": false
+    }
+  },
+  {
+    "id": "disk.invalid-12",
+    "operation": "disk.validate",
+    "input": {
+      "name": "db",
+      "path": "/private/pomar/data.ext4",
+      "destination": "/data",
+      "bytes": 4096
+    },
+    "expected": {
+      "accepted": false
+    }
+  },
+  {
+    "id": "disk.invalid-13",
+    "operation": "disk.validate",
+    "input": {
+      "name": "db",
+      "path": "/private/pomar/data.ext4",
+      "destination": "/data",
+      "bytes": 67108865
+    },
+    "expected": {
+      "accepted": false
+    }
+  },
+  {
+    "id": "disk.invalid-14",
+    "operation": "disk.validate",
+    "input": {
+      "name": "db",
+      "path": "/private/pomar/data.ext4",
+      "destination": "/",
+      "bytes": 67108864
+    },
+    "expected": {
+      "accepted": false
+    }
+  },
+  {
+    "id": "disk.invalid-15",
+    "operation": "disk.validate",
+    "input": {
+      "name": "db",
+      "path": "/private/pomar/data.ext4",
+      "destination": "/proc/x",
+      "bytes": 67108864
+    },
+    "expected": {
+      "accepted": false
+    }
+  },
+  {
+    "id": "disk.invalid-16",
+    "operation": "disk.validate",
+    "input": {
+      "name": "db",
+      "path": "/private/pomar/data.ext4",
+      "destination": "/data/../etc",
+      "bytes": 67108864
+    },
+    "expected": {
+      "accepted": false
+    }
+  },
+  {
+    "id": "disk.invalid-17",
+    "operation": "disk.validate",
+    "input": {
+      "name": "db",
+      "path": "/private/pomar/data.ext4",
+      "destination": "/run/x",
+      "bytes": 67108864
+    },
+    "expected": {
+      "accepted": false
+    }
+  },
+  {
+    "id": "argv.defaults",
+    "operation": "image.arguments",
+    "input": {
+      "process": {
+        "Entrypoint": [
+          "/entry"
+        ],
+        "Cmd": [
+          "serve"
+        ]
+      },
+      "override": []
+    },
+    "expected": {
+      "argv": [
+        "/entry",
+        "serve"
+      ]
+    }
+  },
+  {
+    "id": "argv.override",
+    "operation": "image.arguments",
+    "input": {
+      "process": {
+        "Entrypoint": [
+          "/entry"
+        ],
+        "Cmd": [
+          "serve"
+        ]
+      },
+      "override": [
+        "test"
+      ]
+    },
+    "expected": {
+      "argv": [
+        "/entry",
+        "test"
+      ]
+    }
+  },
+  {
+    "id": "argv.cmd-only",
+    "operation": "image.arguments",
+    "input": {
+      "process": {
+        "Cmd": [
+          "/bin/true"
+        ]
+      },
+      "override": []
+    },
+    "expected": {
+      "argv": [
+        "/bin/true"
+      ]
+    }
+  },
+  {
+    "id": "argv.literal",
+    "operation": "image.arguments",
+    "input": {
+      "process": {
+        "Entrypoint": [
+          "/bin/echo"
+        ]
+      },
+      "override": [
+        "$(touch forbidden)",
+        "a b"
+      ]
+    },
+    "expected": {
+      "argv": [
+        "/bin/echo",
+        "$(touch forbidden)",
+        "a b"
+      ]
+    }
+  },
+  {
+    "id": "argv.empty",
+    "operation": "image.arguments",
+    "input": {
+      "process": {},
+      "override": []
+    },
+    "expected": {
+      "argv": []
+    }
+  }
+]
