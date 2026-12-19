@@ -23,7 +23,7 @@ fn main() -> std::io::Result<()> {
     };
     cmd.args([
         "-c",
-        r#"first=$(head -c 1); test "$first" = g || exit 2; printf READY; IFS= read -r rest; test "$rest" = o || exit 3; head -c 32768 /dev/zero; printf END; if test "$2" = hold; then sleep 30 & printf 'PID:%s\n' "$!"; fi; exit "$1""#,
+        r#"first=$(head -c 1); test "$first" = g || exit 2; printf READY; IFS= read -r rest; test "$rest" = o || exit 3; head -c 32768 /dev/zero; printf END; if test "$2" = hold; then sleep 30 & printf 'PID:%s\n' "$!"; fi; if test "$1" = 17; then exec 0<&- 1>&-; sleep 1; fi; exit "$1""#,
         "rpc-test",
         status,
         descendant,

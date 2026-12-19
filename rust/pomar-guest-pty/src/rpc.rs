@@ -113,11 +113,19 @@ pub fn serve(mut cmd: Command, listener: UnixListener, signals: &Signals) -> io:
         let mut input = VecDeque::new();
         let mut output = VecDeque::new();
         let mut scanned = 0;
+        let mut vendor_eof_deadline: Option<Instant> = None;
         loop {
             let mut fds = [
                 pollfd(signals.0.as_raw_fd(), false),
                 pollfd(listener.as_raw_fd(), false),
-                pollfd(vendor.as_raw_fd(), !input.is_empty()),
+                pollfd(
+                    if vendor_eof_deadline.is_some() {
+                        -1
+                    } else {
+                        vendor.as_raw_fd()
+                    },
+                    !input.is_empty(),
+                ),
                 pollfd(
                     client.as_ref().map_or(-1, AsRawFd::as_raw_fd),
                     !output.is_empty(),
@@ -129,7 +137,25 @@ pub fn serve(mut cmd: Command, listener: UnixListener, signals: &Signals) -> io:
             if input.len() >= MAX {
                 fds[3].events &= !libc::POLLIN
             }
-            if unsafe { libc::poll(fds.as_mut_ptr(), 4, -1) } < 0 {
+            if vendor_eof_deadline.is_some() {
+                fds[3].events &= !libc::POLLIN;
+            }
+            let timeout = if let Some(deadline) = vendor_eof_deadline {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "rpc exit after EOF",
+                    ));
+                }
+                remaining
+                    .as_millis()
+                    .saturating_add(1)
+                    .min(i32::MAX as u128) as i32
+            } else {
+                -1
+            };
+            if unsafe { libc::poll(fds.as_mut_ptr(), 4, timeout) } < 0 {
                 let e = io::Error::last_os_error();
                 if transient(&e) {
                     continue;
@@ -165,12 +191,15 @@ pub fn serve(mut cmd: Command, listener: UnixListener, signals: &Signals) -> io:
             if fds[2].revents != 0 {
                 pump(&mut vendor, &mut input)?;
                 if output.len() < MAX && !read(&mut vendor, &mut output)? {
-                    return Ok(());
+                    vendor_eof_deadline = Some(Instant::now() + Duration::from_secs(2));
+                    input.clear();
                 }
             }
             if let Some(c) = client.as_mut() {
                 let ok = pump(c, &mut output).is_ok()
-                    && (input.len() >= MAX || read(c, &mut partial).unwrap_or(false));
+                    && (vendor_eof_deadline.is_some()
+                        || input.len() >= MAX
+                        || read(c, &mut partial).unwrap_or(false));
                 if partial.len() > MAX || !ok {
                     client = None;
                     partial.clear();
