@@ -59,6 +59,7 @@ pub fn serve(mut cmd: Command, listener: UnixListener, signals: &Signals) -> io:
     let result = (|| -> io::Result<()> {
         let mut client: Option<UnixStream> = None;
         let (mut partial, mut input, mut output) = (vec![], vec![], vec![]);
+        let mut scanned = 0;
         loop {
             let mut fds = [
                 pollfd(signals.0.as_raw_fd(), false),
@@ -116,12 +117,16 @@ pub fn serve(mut cmd: Command, listener: UnixListener, signals: &Signals) -> io:
                 if partial.len() > MAX || !ok {
                     client = None;
                     partial.clear();
+                    scanned = 0;
                     output.clear();
                     continue;
                 }
-                if let Some(end) = partial.iter().rposition(|b| *b == b'\n') {
+                // Bytes before `scanned` were already checked and contain no newline.
+                if let Some(end) = partial[scanned..].iter().rposition(|b| *b == b'\n') {
+                    let end = scanned + end;
                     input.extend(partial.drain(..=end));
                 }
+                scanned = partial.len();
             }
         }
     })();
