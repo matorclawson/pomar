@@ -6,20 +6,7 @@ use std::{
     process::Stdio,
 };
 const MAX: usize = 1024 * 1024;
-fn pump(s: &mut UnixStream, b: &mut VecDeque<u8>) -> io::Result<()> {
-    if b.is_empty() {
-        return Ok(());
-    }
-    match s.write(b.as_slices().0) {
-        Ok(0) => Err(io::ErrorKind::BrokenPipe.into()),
-        Ok(n) => {
-            b.drain(..n);
-            Ok(())
-        }
-        Err(e) if transient(&e) => Ok(()),
-        Err(e) => Err(e),
-    }
-}
+use crate::rpc_queue::pump;
 fn read(s: &mut UnixStream, buf: &mut impl Extend<u8>) -> io::Result<bool> {
     let mut tmp = [0; 8192];
     match s.read(&mut tmp) {
