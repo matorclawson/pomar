@@ -23,14 +23,21 @@ impl Drop for Helper {
 #[test]
 #[ignore = "requires an isolated Linux guest with guest launcher privileges"]
 fn rpc_exit_drains_ordered_output() {
+    run_case(false);
+    run_case(true);
+}
+
+fn run_case(fail: bool) {
     let socket = std::env::var_os("POMAR_RPC_TEST_SOCKET").expect("set a fresh test socket path");
     assert_eq!(unsafe { libc::geteuid() }, 0, "guest launcher needs root");
-    let mut helper = Helper(
-        Command::new(std::env::var_os("POMAR_RPC_TEST_HELPER_BIN").expect("set helper binary"))
-            .stdout(Stdio::null())
-            .spawn()
-            .unwrap(),
-    );
+    let mut command =
+        Command::new(std::env::var_os("POMAR_RPC_TEST_HELPER_BIN").expect("set helper binary"));
+    if fail {
+        command.env("POMAR_RPC_TEST_FAIL", "1");
+    } else {
+        command.env_remove("POMAR_RPC_TEST_FAIL");
+    }
+    let mut helper = Helper(command.stdout(Stdio::null()).spawn().unwrap());
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut client = loop {
         match UnixStream::connect(&socket) {
@@ -75,6 +82,10 @@ fn rpc_exit_drains_ordered_output() {
         "relay lost or reordered child output: got {} bytes",
         got.len()
     );
-    assert!(helper.0.wait().unwrap().success());
+    assert_eq!(
+        helper.0.wait().unwrap().success(),
+        !fail,
+        "helper exit status did not reflect vendor status"
+    );
     std::fs::remove_file(socket).unwrap();
 }

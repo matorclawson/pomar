@@ -11,9 +11,16 @@ fn main() -> std::io::Result<()> {
     let listener = UnixListener::bind(socket)?;
     listener.set_nonblocking(true)?;
     let mut cmd = Command::new("/bin/sh");
+    let status = if std::env::var_os("POMAR_RPC_TEST_FAIL").is_some() {
+        "17"
+    } else {
+        "0"
+    };
     cmd.args([
         "-c",
-        r#"first=$(head -c 1); test "$first" = g || exit 2; printf READY; IFS= read -r rest; test "$rest" = o || exit 3; head -c 32768 /dev/zero; printf END"#,
+        r#"first=$(head -c 1); test "$first" = g || exit 2; printf READY; IFS= read -r rest; test "$rest" = o || exit 3; head -c 32768 /dev/zero; printf END; exit "$1""#,
+        "rpc-test",
+        status,
     ]);
     pomar_guest_pty::rpc::serve(cmd, listener, &signals)
 }
