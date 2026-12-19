@@ -1,34 +1,85 @@
 // A single persistent child, one attached NDJSON client. No PTY or replay.
 use super::*;
 use std::{
+    collections::VecDeque,
     os::{fd::OwnedFd, unix::process::CommandExt},
     process::Stdio,
+    time::Instant,
 };
 const MAX: usize = 1024 * 1024;
-fn pump(s: &mut UnixStream, b: &mut Vec<u8>) -> io::Result<()> {
-    if b.is_empty() {
-        return Ok(());
-    }
-    match s.write(b) {
-        Ok(0) => Err(io::ErrorKind::BrokenPipe.into()),
-        Ok(n) => {
-            b.drain(..n);
-            Ok(())
-        }
-        Err(e) if transient(&e) => Ok(()),
-        Err(e) => Err(e),
-    }
-}
-fn read(s: &mut UnixStream, buf: &mut Vec<u8>) -> io::Result<bool> {
+use crate::rpc_queue::pump;
+fn read(s: &mut UnixStream, buf: &mut impl Extend<u8>) -> io::Result<bool> {
     let mut tmp = [0; 8192];
     match s.read(&mut tmp) {
         Ok(0) => Ok(false),
         Ok(n) => {
-            buf.extend_from_slice(&tmp[..n]);
+            buf.extend(tmp[..n].iter().copied());
             Ok(true)
         }
         Err(e) if transient(&e) => Ok(true),
         Err(e) => Err(e),
+    }
+}
+// Drain bytes already emitted by the leader, but do not wait indefinitely for
+// a descendant holding the vendor socket or a client that stops reading.
+fn drain_exit(
+    vendor: &mut UnixStream,
+    client: &mut UnixStream,
+    output: &mut VecDeque<u8>,
+    signals: &Signals,
+) -> io::Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut eof = false;
+    loop {
+        if eof && output.is_empty() {
+            return Ok(());
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "rpc exit drain"));
+        }
+        let mut fds = [
+            pollfd(signals.0.as_raw_fd(), false),
+            pollfd(
+                if !eof && output.len() < MAX {
+                    vendor.as_raw_fd()
+                } else {
+                    -1
+                },
+                false,
+            ),
+            pollfd(
+                if output.is_empty() {
+                    -1
+                } else {
+                    client.as_raw_fd()
+                },
+                true,
+            ),
+        ];
+        let timeout = remaining
+            .as_millis()
+            .saturating_add(1)
+            .min(i32::MAX as u128) as i32;
+        if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, timeout) } < 0 {
+            let e = io::Error::last_os_error();
+            if transient(&e) {
+                continue;
+            }
+            return Err(e);
+        }
+        if signals.stop()? {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "rpc stopped during exit drain",
+            ));
+        }
+        if fds[1].revents != 0 {
+            eof = !read(vendor, output)?;
+        }
+        if fds[2].revents != 0 {
+            pump(client, output)?;
+        }
     }
 }
 pub fn serve(mut cmd: Command, listener: UnixListener, signals: &Signals) -> io::Result<()> {
@@ -58,12 +109,23 @@ pub fn serve(mut cmd: Command, listener: UnixListener, signals: &Signals) -> io:
     drop(cmd);
     let result = (|| -> io::Result<()> {
         let mut client: Option<UnixStream> = None;
-        let (mut partial, mut input, mut output) = (vec![], vec![], vec![]);
+        let mut partial = VecDeque::new();
+        let mut input = VecDeque::new();
+        let mut output = VecDeque::new();
+        let mut scanned = 0;
+        let mut vendor_eof_deadline: Option<Instant> = None;
         loop {
             let mut fds = [
                 pollfd(signals.0.as_raw_fd(), false),
                 pollfd(listener.as_raw_fd(), false),
-                pollfd(vendor.as_raw_fd(), !input.is_empty()),
+                pollfd(
+                    if vendor_eof_deadline.is_some() {
+                        -1
+                    } else {
+                        vendor.as_raw_fd()
+                    },
+                    !input.is_empty(),
+                ),
                 pollfd(
                     client.as_ref().map_or(-1, AsRawFd::as_raw_fd),
                     !output.is_empty(),
@@ -75,7 +137,25 @@ pub fn serve(mut cmd: Command, listener: UnixListener, signals: &Signals) -> io:
             if input.len() >= MAX {
                 fds[3].events &= !libc::POLLIN
             }
-            if unsafe { libc::poll(fds.as_mut_ptr(), 4, -1) } < 0 {
+            if vendor_eof_deadline.is_some() {
+                fds[3].events &= !libc::POLLIN;
+            }
+            let timeout = if let Some(deadline) = vendor_eof_deadline {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "rpc exit after EOF",
+                    ));
+                }
+                remaining
+                    .as_millis()
+                    .saturating_add(1)
+                    .min(i32::MAX as u128) as i32
+            } else {
+                -1
+            };
+            if unsafe { libc::poll(fds.as_mut_ptr(), 4, timeout) } < 0 {
                 let e = io::Error::last_os_error();
                 if transient(&e) {
                     continue;
@@ -86,9 +166,13 @@ pub fn serve(mut cmd: Command, listener: UnixListener, signals: &Signals) -> io:
                 return Ok(());
             }
             if let Some(status) = child.try_wait()? {
+                // Stop socket-holding descendants before awaiting EOF. Bytes
+                // already written by the leader remain in the socket buffer.
+                unsafe {
+                    libc::kill(-(child.id() as i32), libc::SIGKILL);
+                }
                 if let Some(c) = client.as_mut() {
-                    let _ = read(&mut vendor, &mut output);
-                    let _ = pump(c, &mut output);
+                    drain_exit(&mut vendor, c, &mut output, signals)?;
                 }
                 return if status.success() {
                     Ok(())
@@ -107,21 +191,23 @@ pub fn serve(mut cmd: Command, listener: UnixListener, signals: &Signals) -> io:
             if fds[2].revents != 0 {
                 pump(&mut vendor, &mut input)?;
                 if output.len() < MAX && !read(&mut vendor, &mut output)? {
-                    return Ok(());
+                    vendor_eof_deadline = Some(Instant::now() + Duration::from_secs(2));
+                    input.clear();
                 }
             }
             if let Some(c) = client.as_mut() {
                 let ok = pump(c, &mut output).is_ok()
-                    && (input.len() >= MAX || read(c, &mut partial).unwrap_or(false));
+                    && (vendor_eof_deadline.is_some()
+                        || input.len() >= MAX
+                        || read(c, &mut partial).unwrap_or(false));
                 if partial.len() > MAX || !ok {
                     client = None;
                     partial.clear();
+                    scanned = 0;
                     output.clear();
                     continue;
                 }
-                if let Some(end) = partial.iter().rposition(|b| *b == b'\n') {
-                    input.extend(partial.drain(..=end));
-                }
+                crate::rpc_input::move_complete(&mut partial, &mut input, &mut scanned);
             }
         }
     })();
@@ -139,4 +225,45 @@ pub fn serve(mut cmd: Command, listener: UnixListener, signals: &Signals) -> io:
         }
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{net::Shutdown, thread};
+
+    #[test]
+    fn exit_drain_delivers_delayed_output_and_bounds_stalled_client() {
+        let signals = Signals::install().unwrap();
+        let (mut vendor, mut producer) = UnixStream::pair().unwrap();
+        let (mut client, mut reader) = UnixStream::pair().unwrap();
+        vendor.set_nonblocking(true).unwrap();
+        client.set_nonblocking(true).unwrap();
+        let payload = vec![42u8; 256 * 1024];
+        let expected = payload.clone();
+        let writer = thread::spawn(move || {
+            producer.write_all(&payload).unwrap();
+            producer.shutdown(Shutdown::Write).unwrap();
+        });
+        let receiver = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(100));
+            let mut got = vec![0; expected.len()];
+            reader.read_exact(&mut got).unwrap();
+            assert_eq!(got, expected);
+        });
+        drain_exit(&mut vendor, &mut client, &mut VecDeque::new(), &signals).unwrap();
+        writer.join().unwrap();
+        receiver.join().unwrap();
+
+        let (mut vendor, _producer) = UnixStream::pair().unwrap();
+        let (mut client, _reader) = UnixStream::pair().unwrap();
+        vendor.set_nonblocking(true).unwrap();
+        client.set_nonblocking(true).unwrap();
+        let mut pending = VecDeque::from(vec![7; MAX]);
+        let start = Instant::now();
+        let err = drain_exit(&mut vendor, &mut client, &mut pending, &signals).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+        assert!(start.elapsed() < Duration::from_secs(5));
+        assert!(!pending.is_empty());
+    }
 }

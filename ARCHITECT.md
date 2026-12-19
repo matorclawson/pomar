@@ -109,4 +109,3 @@ These are the retired ad2edfbb25f0cf220573c33149d04e0fc18c2552 dispatch names, c
 5. **Distribution and discovery.** Restore `install`, `upgrade {stage,check,apply,rollback}`, `smoke {fetch-kernel,boot,boundaries}`. Complete `help` including `-h`, `--help`, topics `all/server/install/upgrade`, JSON aliases `-json/--json/json`, and `version` / `--version` source provenance. Exercise signed installs, upgrade rollback and discovery from an empty machine.
 
 Before replacing main, map each command and its flags, authorization, output schema and exit codes to Rust contract tests or an explicit retirement decision. Preserve supported documentation, workflows, signing and recovery procedures. Review all staged deletions. Require native Mac and real guest evidence for both retained and disposable paths. Slice 12 alone is unsuitable for a whole-product merge.
-

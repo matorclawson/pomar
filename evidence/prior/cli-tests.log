@@ -41,4 +41,3 @@ test venue::tests::serial_admission_survives_owner_restart ... ok
 test release_contract ... ok
 
 test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
-
