@@ -46,11 +46,24 @@ fn rpc_exit_drains_ordered_output() {
         }
     };
     client
+        .set_read_timeout(Some(Duration::from_millis(150)))
+        .unwrap();
+    client.write_all(b"g").unwrap();
+    thread::sleep(Duration::from_millis(20));
+    client.write_all(b"o").unwrap();
+    let mut premature = [0u8; 1];
+    match client.read(&mut premature) {
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+            ) => {}
+        other => panic!("output or disconnect before newline: {other:?}"),
+    }
+    client.write_all(b"\n").unwrap();
+    client
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
-    for byte in b"go\n" {
-        client.write_all(&[*byte]).unwrap();
-    }
     thread::sleep(Duration::from_millis(250));
     let mut got = Vec::new();
     client.read_to_end(&mut got).unwrap();

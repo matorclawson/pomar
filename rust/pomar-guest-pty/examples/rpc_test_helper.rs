@@ -11,7 +11,7 @@ fn main() -> std::io::Result<()> {
     let listener = UnixListener::bind(socket)?;
     listener.set_nonblocking(true)?;
     let mut cmd = Command::new("/bin/sh");
-    cmd.args(["-c", "read line; head -c 32768 /dev/zero; printf END"]);
+    cmd.args(["-c", "IFS= read -r line; test "$line" = go || exit 2; head -c 32768 /dev/zero; printf END"]);
     pomar_guest_pty::rpc::serve(cmd, listener, &signals)
 }
 
