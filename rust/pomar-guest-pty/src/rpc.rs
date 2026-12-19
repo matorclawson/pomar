@@ -226,3 +226,44 @@ pub fn serve(mut cmd: Command, listener: UnixListener, signals: &Signals) -> io:
     }
     result
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{net::Shutdown, thread};
+
+    #[test]
+    fn exit_drain_delivers_delayed_output_and_bounds_stalled_client() {
+        let signals = Signals::install().unwrap();
+        let (mut vendor, mut producer) = UnixStream::pair().unwrap();
+        let (mut client, mut reader) = UnixStream::pair().unwrap();
+        vendor.set_nonblocking(true).unwrap();
+        client.set_nonblocking(true).unwrap();
+        let payload = vec![42u8; 256 * 1024];
+        let expected = payload.clone();
+        let writer = thread::spawn(move || {
+            producer.write_all(&payload).unwrap();
+            producer.shutdown(Shutdown::Write).unwrap();
+        });
+        let receiver = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(100));
+            let mut got = vec![0; expected.len()];
+            reader.read_exact(&mut got).unwrap();
+            assert_eq!(got, expected);
+        });
+        drain_exit(&mut vendor, &mut client, &mut VecDeque::new(), &signals).unwrap();
+        writer.join().unwrap();
+        receiver.join().unwrap();
+
+        let (mut vendor, _producer) = UnixStream::pair().unwrap();
+        let (mut client, _reader) = UnixStream::pair().unwrap();
+        vendor.set_nonblocking(true).unwrap();
+        client.set_nonblocking(true).unwrap();
+        let mut pending = VecDeque::from(vec![7; MAX]);
+        let start = Instant::now();
+        let err = drain_exit(&mut vendor, &mut client, &mut pending, &signals).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+        assert!(start.elapsed() < Duration::from_secs(5));
+        assert!(!pending.is_empty());
+    }
+}
