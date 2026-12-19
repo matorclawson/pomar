@@ -5,13 +5,25 @@
 //! Nothing here buffers: a read takes no byte past the frame it returns, or
 //! past the point where it refuses one.
 
+mod decode;
 mod json;
 mod meta;
+mod requests;
+mod seat;
+pub use seat::Seat;
 
 use std::fmt;
 use std::io::{self, Read, Write};
 
+pub use decode::{
+    read_api_error, read_capabilities, read_control, read_created, read_health, read_input_status,
+    read_listing, read_op_result, read_outcome, read_presence, read_screen, read_scrollback,
+    read_session_view, read_state, ApiError, Capabilities, Created, Decoded, Health, HeldOp,
+    InputStatus, Listing, OpResult, Outcome, Screen, Scrollback, SessionView, Unrecovered,
+    ZERO_TIME,
+};
 pub use meta::{write_meta, AgentState, ControlMsg, Message, PresenceMsg};
+pub use requests::{CreateRequest, SendRequest, StopRequest};
 
 pub const DATA: u8 = b'd';
 pub const RESIZE: u8 = b'r';

@@ -1,0 +1,82 @@
+[
+  {
+    "id": "arm64",
+    "platform": {
+      "os": "linux",
+      "architecture": "arm64",
+      "variant": ""
+    },
+    "name": "linux/arm64",
+    "refusal": null
+  },
+  {
+    "id": "v8",
+    "platform": {
+      "os": "linux",
+      "architecture": "arm64",
+      "variant": "v8"
+    },
+    "name": "linux/arm64/v8",
+    "refusal": null
+  },
+  {
+    "id": "v9",
+    "platform": {
+      "os": "linux",
+      "architecture": "arm64",
+      "variant": "v9"
+    },
+    "name": "linux/arm64/v9",
+    "refusal": "the config's platform is linux/arm64/v9, not linux/arm64"
+  },
+  {
+    "id": "amd64",
+    "platform": {
+      "os": "linux",
+      "architecture": "amd64",
+      "variant": ""
+    },
+    "name": "linux/amd64",
+    "refusal": "the config's platform is linux/amd64, not linux/arm64"
+  },
+  {
+    "id": "unknown-config",
+    "platform": {
+      "os": "unknown",
+      "architecture": "unknown",
+      "variant": ""
+    },
+    "name": "unknown/unknown",
+    "refusal": "the config's platform is unknown/unknown, not linux/arm64"
+  },
+  {
+    "id": "os-case",
+    "platform": {
+      "os": "Linux",
+      "architecture": "arm64",
+      "variant": ""
+    },
+    "name": "Linux/arm64",
+    "refusal": "the config's platform is Linux/arm64, not linux/arm64"
+  },
+  {
+    "id": "empty",
+    "platform": {
+      "os": "",
+      "architecture": "",
+      "variant": ""
+    },
+    "name": "/",
+    "refusal": "the config's platform is /, not linux/arm64"
+  },
+  {
+    "id": "missing-arch",
+    "platform": {
+      "os": "linux",
+      "architecture": "",
+      "variant": "v8"
+    },
+    "name": "linux//v8",
+    "refusal": "the config's platform is linux//v8, not linux/arm64"
+  }
+]

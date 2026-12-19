@@ -1,0 +1,223 @@
+{
+ "about": "What an attach client does when it names the session ID it expects. It asks the service whether it enforces the ID, and attaches, over ONE connection; a service that can't say gets no attach. The handshake (both answers) is bounded; the attached stream is not.",
+ "bound_ms": 30000,
+ "cases": [
+  {
+   "name": "a service that answers, then upgrades",
+   "expecting": true,
+   "view": true,
+   "take": false,
+   "service": {
+    "capabilities": "yes",
+    "attach": "upgrade"
+   },
+   "want": {
+    "result": "attached",
+    "capability_requests": 1,
+    "attach_requests": 1,
+    "connections": 1,
+    "attach_query": "session={id}&view=1"
+   }
+  },
+  {
+   "name": "taking control names the session too",
+   "expecting": true,
+   "view": false,
+   "take": true,
+   "service": {
+    "capabilities": "yes",
+    "attach": "upgrade"
+   },
+   "want": {
+    "result": "attached",
+    "capability_requests": 1,
+    "attach_requests": 1,
+    "connections": 1,
+    "attach_query": "session={id}&take=1"
+   }
+  },
+  {
+   "name": "no expected ID asks nothing",
+   "expecting": false,
+   "view": true,
+   "take": false,
+   "service": {
+    "capabilities": "absent",
+    "attach": "upgrade"
+   },
+   "want": {
+    "result": "attached",
+    "capability_requests": 0,
+    "attach_requests": 1,
+    "connections": 1,
+    "attach_query": "view=1"
+   }
+  },
+  {
+   "name": "a service without the capability route",
+   "expecting": true,
+   "view": true,
+   "take": false,
+   "service": {
+    "capabilities": "absent",
+    "attach": "upgrade"
+   },
+   "want": {
+    "result": "unsupported",
+    "capability_requests": 1,
+    "attach_requests": 0,
+    "connections": 1
+   }
+  },
+  {
+   "name": "a service that says it can't enforce the ID",
+   "expecting": true,
+   "view": true,
+   "take": false,
+   "service": {
+    "capabilities": "no",
+    "attach": "upgrade"
+   },
+   "want": {
+    "result": "unsupported",
+    "capability_requests": 1,
+    "attach_requests": 0,
+    "connections": 1
+   }
+  },
+  {
+   "name": "a service whose answer isn't JSON",
+   "expecting": true,
+   "view": true,
+   "take": false,
+   "service": {
+    "capabilities": "garbled",
+    "attach": "upgrade"
+   },
+   "want": {
+    "result": "unsupported",
+    "capability_requests": 1,
+    "attach_requests": 0,
+    "connections": 1
+   }
+  },
+  {
+   "name": "a service that ends the connection after answering",
+   "expecting": true,
+   "view": true,
+   "take": false,
+   "service": {
+    "capabilities": "closes",
+    "attach": "upgrade"
+   },
+   "want": {
+    "result": "unsupported",
+    "capability_requests": 1,
+    "attach_requests": 0,
+    "connections": 1
+   }
+  },
+  {
+   "name": "the service's stale refusal is the answer, on the same connection",
+   "expecting": true,
+   "view": true,
+   "take": false,
+   "service": {
+    "capabilities": "yes",
+    "attach": "stale"
+   },
+   "want": {
+    "result": "stale",
+    "capability_requests": 1,
+    "attach_requests": 1,
+    "connections": 1,
+    "attach_query": "session={id}&view=1"
+   }
+  },
+  {
+   "name": "a service that never answers the question",
+   "expecting": true,
+   "view": true,
+   "take": false,
+   "service": {
+    "capabilities": "stalled",
+    "attach": "upgrade"
+   },
+   "want": {
+    "result": "unreachable",
+    "capability_requests": 1,
+    "attach_requests": 0,
+    "connections": 1
+   }
+  },
+  {
+   "name": "a service that answers, then never answers the attach",
+   "expecting": true,
+   "view": true,
+   "take": false,
+   "service": {
+    "capabilities": "yes",
+    "attach": "stalled"
+   },
+   "want": {
+    "result": "unreachable",
+    "capability_requests": 1,
+    "attach_requests": 1,
+    "connections": 1,
+    "attach_query": "session={id}&view=1"
+   }
+  },
+  {
+   "name": "a slow answer within the bound still attaches",
+   "expecting": true,
+   "view": true,
+   "take": false,
+   "service": {
+    "capabilities": "slow_yes",
+    "attach": "upgrade"
+   },
+   "want": {
+    "result": "attached",
+    "capability_requests": 1,
+    "attach_requests": 1,
+    "connections": 1,
+    "attach_query": "session={id}&view=1"
+   }
+  },
+  {
+   "name": "two slow answers share one bound",
+   "expecting": true,
+   "view": true,
+   "take": false,
+   "service": {
+    "capabilities": "slow_yes",
+    "attach": "slow_upgrade"
+   },
+   "want": {
+    "result": "unreachable",
+    "capability_requests": 1,
+    "attach_requests": 1,
+    "connections": 1,
+    "attach_query": "session={id}&view=1"
+   }
+  },
+  {
+   "name": "the bound ends with the handshake: an attached terminal may stay quiet",
+   "expecting": true,
+   "view": true,
+   "take": false,
+   "service": {
+    "capabilities": "yes",
+    "attach": "upgrade_then_late"
+   },
+   "want": {
+    "result": "attached",
+    "capability_requests": 1,
+    "attach_requests": 1,
+    "connections": 1,
+    "attach_query": "session={id}&view=1",
+    "reads_after_the_bound": "late"
+   }
+  }
+ ]
+}

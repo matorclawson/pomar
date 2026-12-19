@@ -1,0 +1,6 @@
+[
+  {"name": "opt/item", "flag": 0, "decoded": 48},
+  {"name": "opt/item/", "flag": 0, "decoded": 53},
+  {"name": "opt/item", "flag": 53, "decoded": 53},
+  {"name": "opt/item", "flag": 48, "decoded": 48}
+]

@@ -1,0 +1,2 @@
+PASS venue init, doctor, health, status, attempt capacity and unaccounted exit 3
+PASS gzip OCI check, file hash, failed load rollback, mock Swift load, duplicate refusal, pinned base build and classification

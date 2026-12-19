@@ -1,0 +1,167 @@
+[
+  {
+    "id": "absent",
+    "files": [
+      {
+        "path": "etc/issue",
+        "body": "ID=x"
+      }
+    ],
+    "report": null
+  },
+  {
+    "id": "only-vendor",
+    "files": [
+      {
+        "path": "usr/lib/os-release",
+        "body": "ID=a\nVERSION_ID=1"
+      }
+    ],
+    "report": {
+      "ID": "a",
+      "VERSION_ID": "1"
+    }
+  },
+  {
+    "id": "first-vendor",
+    "files": [
+      {
+        "path": "usr/lib/os-release",
+        "body": "ID=a\nVERSION_ID=1"
+      },
+      {
+        "path": "usr/lib/os-release",
+        "body": "ID=b"
+      }
+    ],
+    "report": {
+      "ID": "a",
+      "VERSION_ID": "1"
+    }
+  },
+  {
+    "id": "etc-replaces-vendor",
+    "files": [
+      {
+        "path": "usr/lib/os-release",
+        "body": "ID=a\nVERSION_ID=1"
+      },
+      {
+        "path": "etc/os-release",
+        "body": "ID=c"
+      }
+    ],
+    "report": {
+      "ID": "c"
+    }
+  },
+  {
+    "id": "vendor-after-etc",
+    "files": [
+      {
+        "path": "etc/os-release",
+        "body": "ID=c"
+      },
+      {
+        "path": "usr/lib/os-release",
+        "body": "ID=b"
+      }
+    ],
+    "report": {
+      "ID": "c"
+    }
+  },
+  {
+    "id": "later-etc",
+    "files": [
+      {
+        "path": "etc/os-release",
+        "body": "ID=c"
+      },
+      {
+        "path": "etc/os-release",
+        "body": "ID=d"
+      }
+    ],
+    "report": {
+      "ID": "d"
+    }
+  },
+  {
+    "id": "empty-vendor-counts",
+    "files": [
+      {
+        "path": "usr/lib/os-release",
+        "body": "IGNORED=x"
+      },
+      {
+        "path": "usr/lib/os-release",
+        "body": "ID=b"
+      }
+    ],
+    "report": {}
+  },
+  {
+    "id": "later-empty-etc",
+    "files": [
+      {
+        "path": "usr/lib/os-release",
+        "body": "ID=a\nVERSION_ID=1"
+      },
+      {
+        "path": "etc/os-release",
+        "body": ""
+      }
+    ],
+    "report": {}
+  },
+  {
+    "id": "exact-size",
+    "files": [
+      {
+        "path": "etc/os-release",
+        "body": "ID=edge\n",
+        "size": 65536
+      }
+    ],
+    "report": {
+      "ID": "edge"
+    }
+  },
+  {
+    "id": "oversize-etc",
+    "files": [
+      {
+        "path": "usr/lib/os-release",
+        "body": "ID=a\nVERSION_ID=1"
+      },
+      {
+        "path": "etc/os-release",
+        "body": "ID=ignored\n",
+        "size": 65537
+      }
+    ],
+    "report": {
+      "ID": "a",
+      "VERSION_ID": "1"
+    }
+  },
+  {
+    "id": "symlink",
+    "files": [
+      {
+        "path": "usr/lib/os-release",
+        "body": "ID=a\nVERSION_ID=1"
+      },
+      {
+        "path": "etc/os-release",
+        "body": "",
+        "symlink": true
+      }
+    ],
+    "report": {
+      "ID": "a",
+      "VERSION_ID": "1"
+    }
+  }
+]

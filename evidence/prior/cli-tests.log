@@ -1,0 +1,43 @@
+   Compiling pomar-cli v0.1.0 (./rust/pomar-cli)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.51s
+     Running unittests src/main.rs (target/debug/deps/pomar-ef190866ded1d227)
+
+running 36 tests
+test boot::boot_receipt_checks_identity_precision_and_total ... ok
+test ci::tests::bounded_events ... ok
+test ci::tests::bounds ... ok
+test images::tests::helper_contract ... ok
+test ci::tests::artifact_custody ... ok
+test boot::agy_first_header_and_append ... ok
+test ci::tests::signature_fences ... ok
+test live::live_vendor_selection ... ok
+test owner::agy_profile_requires_numeric_components ... ok
+test owner::parent_mode_is_not_child_mode ... ok
+test owner::shared_boundary ... ok
+test owner::tests::paths ... ok
+test persistent::fencing ... ok
+test owner::tests::refs ... ok
+test persistent::prompt_detection ... ok
+test persistent::profiles_validate_budgets_and_agents ... ok
+test persistent::sparse_logical_and_allocated ... ok
+test persistent::workspace_is_not_replaceable ... ok
+test mcp::schema ... ok
+test images::tests::scan_content_and_refuse_unsafe_entries ... ok
+test images::tests::check_layout_pin_contents_and_stage ... ok
+test proxy::tests::routing ... ok
+test proxy::tests::local_only ... ok
+test seat::clear_primary_after_leaving_alt_screen ... ok
+test owner::private_seed_guards ... ok
+test proxy::miss_publish_rewind_and_uncached_body ... ok
+test seat::view_feedback_limited_and_private ... ok
+test proxy::split_and_bounded_headers ... ok
+test proxy::immutable_cache_and_head ... ok
+test venue::tests::bounded_volume_arguments ... ok
+test proxy::single_read_preserves_early_binary_and_order ... ok
+test vault::vendor_keys ... ok
+test trial::receipt_requires_identity_and_stop ... ok
+test venue::tests::custody_and_unaccounted_block_new_work ... ok
+test venue::tests::serial_admission_survives_owner_restart ... ok
+test release_contract ... ok
+
+test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s

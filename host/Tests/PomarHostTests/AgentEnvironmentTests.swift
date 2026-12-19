@@ -6,7 +6,7 @@ func agentOptions() -> AgentEnvironment.Options {
     .init(environment: "demo", session: "session-one", incarnation: "actor-one",
         directory: "/tmp/agent-demo", store: "/tmp/store", rootfs: "/tmp/agent-demo/workspace.ext4",
         base: "/tmp/base", kernel: "/tmp/kernel", initRef: "init", initDigest: "init-digest",
-        imageRef: "image", imageDigest: "image-digest", guestBinary: "/tmp/guest", shimBinary: "/tmp/shim",
+        imageRef: "image", imageDigest: "image-digest",
         codexArchive: "/tmp/codex.tar.gz", codexArchiveSHA256: String(repeating: "a", count: 64),
         sourceBundle: "/tmp/source.bundle", sourceSHA: String(repeating: "b", count: 40),
         controlSocket: "/tmp/agent-demo/agent.sock", egressSocket: "/tmp/agent-demo/egress.sock",
@@ -109,9 +109,9 @@ import Foundation
     let sha = String(repeating: "b", count: 40)
     let codexGolden =
         "set -eu; " + Helper.registerJobUser + "; "
-        + "mkdir -p /pomar/job /var/lib/pomar-agent /run/pomar; "
+        + "mkdir -p /pomar/job /var/lib/pomar-agent; "
         + "mkdir -p /etc/profile.d; printf '%s\\n' 'export PATH=/opt/pomar-codex/codex-path:/pomar/job/.local/bin:/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin' > /etc/profile.d/pomar-agent.sh; chmod 644 /etc/profile.d/pomar-agent.sh; "
-        + "chmod 700 /var/lib/pomar-agent /run/pomar; rm -f /run/pomar/agent.sock; "
+        + "chmod 700 /var/lib/pomar-agent; "
         + "if [ ! -e /var/lib/pomar-agent/workspace-created ]; then "
         + "git init -q /work; git -C /work fetch -q --tags /pomar/source.bundle 'refs/heads/*:refs/remotes/origin/*'; "
         + "git -C /work -c advice.detachedHead=false checkout -q --detach " + sha + "; "
@@ -148,36 +148,18 @@ import Foundation
     #expect(!AgentEnvironment.valid(other))
 }
 
-@Test func brokerArgumentsNameTheAgent() {
-    let codex = AgentEnvironment.brokerArguments(agentOptions())
-    #expect(codex == ["/pomar/agent-guest", "-environment", "demo", "-session", "session-one", "-incarnation", "actor-one",
-                      "-source-sha", String(repeating: "b", count: 40), "-controller-capabilities", ""])
-    var o = agentOptions(); o.agent = "claude"; o.agentVersion = "2.1.280"
-    #expect(AgentEnvironment.brokerArguments(o) == codex + ["-actor", "claude", "-claude", "/opt/pomar-claude/bin/claude", "-claude-version", "2.1.280"])
-}
-
-// A seat profile's environment runs the interactive seat, not the headless
-// actor: Claude Code only, a valid seat name, no controller capabilities
-// and no qualification fixture.
 @Test func aSeatRunsTheInteractiveSeat() {
     var o = agentOptions(); o.agent = "claude"; o.agentVersion = "2.1.280"; o.seat = "example-seat"
     #expect(AgentEnvironment.valid(o))
-    let codex = AgentEnvironment.brokerArguments(agentOptions())
-    #expect(AgentEnvironment.brokerArguments(o) == codex + ["-actor", "seat", "-seat", "example-seat", "-claude", "/opt/pomar-claude/bin/claude", "-claude-version", "2.1.280"])
     var codexSeat = agentOptions(); codexSeat.agent = "codex"; codexSeat.seat = "example-seat"
     #expect(!AgentEnvironment.valid(codexSeat))
     codexSeat.agentVersion = "0.160.0"
     codexSeat.seatLaunch = .init(sandbox:"workspace-write",approvals:"on-request",network_access:true,model:"fixture-model",effort:"high",cwd:"/work")
     #expect(AgentEnvironment.valid(codexSeat))
-    #expect(Array(AgentEnvironment.brokerArguments(codexSeat).prefix(codex.count+8)) == codex + ["-actor", "codex-seat", "-seat", "example-seat", "-codex", "/opt/pomar-codex/bin/codex", "-codex-version", "0.160.0"])
-    #expect(AgentEnvironment.brokerArguments(codexSeat).contains("-codex-launch"))
-    #expect(!AgentEnvironment.brokerArguments(codexSeat).contains("-notification-channel"))
     codexSeat.mailSocket = codexSeat.directory + "/mail.sock"
     codexSeat.notificationChannel = "example-notifier"
-    #expect(Array(AgentEnvironment.brokerArguments(codexSeat).suffix(2)) == ["-notification-channel", "example-notifier"])
     codexSeat.notificationChannel = "zeomessenger"
     #expect(AgentEnvironment.valid(codexSeat))
-    #expect(Array(AgentEnvironment.brokerArguments(codexSeat).suffix(2)) == ["-notification-channel", "zeomessenger"])
     codexSeat.controllerCapabilities = ["inbox"]
     #expect(!AgentEnvironment.valid(codexSeat))
     codexSeat.controllerCapabilities = []; codexSeat.agentVersion = "0.170.0"
@@ -199,16 +181,6 @@ import Foundation
     #expect(!AgentEnvironment.valid(o))
     o.seat = nil; o.seatLaunch = nil
     #expect(!AgentEnvironment.valid(o))
-}
-
-@Test func onlyCodexSeatRegistersDedicatedTerminalIdentity() {
-    let sha = String(repeating: "b", count: 40)
-    let seat = AgentEnvironment.setupCommand(sourceSHA: sha, codexSeat: true)[2]
-    #expect(seat.contains("test \"$(getent passwd 1001)\" = 'pomar-terminal:x:1001:1001:Pomar terminal:/run/pomar-codex-terminal:/bin/false'"))
-    #expect(seat.contains("! getent passwd pomar-terminal >/dev/null"))
-    #expect(seat.contains("test \"$(getent group 1001)\" = 'pomar-terminal:x:1001:'"))
-    #expect(!AgentEnvironment.setupCommand(sourceSHA: sha)[2].contains("pomar-terminal"))
-    #expect(!AgentEnvironment.setupCommand(sourceSHA: sha, agent: "claude", codexSeat: true)[2].contains("pomar-terminal"))
 }
 
 // A real, not just string-level, regression for the missing-HEAD bundle bug.
@@ -328,4 +300,32 @@ import Foundation
     try FileManager.default.removeItem(atPath: o.rootfs)
     #expect(throws: (any Error).self) { try AgentEnvironment.ensureRootfs(o) }
     #expect(!FileManager.default.fileExists(atPath: o.rootfs))
+}
+
+@Test func agyRequiresVersionAndDisposableLaunch() {
+    var o = agentOptions()
+    o.agent = "agy"
+    #expect(!AgentEnvironment.validAgent(o))
+    for version in ["", "1", ".1", "1.", "1..2", "1.2rc", "１.２", String(repeating: "1", count: 32) + ".0"] {
+        o.agentVersion = version
+        #expect(!AgentEnvironment.validAgent(o))
+    }
+    o.agentVersion = "1.5.32"
+    #expect(AgentEnvironment.validAgent(o))
+    o.seatLaunch = .init(sandbox: "workspace-write", approvals: "never", network_access: true,
+        model: "fixture-model", effort: "medium", cwd: "/work")
+    #expect(!AgentEnvironment.validAgent(o))
+}
+
+@Test func agySetupNormalizesArchiveAndKeepsPrivateHome() {
+    let command = AgentEnvironment.setupCommand(sourceSHA: String(repeating: "a", count: 40), agent: "agy")[2]
+    #expect(command.contains("agy|./agy|bin/agy|./bin/agy"))
+    #expect(command.contains("antigravity|./antigravity|bin/antigravity|./bin/antigravity"))
+    #expect(command.contains("test -x /opt/pomar-agy/bin/agy"))
+    #expect(command.contains("chmod 700 /pomar/job/.gemini /pomar/job/.gemini/antigravity-cli"))
+    #expect(command.contains("chown -R 1000:1000 /pomar/job"))
+    #expect(command.contains("chmod -R go-w /opt/pomar-agy"))
+    #expect(command.contains("PATH=/opt/pomar-agy/bin:/opt/pomar-agy:"))
+    #expect(!command.contains("/opt/pomar-codex"))
+    #expect(!command.contains("/opt/pomar-claude"))
 }

@@ -1,0 +1,468 @@
+PASS no SYS_ADMIN, rejected ordinary directory, wrong mode, group, owner, size, missing noexec/nosuid/nodev before creating links
+PASS preflight and bind reject occupied file, dangling link and active socket without deleting any
+PASS extracted trial-prepare without SYS_ADMIN on pre-mounted 1 MiB tmpfs, both socket links and staging directory
+Linux (none) 6.12.117+deb13-arm64 #1 SMP Debian 6.12.117-1 (2026-11-12) aarch64 GNU/Linux
+PASS extracted agy setup, mixed archive paths including antigravity, rejected missing and ambiguous payloads, private state
+PASS primary screen clear, view title, rate-limited bell, no typed canary, title restore
+PASS isolated relay namespace with private tmpfs hidden, health, 0:0 mode 0600, requested cleanup
+PASS synthetic agy probe, stale/repeat denial, view, attach, tty restore, protected export, stop fence, zero workers
+PASS primary screen clear, view title, rate-limited bell, no typed canary, title restore
+PASS isolated relay namespace with private tmpfs hidden, health, 0:0 mode 0600, requested cleanup
+PASS synthetic codex probe, stale/repeat denial, view, attach, tty restore, protected export, stop fence, zero workers
+PASS primary screen clear, view title, rate-limited bell, no typed canary, title restore
+PASS isolated relay namespace with private tmpfs hidden, health, 0:0 mode 0600, requested cleanup
+PASS synthetic claude probe, stale/repeat denial, view, attach, tty restore, protected export, stop fence, zero workers
+PASS nonzero natural exit refused without metrics
+pomar: scratch root occupied or Unix socket path too long
+PASS Rust owner, local module proxy 200, egress 403, retired sockets, reuse refused
+PASS independent store, empty inherited TMPDIR, private cache and child tmp removed
+PASS Rust diagnostic forwarding with synthetic Swift failure, sentinel suppressed
+PASS sealed profiles and v3 CSV (synthetic Swift timings)
+PASS full Rust live command, two synthetic vendors, Ctrl-D at rejoin and at first controller, real local proxies, sanitized status and two zero-worker rows
+PASS sealed profiles and v3 CSV (synthetic Swift timings)
+PASS full Rust live command, standalone --agy, alt-screen fixture, controller rejoin, natural exit, selected status, v2 + v3, zero workers
+SUITE attach_client-9b2c44bd233e0e39
+
+running 1 test
+test attach_client ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.54s
+
+SUITE calls-d28bf62925faecf5
+
+running 4 tests
+test a_reply_to_head_is_bodyless ... ok
+test an_interim_reply_is_not_the_answer ... ok
+test calls ... ok
+test timeouts ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+SUITE config_platform-570cbd373b7163da
+
+running 1 test
+test portable_config_platform ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+SUITE contracts-89c0ebdd78203164
+
+running 4 tests
+test decode ... ok
+test encode ... ok
+test messages ... ok
+test writes ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+SUITE created-74e40a2972873a6c
+
+running 1 test
+test created ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+SUITE detach-90a315496f294b6e
+
+running 1 test
+test detach ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.70s
+
+SUITE dial-07c87ab7ad89a7d5
+
+running 1 test
+test dial_cases ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+SUITE env-c38dd61289b559f5
+
+running 1 test
+test portable_config_env ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+SUITE file_kind-80647c907a89f12b
+
+running 2 tests
+test portable_file_kind ... ok
+test portable_tar_legacy_flag ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+SUITE held-f13ec2ef7cb9c134
+
+running 1 test
+test held ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+SUITE hooks-5fa18a86ee121f14
+
+running 1 test
+test a_message_with_a_bad_member_is_not_handed_over ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+SUITE host_budget-e14b363277fd1b66
+
+running 1 test
+test go_host_budget_cases ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+SUITE layer_diff_id-c950ba1e7c5e73e4
+
+running 1 test
+test portable_layer_diff_id ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+SUITE layer_media-bbc4b6a2fcb880b3
+
+running 1 test
+test portable_layer_media ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+SUITE listing-7d2aa895c1750c84
+
+running 1 test
+test listing ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+SUITE live-861c4479c951c025
+
+running 17 tests
+test blocked_reader_cannot_hold_exit ... ok
+test detached_and_attached_query_has_one_responder ... ok
+test eof_before_child_exit_does_not_sleep_for_caller_timeout ... ok
+test final_output_before_close ... ok
+test fragmented_take_and_malformed_viewer_are_isolated ... ok
+test large_snapshot_and_lag_recovery ... ok
+test live_and_late_ignore_c1 ... ok
+test paste_under_backpressure ... ok
+test pipelined_take_checks_epoch_before_data ... ok
+test pump_detach_key_does_not_end_child ... ok
+test real_pty_take_transfer_stale_release_detach_and_resume ... ok
+test resize_and_release_same_batch ... ok
+test same_size_controller_transfer_redraws_idle_foreground ... ok
+test snapshot_larger_than_frame_and_exit_code ... ok
+test stale_seat_never_gets_data ... ok
+test stalled_sync_deadline ... ok
+test unjoined_peer_does_not_delay_exit ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.22s
+
+SUITE logs-e6937154ad0cafae
+
+running 2 tests
+test logs ... ok
+test logs_probed_against_go ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+
+SUITE meta_decode-b6da494fda47bc19
+
+running 1 test
+test meta_decode ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+SUITE os_release-7c605f0ac9c9e05f
+
+running 1 test
+test portable_os_release ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+SUITE os_release_selection-6580e2b8205ef3f2
+
+running 1 test
+test portable_os_release_selection ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+SUITE pin-fdc6c1a7c0ed3269
+
+running 1 test
+test portable_manifest_pin ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+SUITE platform-597fbcd8f67ce38f
+
+running 1 test
+test portable_platform_roles ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+SUITE pomar-ac330d82fc813654
+
+running 36 tests
+test boot::agy_first_header_and_append ... ok
+test boot::boot_receipt_checks_identity_precision_and_total ... ok
+test ci::tests::artifact_custody ... ok
+test ci::tests::bounded_events ... ok
+test ci::tests::bounds ... ok
+test ci::tests::signature_fences ... ok
+test images::tests::check_layout_pin_contents_and_stage ... ok
+test images::tests::helper_contract ... ok
+test images::tests::scan_content_and_refuse_unsafe_entries ... ok
+test live::live_vendor_selection ... ok
+test mcp::schema ... ok
+test owner::agy_profile_requires_numeric_components ... ok
+test owner::parent_mode_is_not_child_mode ... ok
+test owner::private_seed_guards ... ok
+test owner::shared_boundary ... ok
+test owner::tests::paths ... ok
+test owner::tests::refs ... ok
+test persistent::fencing ... ok
+test persistent::profiles_validate_budgets_and_agents ... ok
+test persistent::prompt_detection ... ok
+test persistent::sparse_logical_and_allocated ... ok
+test persistent::workspace_is_not_replaceable ... ok
+test proxy::immutable_cache_and_head ... ok
+test proxy::miss_publish_rewind_and_uncached_body ... ok
+test proxy::single_read_preserves_early_binary_and_order ... ok
+test proxy::split_and_bounded_headers ... ok
+test proxy::tests::local_only ... ok
+test proxy::tests::routing ... ok
+test release_contract ... ok
+test seat::clear_primary_after_leaving_alt_screen ... ok
+test seat::view_feedback_limited_and_private ... ok
+test trial::receipt_requires_identity_and_stop ... ok
+test vault::vendor_keys ... ok
+test venue::tests::bounded_volume_arguments ... ok
+test venue::tests::custody_and_unaccounted_block_new_work ... ok
+test venue::tests::serial_admission_survives_owner_restart ... ok
+
+test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
+
+SUITE pomar_capacity-fd7fb3af504692a6
+
+running 2 tests
+test host::invalid_observations_never_grant_capacity ... ok
+test tests::frozen_disk_limits ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+SUITE pomar_contract-3be8f9d315307718
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+SUITE pomar_contract-b393cee61041503a
+
+running 1 test
+test tagged_decoder_rejects_and_recovers ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+SUITE pomar_frame-00d9e0b2f89dba4a
+
+running 12 tests
+test decode::tests::a_list_keeps_its_storage_past_a_shorter_one ... ok
+test decode::tests::a_list_reuses_its_elements ... ok
+test decode::tests::capabilities_and_refusals_read_as_the_reference_reads_them ... ok
+test decode::tests::counts_are_digits_that_fit ... ok
+test decode::tests::names_fold_as_the_reference_folds ... ok
+test decode::tests::nesting_costs_no_stack ... ok
+test decode::tests::strings_read_as_the_reference_reads_them ... ok
+test json::tests::grammar ... ok
+test tests::a_read_takes_exactly_one_frame ... ok
+test tests::a_stream_failure_is_not_a_rule ... ok
+test tests::an_empty_payload_is_not_written ... ok
+test tests::resize_payload_is_columns_then_rows ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+SUITE pomar_guest-1425d4eb058a93d3
+
+running 1 test
+test tests::frozen_addresses ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+SUITE pomar_guest_pty-9c6b48c1543b35ce
+
+running 8 tests
+test artifact::mutation_before_footer ... ok
+test idle_poll_count ... ok
+test proxy::backlog_and_pending ... ok
+test proxy::close_drains_three_chunks_under_short_writes ... ok
+test proxy::partial_writes_preserve_tail_and_defer_fin ... ok
+test proxy::relay_half_close ... ok
+test proxy::reset_after_request_fin_releases_slot ... ok
+test proxy::routes_and_marker_rollback ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.70s
+
+SUITE pomar_guestd-d59218e15e175a3f
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+SUITE pomar_image-74e67fd3c3e66b3f
+
+running 4 tests
+test file_kind::tests::portable_tar_kind_labels ... ok
+test tests::frozen_file_manifests ... ok
+test whiteout::index_matches_scalar_for_all_byte_flags_and_markers ... ok
+test whiteout::slash_interval_skips_punctuation_siblings_without_losing_descendants ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+
+SUITE pomar_local-dcb94cc2e5956d16
+
+running 2 tests
+test tests::a_path_too_long_for_a_socket_address_is_refused ... ok
+test tests::nothing_is_listening_at_a_missing_path ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+SUITE pomar_pump-16cf9aef3c37ff37
+
+running 2 tests
+test tests::a_cancelled_bound_does_not_expire ... ok
+test tests::a_deadline_already_past_expires_at_once ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+SUITE pomar_session-584fe5e8165a9c00
+
+running 14 tests
+test fragmented_delimiters ... ok
+test fragmented_reply_keeps_next_frame_and_limits_header ... ok
+test health::tests::exactly_two_hundred_history_lines_plus_all_screen_lines ... ok
+test health::tests::patterns_are_case_sensitive_and_line_local ... ok
+test relay::paste_framing ... ok
+test tests::a_body_at_the_limit_is_whole_and_over_it_is_refused ... ok
+test tests::a_body_read_to_the_limit_stops_there_whatever_is_pending ... ok
+test tests::a_chunk_size_is_hex_digits ... ok
+test tests::a_chunked_body_at_the_limit_is_consumed_to_its_end_and_over_it_is_refused ... ok
+test tests::a_chunked_reply_is_consumed_whole_before_the_next ... ok
+test tests::a_name_is_escaped_as_a_path_segment ... ok
+test tests::a_query_value_is_encoded_as_the_reference_encodes ... ok
+test tests::a_reply_to_head_has_no_body ... ok
+test tests::a_status_line_is_validated ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+SUITE pomar_termstate-8c4d8808b3246fad
+
+running 4 tests
+test grid::cell::layout ... ok
+test grid::input::scratch_and_title_are_bounded ... ok
+test tests::a_character_is_whole_or_cannot_become_one ... ok
+test tests::a_fresh_model_holds_nothing ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+SUITE reference-69257408d9eb6bba
+
+running 1 test
+test portable_report_reference ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+SUITE replay-c5dae663a92a9c7c
+
+running 12 tests
+test completed_frame_has_restored_modes_and_no_open_sync ... ok
+test display_absorbs_queries_in_all_chunkings_and_limits_rep ... ok
+test embedded_control_acts_before_final_byte ... ok
+test fixed_rows_and_primary_history_survive_alternate_scroll ... ok
+test malformed_charset_is_diagnostic_only ... ok
+test oversized_strings_and_cancelled_sequences_resume ... ok
+test primary_resize_uses_hidden_cursor_not_alt_cursor ... ok
+test replay_terminal_checkpoints ... ok
+test replies_are_bounded_and_drained ... ok
+test review_commands ... ok
+test reviewer_traps ... ok
+test unknown_modes_do_not_stop_replay_and_dimensions_are_bounded ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 39.64s
+
+SUITE replies-f409c53e21c7b883
+
+running 1 test
+test replies ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+SUITE requests-5941ef45d742df74
+
+running 1 test
+test requests_are_written_as_the_contract_says ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+SUITE result-eea6efcaf8fe6648
+
+running 1 test
+test op_result ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+SUITE root-94c2975dbfad6c16
+
+running 1 test
+test portable_root_media ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+SUITE rootfs-746e0a09c704e5f6
+
+running 1 test
+test portable_rootfs ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+SUITE safe-2a0509eae2f77b1d
+
+running 1 test
+test safe_follows_the_outputs_parser_state ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+SUITE session_view-fe13dd0a538680a2
+
+running 1 test
+test session_view ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+SUITE typed-4ccdf90f49c5fafd
+
+running 12 tests
+test a_refusal_that_carries_a_result_keeps_its_body ... ok
+test a_reply_with_a_member_that_does_not_fit_is_read_with_the_rest_kept ... ok
+test create_posts_its_request_and_reads_created ... ok
+test health_asks_for_the_report ... ok
+test input_status_escapes_the_name_and_the_id ... ok
+test list_asks_for_the_listing ... ok
+test logs_asks_for_the_page_given ... ok
+test screen_asks_for_the_screen ... ok
+test scrollback_asks_for_the_lines_given ... ok
+test send_posts_its_request_and_reads_the_result ... ok
+test show_escapes_the_name_as_a_path_segment ... ok
+test stop_posts_its_operation_and_reads_the_readback ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+SUITE whiteout-6bb226a8c74d70b4
+
+running 3 tests
+test portable_listed_marker_update ... ok
+test portable_whiteout ... ok
+test portable_whiteout_classification ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+Trial failures=0
+[  114.628345] reboot: Power down

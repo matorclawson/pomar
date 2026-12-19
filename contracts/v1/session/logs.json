@@ -1,0 +1,555 @@
+{
+ "about": "Reading a session's log chunk (GET .../logs, read raw: Client.RawGet) from a scripted service: the body as it came, up to the bound (1 MiB and 4 KiB), and the three headers X-Pomar-Log-Size, X-Pomar-Log-From and X-Pomar-Log-Truncated read as Go's ParseInt and ParseBool read them, a header that does not read leaving zero or false. A status of 300 or more is a refusal. service.body_repeat gives a body of one byte repeated; want.data_len then stands for want.data.",
+ "cases": [
+  {
+   "name": "a chunk with its three headers",
+   "service": {
+    "status": 200,
+    "headers": {
+     "X-Pomar-Log-Size": "10",
+     "X-Pomar-Log-From": "0",
+     "X-Pomar-Log-Truncated": "true"
+    },
+    "body": "abc"
+   },
+   "want": {
+    "result": "ok",
+    "data": "abc",
+    "size": 10,
+    "from": 0,
+    "truncated": true
+   }
+  },
+  {
+   "name": "a chunk from the middle",
+   "service": {
+    "status": 200,
+    "headers": {
+     "X-Pomar-Log-Size": "100",
+     "X-Pomar-Log-From": "40",
+     "X-Pomar-Log-Truncated": "false"
+    },
+    "body": "xy"
+   },
+   "want": {
+    "result": "ok",
+    "data": "xy",
+    "size": 100,
+    "from": 40,
+    "truncated": false
+   }
+  },
+  {
+   "name": "no headers: size and offset zero, not truncated",
+   "service": {
+    "status": 200,
+    "body": "abc"
+   },
+   "want": {
+    "result": "ok",
+    "data": "abc",
+    "size": 0,
+    "from": 0,
+    "truncated": false
+   }
+  },
+  {
+   "name": "an empty body is an empty chunk",
+   "service": {
+    "status": 200,
+    "headers": {
+     "X-Pomar-Log-Size": "0"
+    },
+    "body": ""
+   },
+   "want": {
+    "result": "ok",
+    "data": "",
+    "size": 0,
+    "from": 0,
+    "truncated": false
+   }
+  },
+  {
+   "name": "header names are matched without regard to case",
+   "service": {
+    "status": 200,
+    "headers": {
+     "x-pomar-log-size": "7",
+     "X-POMAR-LOG-FROM": "3",
+     "x-Pomar-Log-Truncated": "1"
+    },
+    "body": "q"
+   },
+   "want": {
+    "result": "ok",
+    "data": "q",
+    "size": 7,
+    "from": 3,
+    "truncated": true
+   }
+  },
+  {
+   "name": "a size that is not a number leaves zero",
+   "service": {
+    "status": 200,
+    "headers": {
+     "X-Pomar-Log-Size": "x",
+     "X-Pomar-Log-From": "5"
+    },
+    "body": "q"
+   },
+   "want": {
+    "result": "ok",
+    "data": "q",
+    "size": 0,
+    "from": 5,
+    "truncated": false
+   }
+  },
+  {
+   "name": "a size past 64 bits is the largest",
+   "service": {
+    "status": 200,
+    "headers": {
+     "X-Pomar-Log-Size": "99999999999999999999"
+    },
+    "body": "q"
+   },
+   "want": {
+    "result": "ok",
+    "data": "q",
+    "size": 9223372036854775807,
+    "from": 0,
+    "truncated": false
+   }
+  },
+  {
+   "name": "a negative offset is read",
+   "service": {
+    "status": 200,
+    "headers": {
+     "X-Pomar-Log-From": "-5"
+    },
+    "body": "q"
+   },
+   "want": {
+    "result": "ok",
+    "data": "q",
+    "size": 0,
+    "from": -5,
+    "truncated": false
+   }
+  },
+  {
+   "name": "a plus sign is read",
+   "service": {
+    "status": 200,
+    "headers": {
+     "X-Pomar-Log-Size": "+5"
+    },
+    "body": "q"
+   },
+   "want": {
+    "result": "ok",
+    "data": "q",
+    "size": 5,
+    "from": 0,
+    "truncated": false
+   }
+  },
+  {
+   "name": "a number with a fraction leaves zero",
+   "service": {
+    "status": 200,
+    "headers": {
+     "X-Pomar-Log-Size": "5.0"
+    },
+    "body": "q"
+   },
+   "want": {
+    "result": "ok",
+    "data": "q",
+    "size": 0,
+    "from": 0,
+    "truncated": false
+   }
+  },
+  {
+   "name": "spaces around a value are not part of it",
+   "service": {
+    "status": 200,
+    "headers": {
+     "X-Pomar-Log-Size": "   7   "
+    },
+    "body": "q"
+   },
+   "want": {
+    "result": "ok",
+    "data": "q",
+    "size": 7,
+    "from": 0,
+    "truncated": false
+   }
+  },
+  {
+   "name": "truncated spelled \"1\" is true",
+   "service": {
+    "status": 200,
+    "headers": {
+     "X-Pomar-Log-Truncated": "1"
+    },
+    "body": "q"
+   },
+   "want": {
+    "result": "ok",
+    "data": "q",
+    "size": 0,
+    "from": 0,
+    "truncated": true
+   }
+  },
+  {
+   "name": "truncated spelled \"t\" is true",
+   "service": {
+    "status": 200,
+    "headers": {
+     "X-Pomar-Log-Truncated": "t"
+    },
+    "body": "q"
+   },
+   "want": {
+    "result": "ok",
+    "data": "q",
+    "size": 0,
+    "from": 0,
+    "truncated": true
+   }
+  },
+  {
+   "name": "truncated spelled \"T\" is true",
+   "service": {
+    "status": 200,
+    "headers": {
+     "X-Pomar-Log-Truncated": "T"
+    },
+    "body": "q"
+   },
+   "want": {
+    "result": "ok",
+    "data": "q",
+    "size": 0,
+    "from": 0,
+    "truncated": true
+   }
+  },
+  {
+   "name": "truncated spelled \"TRUE\" is true",
+   "service": {
+    "status": 200,
+    "headers": {
+     "X-Pomar-Log-Truncated": "TRUE"
+    },
+    "body": "q"
+   },
+   "want": {
+    "result": "ok",
+    "data": "q",
+    "size": 0,
+    "from": 0,
+    "truncated": true
+   }
+  },
+  {
+   "name": "truncated spelled \"true\" is true",
+   "service": {
+    "status": 200,
+    "headers": {
+     "X-Pomar-Log-Truncated": "true"
+    },
+    "body": "q"
+   },
+   "want": {
+    "result": "ok",
+    "data": "q",
+    "size": 0,
+    "from": 0,
+    "truncated": true
+   }
+  },
+  {
+   "name": "truncated spelled \"True\" is true",
+   "service": {
+    "status": 200,
+    "headers": {
+     "X-Pomar-Log-Truncated": "True"
+    },
+    "body": "q"
+   },
+   "want": {
+    "result": "ok",
+    "data": "q",
+    "size": 0,
+    "from": 0,
+    "truncated": true
+   }
+  },
+  {
+   "name": "truncated spelled \"0\" is false",
+   "service": {
+    "status": 200,
+    "headers": {
+     "X-Pomar-Log-Truncated": "0"
+    },
+    "body": "q"
+   },
+   "want": {
+    "result": "ok",
+    "data": "q",
+    "size": 0,
+    "from": 0,
+    "truncated": false
+   }
+  },
+  {
+   "name": "truncated spelled \"f\" is false",
+   "service": {
+    "status": 200,
+    "headers": {
+     "X-Pomar-Log-Truncated": "f"
+    },
+    "body": "q"
+   },
+   "want": {
+    "result": "ok",
+    "data": "q",
+    "size": 0,
+    "from": 0,
+    "truncated": false
+   }
+  },
+  {
+   "name": "truncated spelled \"F\" is false",
+   "service": {
+    "status": 200,
+    "headers": {
+     "X-Pomar-Log-Truncated": "F"
+    },
+    "body": "q"
+   },
+   "want": {
+    "result": "ok",
+    "data": "q",
+    "size": 0,
+    "from": 0,
+    "truncated": false
+   }
+  },
+  {
+   "name": "truncated spelled \"FALSE\" is false",
+   "service": {
+    "status": 200,
+    "headers": {
+     "X-Pomar-Log-Truncated": "FALSE"
+    },
+    "body": "q"
+   },
+   "want": {
+    "result": "ok",
+    "data": "q",
+    "size": 0,
+    "from": 0,
+    "truncated": false
+   }
+  },
+  {
+   "name": "truncated spelled \"false\" is false",
+   "service": {
+    "status": 200,
+    "headers": {
+     "X-Pomar-Log-Truncated": "false"
+    },
+    "body": "q"
+   },
+   "want": {
+    "result": "ok",
+    "data": "q",
+    "size": 0,
+    "from": 0,
+    "truncated": false
+   }
+  },
+  {
+   "name": "truncated spelled \"False\" is false",
+   "service": {
+    "status": 200,
+    "headers": {
+     "X-Pomar-Log-Truncated": "False"
+    },
+    "body": "q"
+   },
+   "want": {
+    "result": "ok",
+    "data": "q",
+    "size": 0,
+    "from": 0,
+    "truncated": false
+   }
+  },
+  {
+   "name": "truncated spelled \"yes\" is false",
+   "service": {
+    "status": 200,
+    "headers": {
+     "X-Pomar-Log-Truncated": "yes"
+    },
+    "body": "q"
+   },
+   "want": {
+    "result": "ok",
+    "data": "q",
+    "size": 0,
+    "from": 0,
+    "truncated": false
+   }
+  },
+  {
+   "name": "truncated spelled \"tRUE\" is false",
+   "service": {
+    "status": 200,
+    "headers": {
+     "X-Pomar-Log-Truncated": "tRUE"
+    },
+    "body": "q"
+   },
+   "want": {
+    "result": "ok",
+    "data": "q",
+    "size": 0,
+    "from": 0,
+    "truncated": false
+   }
+  },
+  {
+   "name": "truncated spelled \"\" is false",
+   "service": {
+    "status": 200,
+    "headers": {
+     "X-Pomar-Log-Truncated": ""
+    },
+    "body": "q"
+   },
+   "want": {
+    "result": "ok",
+    "data": "q",
+    "size": 0,
+    "from": 0,
+    "truncated": false
+   }
+  },
+  {
+   "name": "truncated spelled \"maybe\" is false",
+   "service": {
+    "status": 200,
+    "headers": {
+     "X-Pomar-Log-Truncated": "maybe"
+    },
+    "body": "q"
+   },
+   "want": {
+    "result": "ok",
+    "data": "q",
+    "size": 0,
+    "from": 0,
+    "truncated": false
+   }
+  },
+  {
+   "name": "a NUL byte in the body is kept",
+   "service": {
+    "status": 200,
+    "body": "a\u0000b"
+   },
+   "want": {
+    "result": "ok",
+    "data": "a\u0000b",
+    "size": 0,
+    "from": 0,
+    "truncated": false
+   }
+  },
+  {
+   "name": "a body up to the bound is whole",
+   "service": {
+    "status": 200,
+    "body_repeat": {
+     "byte": "a",
+     "count": 1052672
+    }
+   },
+   "want": {
+    "result": "ok",
+    "data_len": 1052672,
+    "size": 0,
+    "from": 0,
+    "truncated": false
+   }
+  },
+  {
+   "name": "a body past the bound is cut at it, without error",
+   "service": {
+    "status": 200,
+    "body_repeat": {
+     "byte": "a",
+     "count": 1052673
+    }
+   },
+   "want": {
+    "result": "ok",
+    "data_len": 1052672,
+    "size": 0,
+    "from": 0,
+    "truncated": false
+   }
+  },
+  {
+   "name": "a refusal with its kind and message",
+   "service": {
+    "status": 404,
+    "body": "{\"error\":\"no such session\",\"kind\":\"not_found\"}"
+   },
+   "want": {
+    "result": "refused",
+    "status": 404,
+    "kind": "not_found",
+    "message": "no such session"
+   }
+  },
+  {
+   "name": "a refusal that is not JSON is an internal error named by the status line",
+   "service": {
+    "status": 500,
+    "body": "oops"
+   },
+   "want": {
+    "result": "refused",
+    "status": 500,
+    "kind": "internal",
+    "message": "500 Internal Server Error"
+   }
+  },
+  {
+   "name": "a refusal without a kind is an internal error named by the status line",
+   "service": {
+    "status": 409,
+    "body": "{\"error\":\"x\"}"
+   },
+   "want": {
+    "result": "refused",
+    "status": 409,
+    "kind": "internal",
+    "message": "409 Conflict"
+   }
+  }
+ ]
+}

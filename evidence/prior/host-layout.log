@@ -1,0 +1,6 @@
+PASS scratch custody, aliases, markers, socket length, protected roots and cleanup
+PASS MCP handshake, 17 tools, auth restrictions, metadata and cleanup
+PASS private import, metadata only, permissions, removal and venue accounting
+PASS symlink, hardlink, broad mode, oversize, wrong vendor and overwrite refused
+PASS explicit branch input, incorrect bundle digest and unadvertised commit refused
+PASS synthetic profile and branch bundle, kernel drift refused (dummy Linux inputs, no boot)

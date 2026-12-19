@@ -13,7 +13,7 @@ import Testing
     o.controlSocket = dir.path + "/agent.sock"
     o.egressSocket = dir.path + "/egress.sock"
     o.cpus = 0
-    #expect(await AgentEnvironment.run(o) == 2)
+    #expect(!AgentEnvironment.validVM(o, trial: true))
     #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).isEmpty)
 }
 

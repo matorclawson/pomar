@@ -1,0 +1,3 @@
+PASS simulated macOS packaging paths for local, unsigned and Developer ID modes, kit hashes, app, DMG, formula and manifest
+PASS missing identity, entitlement rejection, wrong team and notarization refusal with no success manifest
+Linux test doubles for Apple tools, no certificate, upload or Apple verification

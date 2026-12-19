@@ -1,0 +1,2 @@
+PASS Linux UID 1000 real Git text and staged binary diff against HEAD, extracted Rust diff helper with temporary directory substitution
+PASS oversized diff refused

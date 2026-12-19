@@ -36,7 +36,7 @@ import Testing
     #expect(Array(args.prefix(2)) == ["/bin/sh", "-c"])
     #expect(args[2].contains("while [ ! -e /pomar/job/.pomar-ready ]"))
     #expect(args[2].hasSuffix("cd /work || exit 125; exec \"$@\""))
-    #expect(Array(args.suffix(3)) == ["pomar-shim", "make", "verify"])
+    #expect(Array(args.suffix(3)) == ["pomar-job", "make", "verify"])
 }
 
 @Test func extractReleasesTheShimOnlyAfterUnpacking() {
@@ -116,7 +116,7 @@ import Testing
 @Test func shimWithOutputsRunsTheCommandAsAChildThenStagesChecked() {
     let args = Helper.shim(["make", "report"], outputs: ["report.json", "log.txt"], maxBytes: 67_108_864)
     let script = args[2]
-    #expect(Array(args.suffix(3)) == ["pomar-shim", "make", "report"])
+    #expect(Array(args.suffix(3)) == ["pomar-job", "make", "report"])
     #expect(!script.contains("exec \"$@\""))
     // The command's status is kept, other job processes are killed before
     // anything is checked, and the shim exits with the command's status.

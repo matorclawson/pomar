@@ -1,0 +1,174 @@
+{
+ "about": "Attach with an expected session ID: the session service refuses a name that moved to another session, before anything is attached.",
+ "capabilities": {
+  "want": {
+   "status": 200,
+   "body": {
+    "attach_identity": true
+   }
+  }
+ },
+ "groups": [
+  {
+   "name": "one session holds the name",
+   "setup": "one",
+   "cases": [
+    {
+     "name": "an empty ID",
+     "path": "work",
+     "query": "session=",
+     "want": {
+      "status": 400,
+      "kind": "usage"
+     }
+    },
+    {
+     "name": "not an ID",
+     "path": "work",
+     "query": "session=an-older-one",
+     "want": {
+      "status": 400,
+      "kind": "usage"
+     }
+    },
+    {
+     "name": "a hundred characters",
+     "path": "work",
+     "query": "session=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "want": {
+      "status": 400,
+      "kind": "usage"
+     }
+    },
+    {
+     "name": "one character too many",
+     "path": "work",
+     "query": "session={current}0",
+     "want": {
+      "status": 400,
+      "kind": "usage"
+     }
+    },
+    {
+     "name": "one character too few",
+     "path": "work",
+     "query": "session=0123456789abcdef0123456789abcde",
+     "want": {
+      "status": 400,
+      "kind": "usage"
+     }
+    },
+    {
+     "name": "the name of the ID twice",
+     "path": "work",
+     "query": "session={current}&session={current}",
+     "want": {
+      "status": 400,
+      "kind": "usage"
+     }
+    },
+    {
+     "name": "upper-case hex",
+     "path": "work",
+     "query": "session=ABCDEF0123456789ABCDEF0123456789",
+     "want": {
+      "status": 400,
+      "kind": "usage"
+     }
+    },
+    {
+     "name": "a well-formed ID that is no session's",
+     "path": "work",
+     "query": "session=00000000000000000000000000000000",
+     "want": {
+      "status": 409,
+      "kind": "stale"
+     }
+    },
+    {
+     "name": "a malformed ID for a name nothing holds is usage, not not-found",
+     "path": "nothing",
+     "query": "session=an-older-one",
+     "want": {
+      "status": 400,
+      "kind": "usage"
+     }
+    },
+    {
+     "name": "a name nothing holds",
+     "path": "nothing",
+     "query": "session={current}",
+     "want": {
+      "status": 404,
+      "kind": "not_found"
+     }
+    },
+    {
+     "name": "the current ID, viewing",
+     "path": "work",
+     "query": "view=1&session={current}",
+     "want": {
+      "status": 101
+     }
+    },
+    {
+     "name": "the current ID, upgrading with the take flag",
+     "path": "work",
+     "query": "take=1&session={current}",
+     "want": {
+      "status": 101
+     }
+    },
+    {
+     "name": "no ID at all",
+     "path": "work",
+     "query": "view=1",
+     "want": {
+      "status": 101
+     }
+    }
+   ]
+  },
+  {
+   "name": "the name moved to a newer session",
+   "setup": "replaced",
+   "cases": [
+    {
+     "name": "the earlier ID, viewing",
+     "path": "work",
+     "query": "view=1&session={earlier}",
+     "want": {
+      "status": 409,
+      "kind": "stale"
+     }
+    },
+    {
+     "name": "the earlier ID, taking control",
+     "path": "work",
+     "query": "take=1&session={earlier}",
+     "want": {
+      "status": 409,
+      "kind": "stale"
+     }
+    },
+    {
+     "name": "a malformed ID is usage, not stale",
+     "path": "work",
+     "query": "session=an-older-one",
+     "want": {
+      "status": 400,
+      "kind": "usage"
+     }
+    },
+    {
+     "name": "the current ID",
+     "path": "work",
+     "query": "view=1&session={current}",
+     "want": {
+      "status": 101
+     }
+    }
+   ]
+  }
+ ]
+}

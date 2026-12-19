@@ -1,0 +1,6 @@
+   Compiling ring v0.17.14
+   Compiling rustls v0.23.49
+    Checking rustls-webpki v0.103.17
+    Checking ureq v3.6.0
+    Checking pomar-cli v0.1.0 (./rust/pomar-cli)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.25s

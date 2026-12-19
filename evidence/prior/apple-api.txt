@@ -1,0 +1,9 @@
+https://github.com/apple/containerization/tree/9eacc197d7c3663eb29cbab6d51244ede6d1cd7d/Sources/Containerization
+f5fe28b0d29dc523a31ced662e340215a70692c58d6afdad3d53816c2e622db5  Sources/Containerization/Mount.swift
+c5b1fe4d986e5baa84c910605e67872d93c24c4ba3e45ab76146f01b9b7c5fd4  Sources/Containerization/LinuxContainer.swift
+d77948cf3b57675ee2c5dbb6fcc6c9fe96464293714f601c3e8a42d580a6d5c1  Sources/Containerization/LinuxProcessConfiguration.swift
+Mount.swift lines 107-121 define generic mounts. LinuxContainer.swift line 69 initializes the mutable mount array, lines 445-456 specify defaults, lines 771-817 assemble the OCI spec. LinuxProcessConfiguration.swift lines 379-384 specify the default capabilities.
+ec9b468e44daf1019efbf4e4443ad008f8e33ea85592ec95097c99f153275d5f  Sources/Containerization/Vminitd+SocketRelay.swift
+a85b0ce4224639d1bea0d6545b38069531d2d130789578c1a02d4ae9f3abaa4b  vminitd/Sources/VminitdCore/Server+GRPC.swift
+775f710a16409b352f35ece96fb39deaa28d2a168fa3983303e6fda41da72824  vminitd/Sources/VminitdCore/VsockProxy.swift
+LinuxContainer.swift lines 1158-1173 stage .into and prepend the guest rootfs for .outOf. Vminitd+SocketRelay.swift lines 29-35 forward the path. Server+GRPC.swift lines 213-220 configure the proxy. VsockProxy.swift lines 208-218 connect to the Unix socket.

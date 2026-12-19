@@ -4,8 +4,7 @@ Copyright (c) 2026 Dreamhuggers Pte. Ltd.
 Pomar's own code and documentation are licensed under the MIT License.
 See LICENSE for the terms. Dreamhuggers reserves the Pomar name and marks.
 
-The original Swift ignore rules at the start of .gitignore come from
-github/gitignore's Swift.gitignore and retain their CC0-1.0 terms.
-Source: https://github.com/github/gitignore/blob/eeb775f7cbd229e8cd487ef06a1176dc239201d9/Swift.gitignore
-
-See THIRD-PARTY.md for the external package license inventory.
+Third-party packages retain their own terms and notices. See DEPS.md,
+THIRD-PARTY.md, CARGO-LICENSES.tsv and SWIFTPM-LICENSES.tsv for source
+identities and license references. Preserve applicable upstream notices
+and license texts with redistributed components.

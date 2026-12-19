@@ -26,7 +26,7 @@ fn list(value: &Value) -> &[Value] {
 
 fn hex(text: &str) -> Vec<u8> {
     assert!(
-        text.len() % 2 == 0 && text.bytes().all(|b| b.is_ascii_hexdigit()),
+        text.len().is_multiple_of(2) && text.bytes().all(|b| b.is_ascii_hexdigit()),
         "not hex"
     );
     (0..text.len())
@@ -51,7 +51,10 @@ fn bytes(value: Option<&Value>) -> Vec<u8> {
             byte.len() == 1 && count >= 1,
             "a repeat is one byte, at least once"
         );
-        out.extend(std::iter::repeat(byte[0]).take(usize::try_from(count).expect("a count")));
+        out.extend(std::iter::repeat_n(
+            byte[0],
+            usize::try_from(count).expect("a count"),
+        ));
     }
     out
 }

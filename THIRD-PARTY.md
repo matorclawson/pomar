@@ -1,14 +1,13 @@
-# Third-party licenses
+# Third-party attribution
 
-Swift Package Manager fetches the dependencies pinned in the source
-repository's `host/Package.resolved`. Each dependency keeps its
-own license and notices. [`SWIFTPM-LICENSES.tsv`](SWIFTPM-LICENSES.tsv) lists
-the upstream license file and its SHA-256 for each pinned revision. Some
-projects include additional terms or notices alongside the listed file.
-When redistributing dependencies, retain their applicable licenses and
-notices. Pomar binary archives include those texts from the pinned SwiftPM
-checkouts in `THIRD-PARTY-LICENSES.txt`.
+[DEPS.md](DEPS.md) lists every locked package. Pomar's MIT grant covers its own contributions. Each upstream project retains its copyright and terms.
 
-The initial Swift rules in `.gitignore` come from GitHub's
-[`Swift.gitignore` template](https://github.com/github/gitignore/blob/eeb775f7cbd229e8cd487ef06a1176dc239201d9/Swift.gitignore)
-under [CC0-1.0](https://github.com/github/gitignore/blob/eeb775f7cbd229e8cd487ef06a1176dc239201d9/LICENSE).
+- [CARGO-LICENSES.tsv](CARGO-LICENSES.tsv) records the Cargo registry archive SHA-256 and a license reference for each exact release. Follow the source links in DEPS.md to the published manifest and license files. Review ring's composite LICENSE and bundled sources, the Unicode data terms in unicode-ident and the trust data in webpki-roots separately.
+- [SWIFTPM-LICENSES.tsv](SWIFTPM-LICENSES.tsv) gives each Swift revision, root license URL and the SHA-256 of that file. Entries retain the project's previous root-text classifications at unchanged revisions. Read additional notices in the checkout, including bundled libraries in swift-nio-ssl and zstd.
+- The supplied Linux guest is pinned separately in tools/build-release.sh. Kernel, VM images, vendor tools and user-supplied workloads have separate provenance. Review them for each distribution.
+
+## Reproduction
+
+Run `make check` for the offline identity check. To update a lock, review the changed sources and notices, update the corresponding TSV, then run `python3 -B tools/attribution.py --write` and inspect the diff. Never carry a license digest across a changed source without checking it.
+
+On a fully populated builder run `make upstream`. This reads Cargo's offline metadata and checks Swift checkout license bytes. Missing target-specific crates may require prefetching the full locked graph on an approved connected builder. The check compares simple Rust license alternatives independent of order. Inspect compound expressions and ring’s composite license manually. Before external binary publication collect all applicable license texts, notices and source obligations from the exact build inputs. The offline inventory checks identities and coverage only. It cannot establish redistribution clearance.

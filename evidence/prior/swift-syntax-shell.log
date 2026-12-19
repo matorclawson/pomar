@@ -1,0 +1,5 @@
+PASS Swift syntax (tree-sitter only) 39
+PASS extracted shell checks for dead, requested, completed, strict readiness
+PASS extracted relay preflight: absent, occupied and dangling link
+PASS extracted retained preparation, install-once marker, two simulated starts, retained work and home, fresh metric stage
+PASS extracted Swift vendor install wrapper with temp paths, restart, switch, switch back, new digest, unmodified checkout marker

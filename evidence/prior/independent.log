@@ -1,0 +1,3 @@
+Signature Verified Successfully
+PASS independent OpenSSL verification of Rust-signed result after attempt removal, changed payload refused (synthetic host)
+PASS extracted guest checkout with real branch bundle and exact commit (temporary paths, ownership omitted)

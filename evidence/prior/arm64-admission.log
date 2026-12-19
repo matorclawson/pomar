@@ -1,0 +1,23 @@
+aarch64
+PASS 0755 or 0700 shared ancestor, private child, unsafe root owner and modes, writable ancestor refused
+PASS shared scratch and cleanup, jobs/state siblings, wrong UID/mode, symlink, traversal, protected aliases, markers, 103/104 byte boundary
+PASS synthetic prompt and stale answer rejection
+PASS synthetic rotation with retained checkout
+PASS vendor switch, RPC and patch
+PASS three matching stops, zero workers and stopped allocation
+PASS stdio MCP and zero reservations
+PASS actual concurrent Rust trial owners, synthetic Swift child, second rejected before spawn, verified stop releases CPU/memory/disk
+PASS missing VM stop leaves durable reservation, subsequent trial denied
+PASS byte counters for three seats with two active
+PASS dynamically measured seat blocks, two active headroom charges, stopped seats release headroom
+PASS two simultaneous owners, no implicit workspace, duplicate and overbudget refused
+PASS real guestd PTY, view-only discard, exclusive epoch and handoff, stdin send/paste, observer screen + history
+PASS owner restart with new incarnation and stable session, stale stop refused, disk bytes and inode retained
+PASS owner loss holds quota until matching VM stop, deleted disk never recreated
+PASS MCP CI start, wait, signed result
+PASS two CI headroom charges and allocated attempt bytes
+PASS concurrent forks, admission refusal, real ARM64 uid 1000 command + guestd frame, log privacy, offline Ed25519, tampered result and output refusal
+PASS exit 7, timeout, cancellation, no surviving workers, symlink refusal, closed VM cleanup and zero reservations
+PASS unacknowledged stop holds reservation and refuses removal/signature
+Capacity failures=0
+[   35.309939] reboot: Power down

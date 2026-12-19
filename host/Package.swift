@@ -1,6 +1,6 @@
 // swift-tools-version: 6.2
 // The thin Swift host: the only Swift in Pomar. It links Apple's
-// Containerization and owns VMs; everything else is Go.
+// Containerization and owns VMs; the companion CLI and guest are Rust.
 
 import PackageDescription
 

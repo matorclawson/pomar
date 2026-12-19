@@ -1,0 +1,10 @@
+Linux SDK, Git and Ed25519 test with a CLI double. No VM or external client.
+PASS ok accepted
+PASS tamper refused
+PASS remaining refused
+PASS failed refused
+PASS specSHA256 refused
+PASS kernelSHA256 refused
+PASS guestSHA256 refused
+PASS bundleSHA256 refused
+PASS sourceSHA refused
