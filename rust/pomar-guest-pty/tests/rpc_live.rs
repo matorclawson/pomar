@@ -2,7 +2,7 @@
 
 use std::{
     io::{Read, Write},
-    os::unix::net::{UnixListener, UnixStream},
+    os::unix::net::UnixStream,
     process::{Command, Stdio},
     thread,
     time::{Duration, Instant},
@@ -17,31 +17,16 @@ impl Drop for Helper {
 }
 
 // Run explicitly in an isolated Linux guest with the launcher's privileges:
-// POMAR_RPC_TEST_SOCKET=/private/test/rpc.sock cargo test -p pomar-guest-pty --test rpc_live -- --ignored --test-threads=1
+// Build example rpc_test_helper first; set POMAR_RPC_TEST_HELPER_BIN to its path,
+// and POMAR_RPC_TEST_SOCKET to a fresh socket path before invoking this ignored test.
 // The socket path must be new and its parent owned by the test environment.
 #[test]
 #[ignore = "requires an isolated Linux guest with guest launcher privileges"]
 fn rpc_exit_drains_ordered_output() {
     let socket = std::env::var_os("POMAR_RPC_TEST_SOCKET").expect("set a fresh test socket path");
-    if std::env::var_os("POMAR_RPC_TEST_HELPER").is_some() {
-        let listener = UnixListener::bind(&socket).unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let signals = pomar_guest_pty::Signals::install().unwrap();
-        let mut cmd = Command::new("/bin/sh");
-        cmd.args(["-c", "read line; head -c 32768 /dev/zero; printf END"]);
-        pomar_guest_pty::rpc::serve(cmd, listener, &signals).unwrap();
-        return;
-    }
     assert_eq!(unsafe { libc::geteuid() }, 0, "guest launcher needs root");
     let mut helper = Helper(
-        Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--ignored",
-                "--exact",
-                "rpc_exit_drains_ordered_output",
-                "--nocapture",
-            ])
-            .env("POMAR_RPC_TEST_HELPER", "1")
+        Command::new(std::env::var_os("POMAR_RPC_TEST_HELPER_BIN").expect("set helper binary"))
             .stdout(Stdio::null())
             .spawn()
             .unwrap(),
@@ -71,7 +56,11 @@ fn rpc_exit_drains_ordered_output() {
     client.read_to_end(&mut got).unwrap();
     let mut expected = vec![0; 32768];
     expected.extend_from_slice(b"END");
-    assert_eq!(got, expected, "relay lost or reordered child output");
+    assert!(
+        got == expected,
+        "relay lost or reordered child output: got {} bytes",
+        got.len()
+    );
     assert!(helper.0.wait().unwrap().success());
     std::fs::remove_file(socket).unwrap();
 }
