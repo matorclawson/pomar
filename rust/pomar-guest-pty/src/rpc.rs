@@ -46,7 +46,7 @@ pub fn serve(mut cmd: Command, listener: UnixListener, signals: &Signals) -> io:
     drop(cmd);
     let result = (|| -> io::Result<()> {
         let mut client: Option<UnixStream> = None;
-        let mut partial = Vec::new();
+        let mut partial = VecDeque::new();
         let mut input = VecDeque::new();
         let mut output = VecDeque::new();
         let mut scanned = 0;
