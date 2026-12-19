@@ -88,15 +88,38 @@ fn run_case(fail: bool, descendant: bool) {
     let mut expected = b"READY".to_vec();
     expected.extend_from_slice(&vec![0; 32768]);
     expected.extend_from_slice(b"END");
-    assert!(
-        got == expected,
-        "relay lost or reordered child output: got {} bytes",
-        got.len()
-    );
+    let descendant_pid = if descendant {
+        assert!(
+            got.starts_with(&expected),
+            "relay lost or reordered child output"
+        );
+        let suffix = std::str::from_utf8(&got[expected.len()..]).unwrap();
+        let pid: i32 = suffix
+            .strip_prefix("PID:")
+            .unwrap()
+            .strip_suffix('\n')
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(pid > 1);
+        Some(pid)
+    } else {
+        assert_eq!(got, expected, "relay lost or reordered child output");
+        None
+    };
     assert_eq!(
         helper.0.wait().unwrap().success(),
         !fail,
         "helper exit status did not reflect vendor status"
     );
+    if let Some(pid) = descendant_pid {
+        // The helper is a subreaper; once it exits, its group cleanup should
+        // have killed and reaped the socket-holding descendant.
+        assert_eq!(unsafe { libc::kill(pid, 0) }, -1, "descendant still exists");
+        assert_eq!(
+            std::io::Error::last_os_error().raw_os_error(),
+            Some(libc::ESRCH)
+        );
+    }
     std::fs::remove_file(socket).unwrap();
 }
