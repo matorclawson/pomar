@@ -121,12 +121,7 @@ pub fn serve(mut cmd: Command, listener: UnixListener, signals: &Signals) -> io:
                     output.clear();
                     continue;
                 }
-                // Bytes before `scanned` were already checked and contain no newline.
-                if let Some(end) = partial[scanned..].iter().rposition(|b| *b == b'\n') {
-                    let end = scanned + end;
-                    input.extend(partial.drain(..=end));
-                }
-                scanned = partial.len();
+                crate::rpc_input::move_complete(&mut partial, &mut input, &mut scanned);
             }
         }
     })();

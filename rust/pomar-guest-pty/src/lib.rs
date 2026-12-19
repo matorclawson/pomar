@@ -5,6 +5,7 @@ mod custody;
 pub mod proxy;
 mod pty;
 pub mod rpc;
+mod rpc_input;
 mod sha;
 pub use custody::Signals;
 use std::os::unix::net::UnixListener;
