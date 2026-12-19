@@ -16,11 +16,17 @@ fn main() -> std::io::Result<()> {
     } else {
         "0"
     };
+    let descendant = if std::env::var_os("POMAR_RPC_TEST_DESCENDANT").is_some() {
+        "hold"
+    } else {
+        "none"
+    };
     cmd.args([
         "-c",
-        r#"first=$(head -c 1); test "$first" = g || exit 2; printf READY; IFS= read -r rest; test "$rest" = o || exit 3; head -c 32768 /dev/zero; printf END; exit "$1""#,
+        r#"first=$(head -c 1); test "$first" = g || exit 2; printf READY; IFS= read -r rest; test "$rest" = o || exit 3; head -c 32768 /dev/zero; printf END; if test "$2" = hold; then sleep 30 & fi; exit "$1""#,
         "rpc-test",
         status,
+        descendant,
     ]);
     pomar_guest_pty::rpc::serve(cmd, listener, &signals)
 }
