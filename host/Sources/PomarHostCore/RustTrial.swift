@@ -237,7 +237,7 @@ extension AgentEnvironment {
             complete = true
         }
 
-        static let guestSHA = "9b9e92a4b187114e0e85fa5259ad00eac8c5ed3f553abf48c2f68e7e4ff538a7"
+        static let guestSHA = "32ee78bb5de2517600001bb327760b8e0ca94d10389b83c1d3e4585407cb64b2"
 
         // Only the two already authorized owner proxy listeners may preexist.
         func reserve() throws {

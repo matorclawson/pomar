@@ -433,7 +433,7 @@ pub(crate) fn config(d: &Path, mut o: Value, keep: bool) -> Result<(Value, Vec<S
     let launch = bin.join("launch");
     ensure(
         digest(&mut input(&guest)?)?
-            == "9b9e92a4b187114e0e85fa5259ad00eac8c5ed3f553abf48c2f68e7e4ff538a7",
+            == "32ee78bb5de2517600001bb327760b8e0ca94d10389b83c1d3e4585407cb64b2",
         "guest digest mismatch",
     )?;
     let launcher_sha = digest(&mut input(&launch)?)?;

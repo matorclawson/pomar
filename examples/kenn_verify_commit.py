@@ -67,7 +67,7 @@ def main():
     body = review(binary, profile, key, output, sha, a.command[1:])
     expected = {k: v for k, v in approved.items() if k not in ("kernel", "initRef", "imageRef")}
     expected.update(bundleSHA256=bundle_pin,
-                    guestSHA256="9b9e92a4b187114e0e85fa5259ad00eac8c5ed3f553abf48c2f68e7e4ff538a7")
+                    guestSHA256="32ee78bb5de2517600001bb327760b8e0ca94d10389b83c1d3e4585407cb64b2")
     if digest(key) != fingerprint or any(body["pins"][k] != v for k, v in expected.items()):
         raise RuntimeError("unexpected verification inputs")
     print(json.dumps({**{k: body[k] for k in ("schema", "id", "phase", "exit", "remaining", "vm_stopped")},

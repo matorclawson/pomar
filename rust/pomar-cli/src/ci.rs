@@ -214,7 +214,7 @@ fn pins(o: &Value, spec: &Value) -> Result<Value> {
     let kit = owner::kit()?;
     let guest = owner::digest(&mut owner::input(&kit.join("guestd"))?)?;
     ensure(
-        guest == "9b9e92a4b187114e0e85fa5259ad00eac8c5ed3f553abf48c2f68e7e4ff538a7",
+        guest == "32ee78bb5de2517600001bb327760b8e0ca94d10389b83c1d3e4585407cb64b2",
         "guest mismatch",
     )?;
     Ok(

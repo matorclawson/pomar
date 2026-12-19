@@ -32,7 +32,7 @@ elif a==['mcp']:
     assert cfg['allowedHosts']==[] and args['argv']==['/bin/echo','DO_NOT_LOG']
     pins=json.loads((root/'pins').read_bytes())
     for k in ['kernel','initRef','imageRef']:del pins[k]
-    pins.update(sourceSHA=cfg['sourceSHA'],bundleSHA256=sha(Path(cfg['sourceBundle']).read_bytes()),guestSHA256='9b9e92a4b187114e0e85fa5259ad00eac8c5ed3f553abf48c2f68e7e4ff538a7',specSHA256=sha(enc(dict(seconds=args['timeout'],argv=args['argv'],outputs=[]))))
+    pins.update(sourceSHA=cfg['sourceSHA'],bundleSHA256=sha(Path(cfg['sourceBundle']).read_bytes()),guestSHA256='32ee78bb5de2517600001bb327760b8e0ca94d10389b83c1d3e4585407cb64b2',specSHA256=sha(enc(dict(seconds=args['timeout'],argv=args['argv'],outputs=[]))))
     if mode in pins:pins[mode]='0'*64
     body=dict(id='ci-test',schema='pomar.ci/v1',phase='passed',exit=0,remaining=int(mode=='remaining'),vm_stopped=True,pins=pins)
     sig=Ed25519PrivateKey.from_private_bytes((root/'sk').read_bytes()).sign(enc(body)).hex()

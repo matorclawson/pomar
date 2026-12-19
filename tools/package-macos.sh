@@ -26,7 +26,7 @@ esac
 if ((submit)); then : "${NOTARY_PROFILE:?notarytool keychain profile required}"; fi
 if ((brew)); then [[ ${POMAR_RELEASE_URL:-} =~ ^https://[a-zA-Z0-9./_-]+$ ]] || exit 2; fi
 name=pomar-slice19-macos-arm64
-pin=9b9e92a4b187114e0e85fa5259ad00eac8c5ed3f553abf48c2f68e7e4ff538a7
+pin=32ee78bb5de2517600001bb327760b8e0ca94d10389b83c1d3e4585407cb64b2
 hash(){ shasum -a 256 "$1" | awk '{print $1}'; }
 team(){ codesign -dv --verbose=4 "$1" 2>&1 | sed -n 's/^TeamIdentifier=//p'; }
 [[ $(hash "$kit/guestd") == "$pin" ]]

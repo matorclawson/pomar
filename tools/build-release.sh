@@ -13,7 +13,7 @@ if [[ -n ${POMAR_TEST_TMP_ROOT:-} ]]; then
     POMAR_TEST_TMP_ROOT="$(cd "${TMPDIR:?set a private fixture directory}" && pwd -P)" python3 -B tools/gate_parent.py
 fi
 bash tools/check-tree.sh
-guest=9b9e92a4b187114e0e85fa5259ad00eac8c5ed3f553abf48c2f68e7e4ff538a7
+guest=32ee78bb5de2517600001bb327760b8e0ca94d10389b83c1d3e4585407cb64b2
 echo "$guest  artifacts/pomar-guestd-aarch64" | shasum -a 256 -c -
 cargo +1.91.1 test --locked --release --workspace --manifest-path rust/Cargo.toml
 swift test --package-path host --force-resolved-versions
