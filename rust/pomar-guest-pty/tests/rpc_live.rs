@@ -193,3 +193,107 @@ fn run_case(fail: bool, descendant: bool) {
     }
     std::fs::remove_file(socket).unwrap();
 }
+
+// Separate test: a pidfd keeps cleanup bound to the worker even if its PID is reused.
+#[test]
+#[ignore = "requires an isolated Linux guest with guest launcher privileges"]
+fn rpc_detached_descendant_on_exit() {
+    detached_case(false);
+}
+
+#[test]
+#[ignore = "requires an isolated Linux guest with guest launcher privileges"]
+fn rpc_detached_descendant_on_stop() {
+    detached_case(true);
+}
+
+struct WorkerFd(i32);
+impl Drop for WorkerFd {
+    fn drop(&mut self) {
+        unsafe {
+            libc::syscall(
+                libc::SYS_pidfd_send_signal,
+                self.0,
+                libc::SIGKILL,
+                std::ptr::null::<libc::siginfo_t>(),
+                0,
+            );
+            libc::close(self.0);
+        }
+    }
+}
+
+fn detached_case(stop: bool) {
+    assert_eq!(unsafe { libc::geteuid() }, 0);
+    let socket = std::env::var_os("POMAR_RPC_TEST_SOCKET").expect("fresh socket path");
+    let mut command = Command::new(std::env::var_os("POMAR_RPC_TEST_HELPER_BIN").expect("helper"));
+    command.env("POMAR_RPC_TEST_DETACHED", "1");
+    if stop {
+        command.env("POMAR_RPC_TEST_STOP", "1");
+    } else {
+        command.env_remove("POMAR_RPC_TEST_STOP");
+    }
+    let mut helper = Helper(command.stdout(Stdio::null()).spawn().unwrap());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut client = loop {
+        match UnixStream::connect(&socket) {
+            Ok(c) => break c,
+            Err(e) => {
+                assert!(Instant::now() < deadline, "listener did not start: {e}");
+                assert!(
+                    helper.0.try_wait().unwrap().is_none(),
+                    "helper exited early"
+                );
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+    };
+    client
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    client.write_all(b"go\n").unwrap();
+    let mut line = Vec::new();
+    loop {
+        let mut byte = [0];
+        client.read_exact(&mut byte).unwrap();
+        line.push(byte[0]);
+        assert!(line.len() <= 32);
+        if byte[0] == b'\n' {
+            break;
+        }
+    }
+    let pid: i32 = std::str::from_utf8(&line)
+        .unwrap()
+        .strip_prefix("PID:")
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    assert!(pid > 1);
+    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) } as i32;
+    assert!(fd >= 0, "pidfd_open: {}", std::io::Error::last_os_error());
+    let worker = WorkerFd(fd);
+    if stop {
+        assert_eq!(
+            unsafe { libc::kill(helper.0.id() as i32, libc::SIGTERM) },
+            0
+        );
+    }
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        if helper.0.try_wait().unwrap().is_some() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "helper did not exit");
+        thread::sleep(Duration::from_millis(10));
+    }
+    let mut pollfd = libc::pollfd {
+        fd: worker.0,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let exited = unsafe { libc::poll(&mut pollfd, 1, 1000) };
+    std::fs::remove_file(socket).unwrap();
+    assert_eq!(exited, 1, "detached worker survived helper exit");
+    assert_ne!(pollfd.revents & libc::POLLIN, 0, "worker did not exit");
+}
