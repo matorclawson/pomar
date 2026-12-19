@@ -26,6 +26,76 @@ fn rpc_exit_drains_ordered_output() {
     run_case(false, false);
     run_case(true, false);
     run_case(false, true);
+    run_stop_case();
+}
+
+fn run_stop_case() {
+    let socket = std::env::var_os("POMAR_RPC_TEST_SOCKET").expect("set a fresh test socket path");
+    let mut helper = Helper(
+        Command::new(std::env::var_os("POMAR_RPC_TEST_HELPER_BIN").expect("set helper binary"))
+            .env("POMAR_RPC_TEST_STOP", "1")
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut client = loop {
+        match UnixStream::connect(&socket) {
+            Ok(c) => break c,
+            Err(e) => {
+                assert!(Instant::now() < deadline, "listener did not start: {e}");
+                assert!(
+                    helper.0.try_wait().unwrap().is_none(),
+                    "helper exited early"
+                );
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+    };
+    client
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let mut line = Vec::new();
+    loop {
+        let mut b = [0];
+        client.read_exact(&mut b).unwrap();
+        line.push(b[0]);
+        assert!(line.len() <= 32);
+        if b[0] == b'\n' {
+            break;
+        }
+    }
+    let pid: i32 = std::str::from_utf8(&line)
+        .unwrap()
+        .strip_prefix("PID:")
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    assert!(pid > 1);
+    assert_eq!(
+        unsafe { libc::kill(helper.0.id() as i32, libc::SIGTERM) },
+        0
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        if let Some(status) = helper.0.try_wait().unwrap() {
+            assert!(status.success(), "stop returned {status}");
+            break;
+        }
+        assert!(Instant::now() < deadline, "stop did not complete");
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        unsafe { libc::kill(pid, 0) },
+        -1,
+        "descendant survived stop"
+    );
+    assert_eq!(
+        std::io::Error::last_os_error().raw_os_error(),
+        Some(libc::ESRCH)
+    );
+    std::fs::remove_file(socket).unwrap();
 }
 
 fn run_case(fail: bool, descendant: bool) {
