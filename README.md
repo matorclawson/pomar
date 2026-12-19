@@ -99,7 +99,7 @@ For a certificate release, use a configured Developer ID Application identity in
 
 ```sh
 export CODESIGN_IDENTITY CODESIGN_TEAM_ID POMAR_RELEASE_URL
-bash tools/package-macos.sh "$KIT" "$ROOT/signed-release" developer-id --dmg --homebrew
+bash tools/package-macos.sh "$KIT" "$ROOT/signed-release" developer-id --homebrew
 ```
 
 The signing script checks the identifier, certificate authority, hardened runtime, timestamp, team, strict verification and the host's Boolean com.apple.security.virtualization entitlement. The app is a SwiftUI status viewer that invokes the packaged CLI on an operator-selected venue. It can copy the CLI path. It has no VM management privileges of its own. The Homebrew formula installs the same signed kit under libexec and links the CLI. Test it against the final archive URL before publishing. Neither a tap nor an installer is published automatically.

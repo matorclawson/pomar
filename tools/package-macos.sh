@@ -8,18 +8,16 @@ shift 3
 [[ $kit == /* && $out == /* && ! -e $out && ! -L $out ]] || exit 2
 cd "$(dirname "$0")/.."
 export COPYFILE_DISABLE=1
-app=0 dmg=0 submit=0 brew=0
+submit=0 brew=0
 for option in "$@"; do
     case $option in
-        --app) app=1 ;;
-        --dmg) app=1; dmg=1 ;;
         --notarize) submit=1 ;;
         --homebrew) brew=1 ;;
         *) exit 2 ;;
     esac
 done
 case $mode in
-    unsigned|local) [[ $app$submit$brew == 000 ]] || exit 2 ;;
+    unsigned|local) [[ $submit$brew == 00 ]] || exit 2 ;;
     developer-id) : "${CODESIGN_IDENTITY:?explicit Developer ID Application identity required}" ;;
     *) exit 2 ;;
 esac
@@ -76,43 +74,9 @@ notarize(){
     xcrun notarytool submit "$1" --keychain-profile "$NOTARY_PROFILE" --wait --output-format json |
         python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("status")=="Accepted" else 1)'
 }
-staple(){
-    xcrun stapler staple "$1"
-    xcrun stapler validate "$1"
-}
 archive="$out/$name.zip"
 ditto -c -k --keepParent "$dest" "$archive"
 if ((submit)); then notarize "$archive"; fi
-if ((app)); then
-    bundle="$out/Pomar.app"
-    mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
-    cp -R "$dest" "$bundle/Contents/Resources/kit"
-    xcrun swiftc -parse-as-library -O -target arm64-apple-macosx26.0 tools/PomarApp.swift -o "$bundle/Contents/MacOS/Pomar"
-    python3 - "$bundle/Contents/Info.plist" <<'PY'
-import plistlib,sys
-with open(sys.argv[1],"xb") as f:
-    plistlib.dump(dict(CFBundleExecutable="Pomar",CFBundleName="Pomar",CFBundlePackageType="APPL",
-        CFBundleIdentifier="io.github.rodriveracom.pomar",CFBundleShortVersionString="0.1.0",
-        CFBundleVersion="19",LSMinimumSystemVersion="26.0"),f)
-PY
-    sign "$bundle" "$id"
-    (cd "$bundle/Contents/Resources/kit" && shasum -a 256 -c SHA256SUMS >/dev/null)
-    if ((submit)); then
-        ditto -c -k --keepParent "$bundle" "$out/app-submit.zip"
-        notarize "$out/app-submit.zip"
-        staple "$bundle"
-        rm "$out/app-submit.zip"
-    fi
-    codesign --verify --deep --strict "$bundle"
-fi
-if ((dmg)); then
-    image="$out/$name.dmg"
-    hdiutil create -volname Pomar -srcfolder "$bundle" -format UDZO "$image"
-    codesign --sign "$CODESIGN_IDENTITY" --timestamp "$image"
-    codesign --verify --strict "$image"
-    [[ $(team "$image") == "$team_id" ]]
-    if ((submit)); then notarize "$image"; staple "$image"; fi
-fi
 if ((brew)); then
     cat >"$out/pomar.rb" <<RUBY
 class Pomar < Formula
