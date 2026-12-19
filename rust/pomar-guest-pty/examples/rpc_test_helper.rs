@@ -1,8 +1,9 @@
 //! Standalone helper for the explicitly invoked Linux RPC integration test.
-#![cfg(target_os = "linux")]
 
+#[cfg(target_os = "linux")]
 use std::{os::unix::net::UnixListener, process::Command};
 
+#[cfg(target_os = "linux")]
 fn main() -> std::io::Result<()> {
     let socket = std::env::var_os("POMAR_RPC_TEST_SOCKET")
         .ok_or_else(|| std::io::Error::other("missing POMAR_RPC_TEST_SOCKET"))?;
@@ -12,4 +13,10 @@ fn main() -> std::io::Result<()> {
     let mut cmd = Command::new("/bin/sh");
     cmd.args(["-c", "read line; head -c 32768 /dev/zero; printf END"]);
     pomar_guest_pty::rpc::serve(cmd, listener, &signals)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn main() {
+    eprintln!("rpc_test_helper requires Linux");
+    std::process::exit(1);
 }
