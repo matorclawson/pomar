@@ -13,7 +13,7 @@ fn main() -> std::io::Result<()> {
     let mut cmd = Command::new("/bin/sh");
     cmd.args([
         "-c",
-        r#"IFS= read -r line; test "$line" = go || exit 2; head -c 32768 /dev/zero; printf END"#,
+        r#"first=$(head -c 1); test "$first" = g || exit 2; printf READY; IFS= read -r rest; test "$rest" = o || exit 3; head -c 32768 /dev/zero; printf END"#,
     ]);
     pomar_guest_pty::rpc::serve(cmd, listener, &signals)
 }

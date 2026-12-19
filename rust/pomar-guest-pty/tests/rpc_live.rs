@@ -67,7 +67,8 @@ fn rpc_exit_drains_ordered_output() {
     thread::sleep(Duration::from_millis(250));
     let mut got = Vec::new();
     client.read_to_end(&mut got).unwrap();
-    let mut expected = vec![0; 32768];
+    let mut expected = b"READY".to_vec();
+    expected.extend_from_slice(&vec![0; 32768]);
     expected.extend_from_slice(b"END");
     assert!(
         got == expected,
