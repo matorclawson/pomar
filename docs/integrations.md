@@ -121,7 +121,7 @@ with MCP(Pomar(os.environ["KIT"] + "/pomar", os.environ["POMAR_VENUE"])) as m:
 PY
 ```
 
-On any interruption inspect both seats. A stopped workspace still uses disk. Save needed files before any removal. Diff is relative to HEAD and omits untracked files. Review the patch as untrusted data. CI uses a pinned bundle and cannot see the retained checkout. In a fresh disposable Git worktree at the reviewed left base, after manual review, create the new branch and bundle.
+On any interruption inspect both seats. A stopped workspace still uses disk. Save needed files before any removal. Diff captures the current working tree relative to HEAD, including deletions and new non-ignored files. Pause writers first. The launcher uses a temporary index and object store outside the checkout, so the agent can leave .git read-only. A patch above 8 MiB fails in full. Review the patch as untrusted data. CI uses a pinned bundle and cannot see the retained checkout. In a fresh disposable Git worktree at the reviewed left base, after manual review, create the new branch and bundle.
 
 ```bash
 git -C "$REVIEW_TREE" switch -c pomar-reviewed-left
