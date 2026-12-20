@@ -240,6 +240,59 @@ Logs expose lifecycle state, byte counts, elapsed time, exit and up to 32 recogn
 **Offline verification.** The only required files are the exact JSON result and a trusted public key. An optional artifacts directory must contain precisely the signed files. No venue, VM, network, private key or host helper is needed. Preserve the result bytes without pretty-printing. Ed25519 covers the compact, sorted JSON body including attempt ID, schema, pins, command specification hash, budgets, timings, exit, worker count, positive stop and artifact hashes. The public key is 32 bytes encoded in hex and the signature is 64 bytes encoded in hex. Verification authenticates the owner's statement. Check phase and expected pins separately. A valid signature can describe a failed job. The venue owner is trusted. This is local signing, without hardware attestation, key rotation or a remote trust service.
 
 
+### Diagnose and recover an uncertain owner
+
+Use a short, private, canonical venue path. Pomar checks the fixed CI path at venue initialization and the generated
+socket names before reserving capacity or launching an owner. Darwin allows 103 UTF-8 bytes
+plus a terminating NUL. For `venue path too long for Unix domain sockets`, shorten
+the venue or seat name. Count the entire path, including
+`retained/NAME/i-0123456789abcdef/history.sock` or
+`attempts/ci-0123456789abcdef01234567/vm/egress.sock`. A symlink is not a shortcut.
+For `seed and venue must share an APFS volume`, stage an approved seed on the
+same volume as the CI venue or disposable scratch. Matching device IDs are a
+prerequisite for cloning and do not guarantee APFS support. Retained workspace
+creation still supports its capacity-checked copy fallback.
+
+Pause new work on the affected target. Check the venue and inspect the exact
+object. Run only the commands for the object you intend to reconcile.
+
+```sh
+pomar status
+pomar seat status "$NAME"
+pomar attempt get "$ID"
+```
+
+Look for `host_phase` and `diagnostic` with classified `stage`, `reason`, `exit`
+and `detail`. A missing diagnostic can mean failure before guest setup.
+Confirm locally that no VM remains. Only for an **uncertain** target, use the
+incarnation from that status or the exact attempt ID.
+
+```sh
+pomar seat recover "$NAME" --incarnation "$INC"
+# For an independent CI attempt
+pomar attempt recover "$ID"
+pomar status
+```
+
+MCP exposes `pomar_seat_recover` with required `name` and `incarnation`, and
+`pomar_ci_recover` with required `id`, including in RPC-only venues. There is
+no force option. A lease timeout alone cannot establish that a VM exited.
+
+Recovery takes exclusive owner and disk locks, checks the pinned workspace
+identity and requires ESRCH for any recorded host PID. A live or inaccessible
+PID, inconsistent status or busy disk blocks release. New owners record the host PID before sending boot configuration, so recovery checks it even if Swift has yet to publish status. Inspect the host before
+retrying. If no status exists, the locks still apply and the receipt records
+null for unavailable evidence. This is an operator reconciliation, never a
+clean VM stop or proof of guest teardown.
+
+Pomar publishes a read-only, create-once `recovered.json` in the seat
+incarnation or attempt directory and releases CPU, memory and active disk
+headroom. The stopped seat retains its disk with `clean: false` and
+`recovered: true`. Inspect the workspace before resuming. A recovered CI
+attempt loses its VM directory and ends in unsigned `error`. Archive the
+receipt before `pomar attempt rm "$ID"` or seat removal.
+
+
 ## Retained seats on Apple Silicon
 
 The single Rust CLI starts one detached owner per active seat. Each owns a Swift VM helper, local proxies and either a terminal observer or an RPC listener. There is no host PTY or global launch service. Quitting the client leaves the owner running. A stopped seat consumes its disk reservation alone.

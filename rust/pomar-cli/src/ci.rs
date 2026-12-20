@@ -235,7 +235,10 @@ fn load(v: &Venue, id: &str) -> Result<(PathBuf, Value)> {
 }
 fn start(file: &str, args: &[&str]) -> Result {
     let spec = parse(args)?;
+    let root = venue()?.root;
+    venue::ci_sockets(&root)?;
     let mut o = read(Path::new(file))?;
+    venue::clone_volume(&owner::input(Path::new(field(&o, "base")?))?, &root)?;
     let keep = [
         "cpus",
         "memoryBytes",
@@ -278,6 +281,8 @@ fn start(file: &str, args: &[&str]) -> Result {
         parent.metadata()?.dev() == v.root.metadata()?.dev(),
         "wrong filesystem",
     )?;
+    venue::sockets(&parent.join(&id).join("vm"), false)?;
+    venue::clone_volume(&base, &parent)?;
     let k = key(&v, true)?;
     v.admit(
         o["cpus"].as_u64().unwrap(),
@@ -362,6 +367,7 @@ fn dispatch(p: &Path, r: &Value, request: &Value, safe: &mut bool) -> Result {
     let spec = &request["spec"];
     ensure(pins(&o, spec)? == r["pins"], "pin drift")?;
     let (base, m) = owner::seed(Some(&d), &o)?;
+    venue::clone_volume(&base, &d)?;
     for n in ["store", "tmp", "goproxy-cache"] {
         owner::mkdir(&d.join(n))?;
     }
@@ -423,6 +429,7 @@ fn dispatch(p: &Path, r: &Value, request: &Value, safe: &mut bool) -> Result {
         .stderr(Stdio::null())
         .spawn()?;
     *safe = false;
+    recovery::pin_host(p, id, child.id())?;
     let sent = serde_json::to_writer(child.stdin.take().unwrap(), &cfg);
     let status = child.wait()?;
     let st = receipt(p, id)?;
@@ -542,19 +549,12 @@ fn own(id: &str) -> Result {
     let _ = fs::remove_file(p.join("request"));
     r["elapsed_ms"] = json!(elapsed());
     if safe {
-        if let Ok(st) = receipt(&p, id) {
-            if st["vm_stopped"] == "true" {
-                r["vm_stopped"] = json!(true);
-                r["host_phase"] = json!(match st["phase"].as_str() {
-                    Some("stopped") => "stopped",
-                    Some("boot-not-created") => "boot-not-created",
-                    Some("boot-failed-stopped") => "boot-failed-stopped",
-                    Some("failed-stopped") => "failed-stopped",
-                    _ => "other",
-                });
-            }
+        let st = receipt(&p, id).ok();
+        if st.as_ref().is_some_and(|s| s["vm_stopped"] == "true") {
+            r["vm_stopped"] = json!(true);
         }
         let vm = p.join("vm");
+        owner::annotate(&mut r, &vm, st);
         let clean = !vm.try_exists()? || fs::remove_dir_all(vm).is_ok();
         r["memory"] = json!(0);
         r["cpus"] = json!(0);
@@ -661,6 +661,10 @@ pub fn command(args: &[&str]) -> Result {
     };
     match args {
         ["__ci", id] => own(id),
+        ["recover", id] => {
+            println!("{}", recover(id)?);
+            Ok(())
+        }
         ["run" | "start", "--config", file, rest @ ..] => start(file, rest),
         ["result", "verify", file, "--key", pk] => offline(file, pk, None),
         ["result", "verify", file, "--key", pk, "--artifacts", d] => offline(file, pk, Some(d)),
@@ -685,7 +689,14 @@ pub fn command(args: &[&str]) -> Result {
             let v = venue()?;
             let (p, r) = inspect(&v, id)?;
             match (*op, extra) {
-                ("get" | "progress", []) => println!("{r}"),
+                ("get" | "progress", []) => {
+                    let mut out = r.clone();
+                    let vm = p.join("vm");
+                    if owner::private(&vm).is_ok() {
+                        owner::annotate(&mut out, &vm, receipt(&p, id).ok());
+                    }
+                    println!("{out}");
+                }
                 ("pins", []) => println!("{}", r["pins"]),
                 ("logs" | "log", []) => println!(
                     "{}",
@@ -791,4 +802,49 @@ mod tests {
         assert!(payload(&p).is_err());
         fs::remove_dir_all(dir)
     }
+}
+
+fn recover(id: &str) -> Result<Value> {
+    let v = venue()?;
+    let (p, mut row) = load(&v, id)?;
+    let _owner = recovery::exclusive(File::open(&p)?)?;
+    ensure(
+        matches!(row["phase"].as_str(), Some("preparing" | "uncertain")),
+        "attempt is not uncertain",
+    )?;
+    let vm = p.join("vm");
+    let present = vm.try_exists()? || vm.is_symlink();
+    if present {
+        owner::private(&vm)?;
+        ensure(
+            vm.metadata()?.dev() == p.metadata()?.dev(),
+            "wrong VM filesystem",
+        )?;
+    }
+    let path = vm.join("work.img");
+    let _image = if path.try_exists()? || path.is_symlink() {
+        let file = recovery::exclusive(owner::input(&path)?)?;
+        let m = file.metadata()?;
+        ensure(
+            m.nlink() == 1
+                && m.dev() == p.metadata()?.dev()
+                && m.uid() == pomar_local::effective_uid(),
+            "invalid work image",
+        )?;
+        Some(file)
+    } else {
+        None
+    };
+    let st = receipt(&p, id);
+    owner::annotate(&mut row, &vm, st.as_ref().ok().cloned());
+    let mut audit = recovery::evidence(&row, st)?;
+    recovery::check_host(&p, id, &mut audit)?;
+    recovery::publish(&v, &mut row, &p, audit)?;
+    if present {
+        fs::remove_dir_all(vm)?;
+    }
+    File::open(&p)?.sync_all()?;
+    row["disk"] = json!(0);
+    row["phase"] = json!("error");
+    recovery::finish(&v, row)
 }

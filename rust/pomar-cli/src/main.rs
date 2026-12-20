@@ -6,6 +6,7 @@ mod mcp;
 mod owner;
 mod persistent;
 mod proxy;
+mod recovery;
 mod rpc_call;
 mod seat;
 mod trial;
@@ -100,7 +101,7 @@ fn dispatch() -> Result {
         ["version"] | ["--version"] => println!("pomar {} slice19", env!("CARGO_PKG_VERSION")),
         ["help", "-json"] => println!(
             "{}",
-            json!({"distribution":distribution(),"contracts":contracts(),"rpc_only":{"init":"--rpc-only","default":false,"mode":"rpc","tool":"pomar_rpc_call","timeout_ms":[1,120000],"max_line_bytes":262144},"actor":"rust-seat","commands":["check-root","seal","trial","live","status","probe","attach","stop","receipt"],"ci":["run","jobs","logs","wait","attempt start|list|get|progress|wait|stop|rm|log|pins|artifact-set|output|result|signing-key","result verify"],"headless":["mcp","cred put|ls|rm","session state|rpc|rpc-call","seat rotate-cred|switch|diff|rm"],"persistent":["seats","seat profile","seat up","seat status","seat attach","seat stop","session ls|show|screen|scrollback|health|send|paste|stop|attach"],"host_commands":["venue init","venue status","venue classify","volume create","volume rm","status","doctor","health","attempt capacity","image check","image load","base build"],"protocol":"pomar-terminal/v2"})
+            json!({"distribution":distribution(),"contracts":contracts(),"rpc_only":{"init":"--rpc-only","default":false,"mode":"rpc","tool":"pomar_rpc_call","timeout_ms":[1,120000],"max_line_bytes":262144},"actor":"rust-seat","commands":["check-root","seal","trial","live","status","probe","attach","stop","receipt"],"ci":["run","jobs","logs","wait","attempt start|list|get|progress|wait|stop|recover|rm|log|pins|artifact-set|output|result|signing-key","result verify"],"headless":["mcp","cred put|ls|rm","session state|rpc|rpc-call","seat rotate-cred|switch|diff|rm"],"persistent":["seats","seat profile","seat up","seat status","seat attach","seat stop","seat recover NAME --incarnation INC","session ls|show|screen|scrollback|health|send|paste|stop|attach"],"host_commands":["venue init","venue status","venue classify","volume create","volume rm","status","doctor","health","attempt capacity","image check","image load","base build"],"protocol":"pomar-terminal/v2"})
         ),
         ["seat", op, "-actor", "rust-seat", rest @ ..] => match (*op, rest) {
             ("check-root", ["--scratch-root", d]) => owner::empty(Path::new(d))?,

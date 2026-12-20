@@ -76,7 +76,7 @@ def denied(fn):
 
 def workflow(p, m, agy, codex):
     tools = m.request("tools/list", {})["tools"]
-    require(len({t["name"] for t in tools}) == 18)
+    require(len({t["name"] for t in tools}) == 20)
     denied(lambda: m.call("cred_put", id="bad", agent="agy", env="GEMINI_API_KEY=fixture"))
     def send(state, data):
         m.call("session_send", name=seat, incarnation=state["incarnation"],

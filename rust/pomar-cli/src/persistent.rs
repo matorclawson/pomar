@@ -71,6 +71,7 @@ fn validate(o: &Value) -> Result {
 }
 fn create(id: &str, file: &str) -> Result<Value> {
     name(id)?;
+    preflight(&root()?.join("retained").join(id))?;
     let o = read(Path::new(file))?;
     validate(&o)?;
     let path = root()?.join("retained").join(id);
@@ -87,13 +88,8 @@ fn create(id: &str, file: &str) -> Result<Value> {
     }
     owner::private(&parent)?;
     ensure(
-        v.root.metadata()?.dev() == parent.metadata()?.dev()
-            && path
-                .join("i-0000000000000000/history.sock")
-                .as_os_str()
-                .len()
-                < 104,
-        "venue filesystem or socket length",
+        v.root.metadata()?.dev() == parent.metadata()?.dev(),
+        "wrong venue filesystem",
     )?;
     let fallback_free = v.report()?["available"]["disk"].as_u64().unwrap_or(0);
     let mut row = v.begin("seat", id, 0)?;
@@ -228,12 +224,18 @@ fn current(v: &Venue, id: &str) -> Result<(PathBuf, Value)> {
     }
     Ok((dir, r))
 }
+fn preflight(dir: &Path) -> Result {
+    venue::sockets(&dir.join("i-0123456789abcdef"), true)
+}
 fn up(id: &str, prior: &Value, binding: Value) -> Result<Value> {
     let v = open()?;
     let (dir, mut r) = current(&v, id)?;
     ensure(r["phase"] == "stopped", "seat active or stop unconfirmed")?;
     ensure(&r == prior, "seat changed")?;
+    preflight(&dir)?;
     r = binding;
+    r.as_object_mut().unwrap().remove("recovered");
+    r.as_object_mut().unwrap().remove("disk_headroom");
     vault::check(&v, &r)?;
     let o = profile(&dir, &r)?;
     v.admit(
@@ -432,7 +434,7 @@ pub(super) fn rpc_socket(id: &str, inc: &str) -> Result<PathBuf> {
 }
 pub fn command(args: &[&str]) -> Result {
     if let ["session" | "seat", op, ..] = args {
-        if !matches!(*op, "profile" | "up" | "status" | "rotate-cred" | "switch" | "rm" | "diff" | "stop" | "rpc") {
+        if !matches!(*op, "profile" | "up" | "recover" | "status" | "rotate-cred" | "switch" | "rm" | "diff" | "stop" | "rpc") {
             ensure(!open()?.rpc_only(), "RPC-only venue refuses terminal operations")?;
         }
     }
@@ -453,6 +455,10 @@ pub fn command(args: &[&str]) -> Result {
         }
         ["seat", "profile", id, "--config", file, "--create-workspace"] => {
             println!("{}", create(id, file)?);
+            return Ok(());
+        }
+        ["seat", "recover", id, "--incarnation", inc] => {
+            println!("{}", recover(id, inc)?);
             return Ok(());
         }
         ["seat", "rm", id] => {
@@ -509,7 +515,13 @@ pub fn command(args: &[&str]) -> Result {
             copy.as_object_mut().unwrap().remove("baseSealSHA256");
             owner::config(&dir, copy, false)?;
         }
-        println!("{r}");
+        let mut out = r.clone();
+        if *op == "status" {
+            if let Ok(d) = runtime(&dir, &r) {
+                owner::annotate(&mut out, &d, status(&d, &r).ok());
+            }
+        }
+        println!("{out}");
         return Ok(());
     }
     if *op == "stop" && r["phase"] == "stopped" {
@@ -680,6 +692,7 @@ fn classify(lines: &[String], idle: u64) -> Option<&'static str> {
 fn change(id: &str, op: &str, mut args: &[&str]) -> Result<Value> {
     let v = open()?;
     let (dir, mut before) = current(&v, id)?;
+    preflight(&dir)?;
     let mut binding = before.clone();
     let mut new = None;
     let mut mode = None;
@@ -840,4 +853,31 @@ fn sparse_logical_and_allocated() -> Result {
     );
     assert_eq!(file.metadata()?.len(), 1 << 30);
     fs::remove_file(path)
+}
+
+fn recover(id: &str, inc: &str) -> Result<Value> {
+    let v = open()?;
+    let (dir, mut row) = load(&v, id)?;
+    ensure(row["incarnation"] == inc, "stale incarnation")?;
+    let runtime = runtime(&dir, &row)?;
+    let _owner = recovery::exclusive(File::open(&dir)?)?;
+    // Same derived uncertainty as current(), without mutating the ledger
+    // or reacquiring an already-held owner lock.
+    ensure(
+        row["phase"] == "uncertain"
+            || (row["phase"] == "starting" && dir.join(format!("claimed-{inc}")).try_exists()?),
+        "seat is not uncertain",
+    )?;
+    let image = recovery::exclusive(owner::input(&dir.join("workspace.ext4"))?)?;
+    disk(&dir, &row)?;
+    let m = image.metadata()?;
+    ensure(
+        row["disk_inode"] == m.ino() && row["dev"] == m.dev() && row["logical_disk"] == m.len(),
+        "workspace identity changed",
+    )?;
+    let mut audit = recovery::evidence(&row, status(&runtime, &row))?;
+    recovery::check_host(&dir, inc, &mut audit)?;
+    recovery::publish(&v, &mut row, &runtime, audit)?;
+    stopped(&mut row, false);
+    recovery::finish(&v, row)
 }
