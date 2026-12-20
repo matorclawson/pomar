@@ -188,7 +188,7 @@ The Swift host checks the selected record digest and sends the bytes over a gues
 
 Rotation and switch restart the VM. The same session ID and disk survive. Active PTYs, in-memory context and RPC streams end. A switch clears the prior binding unless a new matching credential is explicitly supplied. It requires identical base, source, store, kernel and image inputs. Each vendor has a separate installation marker keyed by archive digest. A failed new boot may leave the new binding stopped. Check seat status before recovery. An uncertain stop holds resources. The ledger points to an immutable profile version and commits its digest with the binding. profile.json is a compatibility copy after a switch, so use the ledger for recovery.
 
-Diff is available on a running seat and returns a raw binary-capable Git patch against HEAD. It includes staged changes and tracked working edits, excluding untracked files. Stop writers first for a consistent result. The 8 MiB maximum applies to the whole patch. Protect stdout and any patch files. Seat removal permanently deletes the stopped workspace and all its runtime directories. Imported records have independent lifetimes.
+Diff is available on a running seat and returns a raw binary-capable Git patch against HEAD. It captures the current working tree, including tracked edits, deletions and new non-ignored files. No staging is needed. Working edits supersede staged versions. Review new files for secrets before sharing. Stop writers first for a consistent result. The 8 MiB maximum applies to the whole patch. Protect stdout and any patch files. Seat removal permanently deletes the stopped workspace and all its runtime directories. Imported records have independent lifetimes.
 
 ## Disposable CI
 

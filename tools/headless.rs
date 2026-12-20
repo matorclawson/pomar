@@ -88,34 +88,121 @@ pub fn diff(name: &str) -> io::Result<()> {
             && name.starts_with("patch-")
             && name[6..].bytes().all(|b| b.is_ascii_hexdigit()),
     )?;
-    let p = Path::new("/pomar/outputs/.pomar-stage").join(name);
-    let mut file = fs::File::create_new(&p)?;
-    let mut job = Command::new("/usr/bin/git")
+    export(
+        Path::new("/work"),
+        Path::new("/tmp"),
+        &Path::new("/pomar/outputs/.pomar-stage").join(name),
+    )
+}
+
+const PATCH_LIMIT: u64 = 8 * 1024 * 1024;
+
+fn export(work: &Path, scratch: &Path, output: &Path) -> io::Result<()> {
+    // Only the launcher opens the protected artifact. Never reuse a previous file.
+    let mut file = fs::File::create_new(output)?;
+    let result = (|| {
+        let mut nonce = [0; 16];
+        fs::File::open("/dev/urandom")?.read_exact(&mut nonce)?;
+        let dir = scratch.join(format!(".pomar-diff-{:032x}", u128::from_ne_bytes(nonce)));
+        fs::DirBuilder::new().mode(0o700).create(&dir)?;
+        let result =
+            chown(&dir, Some(1000), Some(1000)).and_then(|_| snapshot(work, &dir, &mut file));
+        // Remove the index, lock files and loose blobs even if staging failed.
+        fs::remove_dir_all(&dir)?;
+        result?;
+        file.sync_all()?;
+        file.set_permissions(fs::Permissions::from_mode(0o600))?;
+        chown(output, Some(1000), Some(1000))
+    })();
+    if result.is_err() {
+        fs::remove_file(output)?;
+    }
+    result
+}
+
+fn snapshot(work: &Path, dir: &Path, file: &mut fs::File) -> io::Result<()> {
+    let git_dir = work.join(".git");
+    require(fs::symlink_metadata(&git_dir)?.is_dir())?;
+    let index = dir.join("index");
+    let objects = dir.join("objects");
+    let child = |program: &str| {
+        let mut cmd = Command::new(program);
+        cmd.env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("HOME", "/nonexistent")
+            .env("TMPDIR", dir)
+            .uid(1000)
+            .gid(1000)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .stdout(Stdio::null());
+        cmd
+    };
+    // git add writes blobs as well as the index. Read existing objects through
+    // alternates and direct every new object to the private temporary store.
+    require(child("/bin/mkdir").arg(&objects).status()?.success())?;
+    let git = || {
+        let mut cmd = child("/usr/bin/git");
+        cmd.arg("-C")
+            .arg(work)
+            .args([
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                "core.splitIndex=false",
+                "-c",
+                "gc.auto=0",
+            ])
+            .env("GIT_INDEX_FILE", &index)
+            .env("GIT_OBJECT_DIRECTORY", &objects)
+            .env("GIT_ALTERNATE_OBJECT_DIRECTORIES", git_dir.join("objects"));
+        cmd
+    };
+    let seed = git_dir.join("index");
+    match fs::symlink_metadata(&seed) {
+        Ok(m) => {
+            require(m.is_file())?;
+            // Read the agent-controlled index only as the unprivileged seat.
+            require(child("/bin/cp").arg(seed).arg(&index).status()?.success())?;
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            require(git().args(["read-tree", "HEAD"]).status()?.success())?;
+        }
+        Err(e) => return Err(e),
+    }
+    // Even a read-only loose object can have its timestamps refreshed by its
+    // owner. Hide alternates during add, then restore them for the HEAD diff.
+    require(
+        git()
+            .env_remove("GIT_ALTERNATE_OBJECT_DIRECTORIES")
+            .args(["add", "-A", "--", "."])
+            .status()?
+            .success(),
+    )?;
+    let mut job = git()
         .args([
-            "-C",
-            "/work",
             "diff",
+            "--cached",
             "--no-ext-diff",
             "--no-textconv",
             "--binary",
             "HEAD",
             "--",
         ])
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("HOME", "/nonexistent")
-        .uid(1000)
-        .gid(1000)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
         .stdout(Stdio::piped())
         .spawn()?;
-    let n = io::copy(&mut job.stdout.take().unwrap().take(8388609), &mut file)?;
-    if n > 8388608 {
+    let copied = io::copy(&mut job.stdout.take().unwrap().take(PATCH_LIMIT + 1), file);
+    if !matches!(copied, Ok(n) if n <= PATCH_LIMIT) {
         let _ = job.kill();
     }
-    require(job.wait()?.success() && n <= 8388608)?;
-    file.sync_all()?;
-    chown(p, Some(1000), Some(1000))
+    let status = job.wait()?;
+    require(copied? <= PATCH_LIMIT && status.success())
 }
+
+#[cfg(test)]
+#[path = "headless_diff_tests.rs"]
+mod diff_tests;

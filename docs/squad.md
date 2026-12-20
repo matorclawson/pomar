@@ -2,6 +2,22 @@
 
 The driver leases a fresh synthetic worker, checks its one-file patch, removes the seat, runs disposable CI on the candidate commit and only then leases the sparring reviewer. The test harnesses are local shell fixtures packaged in the Codex archive layout. No real model, Git hosting account, external inbox or push credential is used. A failed CI attempt prevents the review and remains available for inspection.
 
+## Patch scope
+
+`seat_diff` includes new non-ignored files, binary files, executable bits, symlinks, edits and deletions against HEAD. The fixture still requires its exact expected one-file change. For live tasks pause writes, review every path and apply the patch with `git apply --index` in a fresh checkout of the reviewed HEAD. Commit and bundle that candidate before CI. A signed pass on the original bundle does not test the patch. Verify the candidate commit and bundle pins.
+
+The launcher temporarily stores an index and new Git objects under a private directory in /tmp. Allow space for changed content even when its final compressed patch is small. The patch limit is 8 MiB. On Linux as UID and GID 1000, run the regression from the repository root.
+
+```bash
+(
+  set -eu
+  d=$(mktemp -d)
+  trap 'rm -rf "$d"' EXIT
+  rustc +1.91.1 --edition=2021 --test tools/rust-seat-launch.rs -o "$d/test"
+  "$d/test" readonly_repo_roundtrip_and_limits
+)
+```
+
 ## Native trial
 
 From the extracted source, use the standard host lock and private ROOT from README.md. Use a newly built Slice 19 KIT and a reviewed offline PROFILE with empty allowedHosts. Use a fresh directory for each run. The driver requires an otherwise empty RPC-only venue and no competing clients.
