@@ -88,6 +88,29 @@ mod tests {
         assert!(response(&mut data, &json!(1)).is_err());
     }
     #[test]
+    fn rejects_invalid_matching_responses() {
+        for frame in [
+            br#"{"jsonrpc":"1.0","id":7,"result":true}
+"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":7,"result":true,"error":{"code":1,"message":"bad"}}
+"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":7,"error":{"code":"1","message":"bad"}}
+"#.as_slice(),
+            br#"{"jsonrpc":"2.0","id":7,"result":true}"#.as_slice(),
+        ] {
+            assert!(response(&mut &frame[..], &json!(7)).is_err());
+        }
+    }
+
+    #[test]
+    fn rejects_excess_unrelated_response_frames() {
+        let unrelated = b"{\"jsonrpc\":\"2.0\",\"id\":8,\"result\":true}\n";
+        let mut data = unrelated.repeat(1024);
+        data.extend_from_slice(b"{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":true}\n");
+        assert!(response(&mut &data[..], &json!(7)).is_err());
+    }
+
+    #[test]
     fn limits() {
         assert!(!valid_request(&json!({"method":"x","jsonrpc":"2.0"})));
         assert!(valid_request(&json!({"method":"x","jsonrpc":"2.0","id":0})));
