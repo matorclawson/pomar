@@ -124,6 +124,7 @@ fn readonly_repo_roundtrip_and_limits() {
     ok(&work, &["add", "-f", "forced.ignored"]);
     fs::write(work.join("edit"), "staged").unwrap();
     ok(&work, &["add", "edit"]);
+    ok(&work, &["update-index", "--assume-unchanged", "edit"]);
     fs::write(work.join("edit"), "new").unwrap();
     fs::remove_file(work.join("delete")).unwrap();
     fs::create_dir(work.join("nested")).unwrap();

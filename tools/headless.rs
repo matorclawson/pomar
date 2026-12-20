@@ -1,4 +1,5 @@
 use super::*;
+use std::io::BufRead;
 use std::os::unix::fs::DirBuilderExt;
 const ROOT: &str = "/run/pomar-cred";
 pub fn mount_ok() -> io::Result<()> {
@@ -153,6 +154,8 @@ fn snapshot(work: &Path, dir: &Path, file: &mut fs::File) -> io::Result<()> {
                 "-c",
                 "core.fsmonitor=false",
                 "-c",
+                "core.ignorestat=false",
+                "-c",
                 "core.splitIndex=false",
                 "-c",
                 "gc.auto=0",
@@ -174,6 +177,7 @@ fn snapshot(work: &Path, dir: &Path, file: &mut fs::File) -> io::Result<()> {
         }
         Err(e) => return Err(e),
     }
+    clear_assume_unchanged(&git)?;
     // Even a read-only loose object can have its timestamps refreshed by its
     // owner. Hide alternates during add, then restore them for the HEAD diff.
     require(
@@ -201,6 +205,40 @@ fn snapshot(work: &Path, dir: &Path, file: &mut fs::File) -> io::Result<()> {
     }
     let status = job.wait()?;
     require(copied? <= PATCH_LIMIT && status.success())
+}
+
+fn clear_assume_unchanged(git: impl Fn() -> Command) -> io::Result<()> {
+    // Lowercase ls-files tags identify assume-unchanged entries. Keep paths
+    // NUL-delimited so spaces, newlines and non-UTF-8 bytes survive intact.
+    let mut list = git()
+        .args(["ls-files", "-v", "-z"])
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let result = (|| {
+        let mut entries = io::BufReader::new(list.stdout.take().unwrap());
+        let mut clear = git()
+            .args(["update-index", "--no-assume-unchanged", "-z", "--stdin"])
+            .stdin(Stdio::piped())
+            .spawn()?;
+        let written = (|| {
+            let mut input = clear.stdin.take().unwrap();
+            let mut entry = Vec::new();
+            while entries.read_until(0, &mut entry)? != 0 {
+                require(entry.len() >= 4 && entry[1] == b' ' && entry.last() == Some(&0))?;
+                if entry[0].is_ascii_lowercase() {
+                    input.write_all(&entry[2..])?;
+                }
+                entry.clear();
+            }
+            Ok::<(), io::Error>(())
+        })();
+        let status = clear.wait()?;
+        written?;
+        require(status.success())
+    })();
+    let status = list.wait()?;
+    result?;
+    require(status.success())
 }
 
 #[cfg(test)]
