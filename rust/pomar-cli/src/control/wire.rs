@@ -301,7 +301,14 @@ pub(super) fn exchange(
                     buf.clear();
                     log.emit("in", &v)?;
                     if let Some(done) = end.terminal(&v) {
-                        ensure(!initial && reply.is_none(), "early terminal frame")?;
+                        ensure(!initial, "early terminal frame")?;
+                        if let Some(batch) = reply.take() {
+                            // A reply that lost the race and wrote no bytes
+                            // fails by itself; the terminal result stands.
+                            ensure(index == 0 && sent == 0, "early terminal frame")?;
+                            log.reserved = 0;
+                            let _ = batch.ack.send(Err(io::Error::other("turn already ended")));
+                        }
                         return Ok(done);
                     }
                 }

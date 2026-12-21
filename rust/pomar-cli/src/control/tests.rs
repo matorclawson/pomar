@@ -442,3 +442,52 @@ fn reply_limits_and_blocked_deadline() -> Result {
     assert!(ack.recv().is_err());
     Ok(())
 }
+
+#[test]
+fn unsent_reply_loses_race_to_terminal_result() -> Result {
+    let (local, vendor) = UnixStream::pair()?;
+    let filler = local.try_clone()?;
+    filler.set_nonblocking(true)?;
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let (published, ready) = std::sync::mpsc::channel();
+    struct Sink(UnixStream, std::sync::mpsc::Sender<()>, bool);
+    impl Write for Sink {
+        fn write(&mut self, b: &[u8]) -> Result<usize> {
+            if !self.2 {
+                // After the initial frame, fill the send buffer so the reply
+                // is admitted but cannot write a byte.
+                self.2 = true;
+                while (&self.0).write(&[0u8; 4096]).is_ok() {}
+            }
+            self.1.send(()).unwrap();
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> Result {
+            Ok(())
+        }
+    }
+    let worker = thread::spawn(move || -> Result<_> {
+        let mut sink = Sink(filler, published, false);
+        wire::exchange(
+            local,
+            &[json!({"method":"ask","id":"1"})],
+            wire::End::Id(json!("1")),
+            Instant::now() + Duration::from_secs(5),
+            &AtomicBool::new(false),
+            rx,
+            &mut wire::Journal::new("t", &mut sink),
+        )
+    });
+    ready.recv_timeout(Duration::from_secs(2)).unwrap();
+    let (reply, ack) = wire::Reply::parse(&json!({"payload":{"type":"extra"}}))?;
+    tx.send(reply).unwrap();
+    let mut vendor = vendor;
+    // A journaled frame after the send proves a later iteration admitted it.
+    write_line(&mut vendor, &json!({"type":"note"}))?;
+    ready.recv_timeout(Duration::from_secs(2)).unwrap();
+    write_line(&mut vendor, &json!({"id":"1","result":"done"}))?;
+    assert_eq!(worker.join().unwrap()?, "completed");
+    let failure = ack.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert_eq!(failure.unwrap_err().to_string(), "turn already ended");
+    Ok(())
+}
