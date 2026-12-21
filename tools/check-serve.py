@@ -7,6 +7,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 from gate_parent import validate
@@ -110,6 +111,25 @@ def main():
                 if proc.poll() is None:
                     proc.kill()
                     proc.wait()
+        # A daemon may disappear at a frame boundary, before or after deltas.
+        # Neither disconnect is a terminal confirmation.
+        for frames in (b"", b'{"event":"turn.delta","seq":1}\n'):
+            with socket.socket(socket.AF_UNIX) as fake:
+                fake.bind(str(sock))
+                sock.chmod(0o600)
+                fake.listen()
+                def disconnect():
+                    with fake.accept()[0] as peer:
+                        peer.recv(4096)
+                        peer.sendall(frames)
+                worker = threading.Thread(target=disconnect)
+                worker.start()
+                try:
+                    call("turn", "stream", "t-test", fail=True)
+                finally:
+                    worker.join(timeout=5)
+                    require(not worker.is_alive())
+                sock.unlink()
     print("PASS private socket, CLI, writer exclusion, daemon restart, dedup, replay and shutdown")
 
 

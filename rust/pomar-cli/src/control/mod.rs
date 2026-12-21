@@ -578,7 +578,7 @@ impl Hub {
                 }
                 if stream {
                     if last["seq"].as_u64().is_some_and(|seq| seq < next) {
-                        return Ok(());
+                        return write_line(out, &json!({"event":"turn.consumed","turn_id":id,"seq":last["seq"]}));
                     }
                     last["event"] = json!(format!("turn.{}", field(&last, "status")?));
                 }

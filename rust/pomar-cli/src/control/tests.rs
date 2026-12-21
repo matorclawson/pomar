@@ -212,6 +212,11 @@ fn control_roundtrip() -> Result {
         assert_eq!(next(reader)?["seq"], 3);
         assert_eq!(next(reader)?["event"], "turn.completed");
     }
+    let mut consumed = request(&h, "turn.subscribe", json!({"turn_id":id,"from_seq":5}))?;
+    let confirmation = next(&mut consumed)?;
+    assert_eq!(confirmation["event"], "turn.consumed");
+    assert_eq!(confirmation["turn_id"], id);
+    assert_eq!(confirmation["seq"], 4);
     let journal = h.journal(&t)?;
     assert_eq!(journal.metadata()?.mode() & 0o777, 0o600);
     let h = hub(home);

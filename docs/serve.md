@@ -79,7 +79,7 @@ Multiple readers can follow the same turn. Each stream replays complete
 frames from the **inclusive** sequence number in order, then follows new
 frames. Each delta has `direction` (`out` or `in`), `data`, `turn_id`, and
 `seq`. The terminal summary closes the stream. A stream resumed past the
-terminal sequence closes successfully without emitting another event. The wait
+terminal sequence receives a `turn.consumed` protocol confirmation; the CLI hides it and exits successfully without output. A disconnect before a terminal event or confirmation is an error. The wait
 command exits zero only for `completed`. A wait deadline ends the observation, leaving execution
 unchanged. The execution deadline defaults to the server maximum (30 minutes,
 configurable up to 24 hours) and starts after admission and boot.

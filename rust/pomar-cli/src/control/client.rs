@@ -143,13 +143,17 @@ pub(crate) fn cli(args: &[&str]) -> Result<bool> {
         let n = Read::by_ref(&mut reader)
             .take(36 * 1024 * 1024)
             .read_until(b'\n', &mut buf)?;
-        if n == 0 && matches!(method.as_str(), "events.subscribe" | "turn.subscribe") {
+        if n == 0 && method == "events.subscribe" {
             break;
         }
         ensure(buf.ends_with(b"\n"), "daemon disconnected")?;
         let out: Value = serde_json::from_slice(&buf)?;
         if let Some(msg) = out["error"].as_str() {
             return Err(io::Error::other(msg.to_owned()));
+        }
+        if method == "turn.subscribe" && out["event"] == "turn.consumed" {
+            ensure(out["turn_id"] == p["turn_id"] && out["seq"].as_u64().is_some(), "invalid consumed confirmation")?;
+            break;
         }
         if method == "seat.diff" {
             let hex = out["patch_hex"]
