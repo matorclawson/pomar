@@ -62,6 +62,21 @@ impl<'a> Journal<'a> {
             reserved: 0,
         }
     }
+    #[cfg(test)]
+    pub(super) fn line_len(&self, seq: u64, dir: &str, data: &Value) -> usize {
+        json!({"turn_id":self.id,"event":"turn.delta","seq":seq,"direction":dir,"data":data})
+            .to_string()
+            .len()
+            + 1
+    }
+    #[cfg(test)]
+    pub(super) fn preload(&mut self, bytes: usize) {
+        self.bytes = bytes;
+    }
+    #[cfg(test)]
+    pub(super) fn cost_of(&self, v: &Value) -> usize {
+        self.cost(v)
+    }
     fn emit(&mut self, dir: &str, data: &Value) -> Result {
         let frame = json!({"turn_id":self.id,"event":"turn.delta","seq":self.seq+1,"direction":dir,"data":data});
         let mut line = serde_json::to_vec(&frame)?;
@@ -299,16 +314,21 @@ pub(super) fn exchange(
                     let v: Value = serde_json::from_slice(&buf)?;
                     ensure(v.is_object(), "object required")?;
                     buf.clear();
-                    log.emit("in", &v)?;
-                    if let Some(done) = end.terminal(&v) {
+                    let done = end.terminal(&v);
+                    if done.is_some() {
                         ensure(!initial, "early terminal frame")?;
                         if let Some(batch) = reply.take() {
                             // A reply that lost the race and wrote no bytes
-                            // fails by itself; the terminal result stands.
+                            // fails by itself, and gives back its journal
+                            // reservation before the terminal frame is
+                            // journaled. The terminal result stands.
                             ensure(index == 0 && sent == 0, "early terminal frame")?;
                             log.reserved = 0;
                             let _ = batch.ack.send(Err(io::Error::other("turn already ended")));
                         }
+                    }
+                    log.emit("in", &v)?;
+                    if let Some(done) = done {
                         return Ok(done);
                     }
                 }

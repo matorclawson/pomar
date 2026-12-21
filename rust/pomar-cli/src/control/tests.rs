@@ -445,6 +445,15 @@ fn reply_limits_and_blocked_deadline() -> Result {
 
 #[test]
 fn unsent_reply_loses_race_to_terminal_result() -> Result {
+    unsent_reply_race(false)
+}
+
+#[test]
+fn unsent_reply_reservation_does_not_block_terminal_frame() -> Result {
+    unsent_reply_race(true)
+}
+
+fn unsent_reply_race(at_budget_edge: bool) -> Result {
     let (local, vendor) = UnixStream::pair()?;
     let filler = local.try_clone()?;
     filler.set_nonblocking(true)?;
@@ -468,6 +477,16 @@ fn unsent_reply_loses_race_to_terminal_result() -> Result {
     }
     let worker = thread::spawn(move || -> Result<_> {
         let mut sink = Sink(filler, published, false);
+        let mut log = wire::Journal::new("t", &mut sink);
+        if at_budget_edge {
+            // The note fits exactly beside the reservation; the terminal
+            // frame fits alone but not beside it.
+            let ask = json!({"method":"ask","id":"1"});
+            let note = json!({"type":"note"});
+            let reply = json!({"type":"extra","pad":"x".repeat(4000)});
+            let (l1, l2) = (log.line_len(1, "out", &ask), log.line_len(2, "in", &note));
+            log.preload(wire::LIMIT - l1 - l2 - log.cost_of(&reply));
+        }
         wire::exchange(
             local,
             &[json!({"method":"ask","id":"1"})],
@@ -475,11 +494,12 @@ fn unsent_reply_loses_race_to_terminal_result() -> Result {
             Instant::now() + Duration::from_secs(5),
             &AtomicBool::new(false),
             rx,
-            &mut wire::Journal::new("t", &mut sink),
+            &mut log,
         )
     });
     ready.recv_timeout(Duration::from_secs(2)).unwrap();
-    let (reply, ack) = wire::Reply::parse(&json!({"payload":{"type":"extra"}}))?;
+    let (reply, ack) =
+        wire::Reply::parse(&json!({"payload":{"type":"extra","pad":"x".repeat(4000)}}))?;
     tx.send(reply).unwrap();
     let mut vendor = vendor;
     // A journaled frame after the send proves a later iteration admitted it.
