@@ -210,8 +210,25 @@ impl Venue {
         let mut issues = 0;
         let mut items = BTreeMap::new();
         for e in self.root.read_dir()? {
-            let n = e?.file_name();
+            let e = e?;
+            let n = e.file_name();
             let n = n.to_string_lossy();
+            if n == ".control" {
+                owner::private(&e.path())?;
+                continue;
+            }
+            if n.ends_with(".sock") {
+                use std::os::unix::fs::FileTypeExt;
+                let m = fs::symlink_metadata(e.path())?;
+                if m.file_type().is_socket() && m.uid() == pomar_local::effective_uid()
+                    && m.mode() & 0o7777 == 0o600
+                    && read(&self.root.join(".control/listener")).is_ok_and(|pin|
+                        pin["dev"] == m.dev() && pin["ino"] == m.ino()
+                        && pin["path"] == e.path().to_string_lossy().as_ref())
+                {
+                    continue;
+                }
+            }
             if n != POLICY
                 && n != "retained"
                 && n != "attempts"
@@ -547,6 +564,8 @@ pub fn command(args: &[&str]) -> Result {
         .or_else(|| std::env::var_os("POMAR_VENUE").map(PathBuf::from))
         .ok_or_else(|| io::Error::other("set POMAR_VENUE or specify -root DIR"))?;
     if op == "init" {
+        // Existing overlong venues remain open for inspection and recovery.
+        ci_sockets(&root)?;
         Venue::init(&root, &a)?
     }
     let v = Venue::open(&root)?;
@@ -692,4 +711,61 @@ mod tests {
         assert_eq!(size(&Args::new(), 64).unwrap(), 64 * MIB);
         assert!(command(&["volume", "rm", "-root", "/", "-root", "/"]).is_err());
     }
+}
+
+pub fn ci_sockets(root: &Path) -> Result {
+    sockets(&root.join("attempts/ci-000000000000000000000000/vm"), false)
+}
+
+// Darwin sockaddr_un.sun_path includes the terminating NUL. Check the
+// generated paths even when running the offline gate on another OS.
+pub fn sockets(runtime: &Path, retained: bool) -> Result {
+    for name in [
+        "history.sock",
+        "egress.sock",
+        "agent.sock",
+        "rpc.sock",
+        "go.sock",
+    ] {
+        if retained || name != "history.sock" {
+            ensure(
+                runtime.join(name).as_os_str().len() < 104,
+                "venue path too long for Unix domain sockets",
+            )?;
+        }
+    }
+    Ok(())
+}
+
+pub fn clone_volume(base: &File, destination: &Path) -> Result {
+    ensure(
+        base.metadata()?.dev() == destination.metadata()?.dev(),
+        "seed and venue must share an APFS volume",
+    )
+}
+
+#[test]
+fn socket_boundaries() {
+    let dir = format!("/{}é", "x".repeat(87));
+    assert!(sockets(Path::new(&dir), true).is_ok());
+    let longer = format!("{dir}a");
+    assert!(sockets(Path::new(&longer), true).is_err());
+    assert!(sockets(Path::new(&longer), false).is_ok());
+    assert!(sockets(Path::new(&format!("{longer}a")), false).is_err());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn distinct_filesystems_refused() -> Result {
+    let file = File::open(std::env::current_exe()?)?;
+    let here = std::env::current_exe()?;
+    clone_volume(&file, here.parent().unwrap())?;
+    let other = Path::new("/proc");
+    if other.exists() && file.metadata()?.dev() != other.metadata()?.dev() {
+        assert_eq!(
+            clone_volume(&file, other).unwrap_err().to_string(),
+            "seed and venue must share an APFS volume"
+        );
+    }
+    Ok(())
 }

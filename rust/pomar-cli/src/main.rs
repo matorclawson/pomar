@@ -1,11 +1,14 @@
+mod vendor;
 mod boot;
 mod ci;
+mod control;
 mod images;
 mod live;
 mod mcp;
 mod owner;
 mod persistent;
 mod proxy;
+mod recovery;
 mod rpc_call;
 mod seat;
 mod trial;
@@ -86,6 +89,7 @@ fn release_contract() {
 fn dispatch() -> Result {
     let a: Vec<_> = std::env::args().skip(1).collect();
     let args: Vec<_> = a.iter().map(String::as_str).collect();
+    if control::cli(&args)? { return Ok(()); }
     if let ["session", "rpc-call", name, flags @ ..] = args.as_slice() {
         return rpc_call::run(name, flags);
     }
@@ -95,12 +99,13 @@ fn dispatch() -> Result {
         }
     }
     match args.as_slice() {
+        ["harness", rest @ ..] => vendor::command(rest)?,
         ["mcp"] => mcp::serve()?,
         [] | ["help"] | ["--help"] => println!("{}", include_str!("usage.txt")),
         ["version"] | ["--version"] => println!("pomar {} slice19", env!("CARGO_PKG_VERSION")),
         ["help", "-json"] => println!(
             "{}",
-            json!({"distribution":distribution(),"contracts":contracts(),"rpc_only":{"init":"--rpc-only","default":false,"mode":"rpc","tool":"pomar_rpc_call","timeout_ms":[1,120000],"max_line_bytes":262144},"actor":"rust-seat","commands":["check-root","seal","trial","live","status","probe","attach","stop","receipt"],"ci":["run","jobs","logs","wait","attempt start|list|get|progress|wait|stop|rm|log|pins|artifact-set|output|result|signing-key","result verify"],"headless":["mcp","cred put|ls|rm","session state|rpc|rpc-call","seat rotate-cred|switch|diff|rm"],"persistent":["seats","seat profile","seat up","seat status","seat attach","seat stop","session ls|show|screen|scrollback|health|send|paste|stop|attach"],"host_commands":["venue init","venue status","venue classify","volume create","volume rm","status","doctor","health","attempt capacity","image check","image load","base build"],"protocol":"pomar-terminal/v2"})
+            json!({"distribution":distribution(),"contracts":contracts(),"rpc_only":{"init":"--rpc-only","default":false,"mode":"rpc","tool":"pomar_rpc_call","timeout_ms":[1,120000],"max_line_bytes":262144},"actor":"rust-seat","commands":["check-root","seal","trial","live","status","probe","attach","stop","receipt"],"ci":["run","jobs","logs","wait","attempt start|list|get|progress|wait|stop|recover|rm|log|pins|artifact-set|output|result|signing-key","result verify"],"headless":["mcp","cred put|ls|rm","session state|rpc|rpc-call","seat rotate-cred|switch|diff|rm"],"persistent":["seats","seat profile","seat up","seat status","seat attach","seat stop","seat recover NAME --incarnation INC","session ls|show|screen|scrollback|health|send|paste|stop|attach"],"control":["serve","daemon status|stop","turn start|stream|wait|status|list|cancel","events","seat wake|park|hibernate"],"harness":["sync","resolve","fetch","verify","profile"],"host_commands":["verify host","venue init","venue status","venue classify","volume create","volume rm","status","doctor","health","attempt capacity","image check","image load","base build"],"protocol":"pomar-terminal/v2"})
         ),
         ["seat", op, "-actor", "rust-seat", rest @ ..] => match (*op, rest) {
             ("check-root", ["--scratch-root", d]) => owner::empty(Path::new(d))?,
@@ -136,6 +141,7 @@ fn dispatch() -> Result {
         ["seats" | "seat" | "session" | "__seat-owner", ..] => persistent::command(&args)?,
         ["cred", rest @ ..] => vault::command(rest)?,
         ["attempt", "capacity", ..] => venue::command(&args)?,
+        ["verify", "host", rest @ ..] => ci::host::run(rest)?,
         ["run" | "jobs" | "logs" | "wait" | "attempt" | "result" | "__ci", ..] => {
             ci::command(&args)?
         }

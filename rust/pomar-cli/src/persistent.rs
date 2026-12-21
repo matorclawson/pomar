@@ -26,7 +26,7 @@ fn name(s: &str) -> Result {
         "invalid seat name",
     )
 }
-fn random(prefix: &str) -> Result<String> {
+pub(super) fn random(prefix: &str) -> Result<String> {
     let mut b = [0; 8];
     File::open("/dev/urandom")?.read_exact(&mut b)?;
     Ok(format!("{prefix}-{:016x}", u64::from_le_bytes(b)))
@@ -71,6 +71,7 @@ fn validate(o: &Value) -> Result {
 }
 fn create(id: &str, file: &str) -> Result<Value> {
     name(id)?;
+    preflight(&root()?.join("retained").join(id))?;
     let o = read(Path::new(file))?;
     validate(&o)?;
     let path = root()?.join("retained").join(id);
@@ -87,13 +88,8 @@ fn create(id: &str, file: &str) -> Result<Value> {
     }
     owner::private(&parent)?;
     ensure(
-        v.root.metadata()?.dev() == parent.metadata()?.dev()
-            && path
-                .join("i-0000000000000000/history.sock")
-                .as_os_str()
-                .len()
-                < 104,
-        "venue filesystem or socket length",
+        v.root.metadata()?.dev() == parent.metadata()?.dev(),
+        "wrong venue filesystem",
     )?;
     let fallback_free = v.report()?["available"]["disk"].as_u64().unwrap_or(0);
     let mut row = v.begin("seat", id, 0)?;
@@ -175,7 +171,7 @@ fn profile(dir: &Path, r: &Value) -> Result<Value> {
     validate(&o)?;
     Ok(o)
 }
-fn runtime(dir: &Path, r: &Value) -> Result<PathBuf> {
+pub(super) fn runtime(dir: &Path, r: &Value) -> Result<PathBuf> {
     let i = field(r, "incarnation")?;
     ensure(valid(i) && i.starts_with("i-"), "invalid incarnation")?;
     let d = dir.join(i);
@@ -187,7 +183,7 @@ fn identity(a: &Value, b: &Value) -> bool {
         .iter()
         .all(|k| a[k] == b[k] && a[k].as_str().is_some_and(valid))
 }
-fn status(d: &Path, r: &Value) -> Result<Value> {
+pub(super) fn status(d: &Path, r: &Value) -> Result<Value> {
     let st = read(&d.join(format!("vm-status-{}.json", field(r, "incarnation")?)))?;
     ensure(identity(&st, r), "stale VM receipt")?;
     Ok(st)
@@ -198,7 +194,7 @@ fn stopped(r: &mut Value, clean: bool) {
     r["memory"] = json!(0);
     r["clean"] = json!(clean);
 }
-fn current(v: &Venue, id: &str) -> Result<(PathBuf, Value)> {
+pub(super) fn current(v: &Venue, id: &str) -> Result<(PathBuf, Value)> {
     let (dir, mut r) = load(v, id)?;
     if r["phase"] == "stopped" {
         return Ok((dir, r));
@@ -228,12 +224,18 @@ fn current(v: &Venue, id: &str) -> Result<(PathBuf, Value)> {
     }
     Ok((dir, r))
 }
+fn preflight(dir: &Path) -> Result {
+    venue::sockets(&dir.join("i-0123456789abcdef"), true)
+}
 fn up(id: &str, prior: &Value, binding: Value) -> Result<Value> {
     let v = open()?;
     let (dir, mut r) = current(&v, id)?;
     ensure(r["phase"] == "stopped", "seat active or stop unconfirmed")?;
     ensure(&r == prior, "seat changed")?;
+    preflight(&dir)?;
     r = binding;
+    r.as_object_mut().unwrap().remove("recovered");
+    r.as_object_mut().unwrap().remove("disk_headroom");
     vault::check(&v, &r)?;
     let o = profile(&dir, &r)?;
     v.admit(
@@ -399,7 +401,7 @@ pub fn observe(d: &Path, r: &Value) {
         }
     });
 }
-fn stop(id: &str, r: &Value, d: &Path) -> Result<Value> {
+pub(super) fn stop(id: &str, r: &Value, d: &Path) -> Result<Value> {
     if r["phase"] == "stopped" {
         return Ok(r.clone());
     }
@@ -432,7 +434,7 @@ pub(super) fn rpc_socket(id: &str, inc: &str) -> Result<PathBuf> {
 }
 pub fn command(args: &[&str]) -> Result {
     if let ["session" | "seat", op, ..] = args {
-        if !matches!(*op, "profile" | "up" | "status" | "rotate-cred" | "switch" | "rm" | "diff" | "stop" | "rpc") {
+        if !matches!(*op, "profile" | "up" | "recover" | "status" | "rotate-cred" | "switch" | "rm" | "diff" | "stop" | "rpc") {
             ensure(!open()?.rpc_only(), "RPC-only venue refuses terminal operations")?;
         }
     }
@@ -453,6 +455,10 @@ pub fn command(args: &[&str]) -> Result {
         }
         ["seat", "profile", id, "--config", file, "--create-workspace"] => {
             println!("{}", create(id, file)?);
+            return Ok(());
+        }
+        ["seat", "recover", id, "--incarnation", inc] => {
+            println!("{}", recover(id, inc)?);
             return Ok(());
         }
         ["seat", "rm", id] => {
@@ -509,7 +515,15 @@ pub fn command(args: &[&str]) -> Result {
             copy.as_object_mut().unwrap().remove("baseSealSHA256");
             owner::config(&dir, copy, false)?;
         }
-        println!("{r}");
+        let mut out = r.clone();
+        if *op == "status" {
+            out["denied_hosts"] = json!([]);
+            if let Ok(d) = runtime(&dir, &r) {
+                out["denied_hosts"] = json!(proxy::denied(&d));
+                owner::annotate(&mut out, &d, status(&d, &r).ok());
+            }
+        }
+        println!("{out}");
         return Ok(());
     }
     if *op == "stop" && r["phase"] == "stopped" {
@@ -523,7 +537,7 @@ pub fn command(args: &[&str]) -> Result {
     }
     ensure(r["phase"] == "running", "session inactive")?;
     if *op == "diff" {
-        return diff(&d);
+        return io::stdout().write_all(&diff(&d)?);
     }
     if r["mode"] == "rpc" {
         match *op {
@@ -677,9 +691,10 @@ fn classify(lines: &[String], idle: u64) -> Option<&'static str> {
         None
     }
 }
-fn change(id: &str, op: &str, mut args: &[&str]) -> Result<Value> {
+pub(super) fn change(id: &str, op: &str, mut args: &[&str]) -> Result<Value> {
     let v = open()?;
     let (dir, mut before) = current(&v, id)?;
+    preflight(&dir)?;
     let mut binding = before.clone();
     let mut new = None;
     let mut mode = None;
@@ -760,7 +775,14 @@ fn change(id: &str, op: &str, mut args: &[&str]) -> Result<Value> {
     }
     up(id, &before, binding)
 }
+// Serialize both legacy RPC clients and managed turns on this incarnation.
+pub(super) fn rpc_writer(d: &Path) -> Result<File> {
+    let lock = File::open(d)?;
+    lock.try_lock().map_err(|_| io::Error::other("ERR_SEAT_BUSY"))?;
+    Ok(lock)
+}
 fn rpc(d: &Path) -> Result {
+    let _writer = rpc_writer(d)?;
     let mut wire = pomar_local::dial(&d.join("rpc.sock"), pomar_local::effective_uid())
         .map_err(io::Error::other)?;
     let mut tx = wire.try_clone()?;
@@ -778,7 +800,7 @@ fn rpc(d: &Path) -> Result {
         out.flush()?
     }
 }
-fn diff(d: &Path) -> Result {
+pub(super) fn diff(d: &Path) -> Result<Vec<u8>> {
     let name = random("patch")?;
     let dir = d.join("diff");
     owner::mkdir(&dir).or_else(|_| owner::private(&dir))?;
@@ -805,8 +827,7 @@ fn diff(d: &Path) -> Result {
             ensure(b.len() <= 8388608, "oversize patch")?;
             fs::remove_dir_all(dir.join(&name))?;
             fs::remove_file(ready)?;
-            io::stdout().write_all(&b)?;
-            return Ok(());
+            return Ok(b);
         }
         ensure(
             !dir.join(format!("failed-{name}")).exists()
@@ -840,4 +861,31 @@ fn sparse_logical_and_allocated() -> Result {
     );
     assert_eq!(file.metadata()?.len(), 1 << 30);
     fs::remove_file(path)
+}
+
+pub(super) fn recover(id: &str, inc: &str) -> Result<Value> {
+    let v = open()?;
+    let (dir, mut row) = load(&v, id)?;
+    ensure(row["incarnation"] == inc, "stale incarnation")?;
+    let runtime = runtime(&dir, &row)?;
+    let _owner = recovery::exclusive(File::open(&dir)?)?;
+    // Same derived uncertainty as current(), without mutating the ledger
+    // or reacquiring an already-held owner lock.
+    ensure(
+        row["phase"] == "uncertain"
+            || (row["phase"] == "starting" && dir.join(format!("claimed-{inc}")).try_exists()?),
+        "seat is not uncertain",
+    )?;
+    let image = recovery::exclusive(owner::input(&dir.join("workspace.ext4"))?)?;
+    disk(&dir, &row)?;
+    let m = image.metadata()?;
+    ensure(
+        row["disk_inode"] == m.ino() && row["dev"] == m.dev() && row["logical_disk"] == m.len(),
+        "workspace identity changed",
+    )?;
+    let mut audit = recovery::evidence(&row, status(&runtime, &row))?;
+    recovery::check_host(&dir, inc, &mut audit)?;
+    recovery::publish(&v, &mut row, &runtime, audit)?;
+    stopped(&mut row, false);
+    recovery::finish(&v, row)
 }

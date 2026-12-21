@@ -1,3 +1,5 @@
+mod diagnostic;
+pub(crate) use diagnostic::denied;
 use super::*;
 use sha2::{Digest, Sha256};
 use std::{
@@ -288,6 +290,13 @@ fn serve(mut w: UnixStream, egress: bool, allow: &[String], cache: &Path) -> Res
     let [method, target, "HTTP/1.1" | "HTTP/1.0"] = req.as_slice() else {
         return respond(&mut w, 403, &[], false);
     };
+    let approved = *method == "CONNECT"
+        && target.strip_suffix(":443").is_some_and(|h| allow.iter().any(|x| x == h));
+    if egress && !approved {
+        if let Some(dir) = cache.parent() {
+            let _ = diagnostic::observe(dir, method, target, allow);
+        }
+    }
     if lines.any(|l| {
         l.split_once(':').is_some_and(|(k, v)| {
             k.eq_ignore_ascii_case("transfer-encoding")

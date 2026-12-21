@@ -198,6 +198,8 @@ pub fn run(d: &Path, profiles: &[(&str, &str)], full: bool) -> Result {
             fields.remove("baseSealSHA256");
         }
         owner::validate_profile(&profile)?;
+        venue::sockets(&d.join(v), false)?;
+        venue::clone_volume(&owner::input(Path::new(field(&profile, "base")?))?, d)?;
         status[v] = json!({"stage":"pending","passed":false});
     }
     checkpoint(d, &status)?;

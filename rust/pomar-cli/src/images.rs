@@ -74,13 +74,13 @@ impl Graph<'_> {
     }
 }
 type Listed = BTreeMap<Vec<u8>, String>;
-fn octal(b: &[u8]) -> Result<u64> {
+pub(super) fn octal(b: &[u8]) -> Result<u64> {
     let s = std::str::from_utf8(b)
         .map_err(|_| bad())?
         .trim_matches([' ', '\0']);
     u64::from_str_radix(s, 8).map_err(|_| bad())
 }
-fn text(b: &[u8]) -> Result<&str> {
+pub(super) fn text(b: &[u8]) -> Result<&str> {
     let end = b.iter().position(|x| *x == 0).unwrap_or(b.len());
     ensure(b[end..].iter().all(|b| *b == 0), "invalid tar field")?;
     std::str::from_utf8(&b[..end]).map_err(|_| bad())

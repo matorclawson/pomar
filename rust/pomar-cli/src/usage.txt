@@ -52,7 +52,9 @@ pomar attempt list
 pomar attempt get|progress|wait|stop|rm|log|pins|artifact-set|result ID
 pomar attempt output ID NAME
 pomar attempt signing-key [ID]
-pomar result verify RESULT --key TRUSTED_PUBLIC_KEY [--artifacts DIR]
+pomar result verify RESULT --key TRUSTED_PUBLIC_KEY [--artifacts DIR | --domain ci|host-allowlisted]
+pomar verify host --bundle FILE --commit SHA --host-profile FILE [--base-commit SHA] [--allow-root-commit] [--ack-build-script-change SHA] [--timeout SEC] --out FILE
+  Trusted host execution only. See docs/host-verify.md.
 Write declared files to $POMAR_OUTPUTS in the guest. Results and artifacts go to stdout.
 Signing-key prints only a public key. Wait returns zero for a passing job.
 pomar mcp   Start the local stdio MCP server with POMAR_VENUE.
@@ -62,3 +64,23 @@ pomar session rpc-call NAME --incarnation ID [--timeout-ms N]
 Read one newline-delimited JSON-RPC 2.0 request from stdin. Output the matching response.
 Deadline 1..120000 ms (default 30000). Each line including newline is limited to 262144 bytes.
 On timeout the outcome is unknown. Never automatically retry a write.
+
+Local control (see docs/serve.md)
+pomar serve [--venue DIR] [--socket PATH] [--idle-ttl SEC] [--max-active-seats N] [--max-turn-ms MS]
+pomar daemon status|stop [--socket PATH]
+pomar seat wake|park|hibernate NAME
+pomar turn start NAME [--input FILE|-] [--auto-wake] [--incarnation INC] [--timeout-ms MS]
+    [--idempotency-key KEY] [--expect-id JSON_ID | --until-field KEY=VAL]
+pomar turn stream ID [--from-seq N]
+pomar turn wait ID [--timeout-ms MS]
+pomar turn cancel|status ID
+pomar turn list [--seat NAME] [--active]
+pomar events [--seat NAME] [--since SEQ]
+
+Host-side Linux ARM64 harness staging (see docs/harnesses.md)
+pomar harness resolve agy|claude|codex [--version latest|X.Y.Z]
+pomar harness fetch agy|claude|codex [--version latest|X.Y.Z] --store DIR
+pomar harness fetch VENDOR --version VERSION --store DIR --source-sha256 HEX
+pomar harness sync --store DIR
+pomar harness verify --lock FILE
+pomar harness profile --lock FILE --template PROFILE --out NEW_PROFILE

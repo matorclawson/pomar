@@ -1,0 +1,110 @@
+"""Native smoke gate for filesystem socket custody, CLI routing and replay. No VM."""
+import json
+import os
+from pathlib import Path
+import socket
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+
+from gate_parent import validate
+
+
+def require(ok):
+    if not ok:
+        raise RuntimeError("serve gate failed")
+
+
+def main():
+    validate(os.environ["POMAR_TEST_TMP_ROOT"])
+    binary = Path(sys.argv[1]).resolve(strict=True)
+    os.umask(0o077)
+    with tempfile.TemporaryDirectory(dir=os.environ["POMAR_TEST_TMP_ROOT"]) as tmp:
+        root = Path(tmp) / "v"
+        env = dict(os.environ, POMAR_VENUE=str(root))
+        env.pop("POMAR_SOCKET", None)
+
+        def call(*args, data=b"", fail=False):
+            run = subprocess.run([binary, *args], input=data, capture_output=True, env=env, timeout=10)
+            require((run.returncode != 0) == fail)
+            if not fail:
+                return [json.loads(line) for line in run.stdout.splitlines()]
+
+        call("venue", "init", "--rpc-only")
+        name = "demo"
+        inc = "i-0123456789abcdef"
+        folder = root / "retained" / name
+        runtime = folder / inc
+        runtime.mkdir(parents=True)
+        row = dict(id=name, kind="seat", state="ready", phase="starting", incarnation=inc,
+                   environment="seat-demo", session="s-demo", agent="codex", mode="rpc",
+                   dev=folder.stat().st_dev, ino=folder.stat().st_ino, cpus=1, memory=1024,
+                   disk=4096, logical_disk=8)
+        row["class"] = "retained"
+        (folder / "workspace.ext4").write_bytes(b"retained")
+        row["disk_inode"] = (folder / "workspace.ext4").stat().st_ino
+        (root / "ledger/seat-demo").write_text(json.dumps(row))
+        (runtime / "rust-trial.json").write_text(json.dumps(row))
+        (runtime / ("vm-status-" + inc + ".json")).write_text(
+            json.dumps(dict(row, phase="running", vm_stopped="false")))
+        sock = root / "pomar.sock"
+
+        def launch():
+            child = subprocess.Popen([binary, "serve", "--venue", root, "--max-active-seats", "1"],
+                                     env=env, stdin=subprocess.DEVNULL)
+            try:
+                for _ in range(200):
+                    require(child.poll() is None)
+                    if sock.is_socket():
+                        status = subprocess.run([binary, "daemon", "status"], env=env,
+                                                capture_output=True, timeout=5)
+                        if status.returncode == 0 and json.loads(status.stdout)["pid"] == child.pid:
+                            return child
+                    time.sleep(.025)
+                raise RuntimeError("listener unavailable")
+            except BaseException:
+                child.kill()
+                child.wait()
+                raise
+
+        require(call("venue", "status")[0]["unaccounted"] == 0)
+        (runtime / "denied-hosts.json").write_text(json.dumps(["catalog.test:443", "invalid/path", "127.0.0.1:443"]))
+        require(call("seat", "status", name)[0]["denied_hosts"] == ["catalog.test:443"])
+        print("PASS workspace accounting and sanitized denied host status", flush=True)
+        with socket.socket(socket.AF_UNIX) as server:
+            server.bind(str(runtime / "rpc.sock"))
+            (runtime / "rpc.sock").chmod(0o600)
+            server.listen()
+            server.settimeout(5)
+            proc = launch()
+            try:
+                require(stat.S_IMODE(sock.stat().st_mode) == 0o600)
+                require(call("venue", "status")[0]["unaccounted"] == 0)
+                require(call("seats")[0][0]["phase"] == "running")
+                args = ("turn", "start", name, "--idempotency-key", "demo", "--until-field", "type=result")
+                t = call(*args, data=b'{"id":1}\n')[0]["turn_id"]
+                with server.accept()[0] as peer:
+                    peer.settimeout(5)
+                    require(json.loads(peer.makefile("rb").readline()) == {"id": 1})
+                    call("turn", "start", name, data=b'{}\n', fail=True)
+                    peer.sendall(b'{"type":"text"}\n{"type":"result"}\n')
+                    require(call("turn", "wait", t, "--timeout-ms", "4000")[0]["status"] == "completed")
+                proc.kill()
+                proc.wait(timeout=5)
+                proc = launch()
+                require(call(*args, data=b'{"id":1}\n')[0]["turn_id"] == t)
+                replay = call("turn", "stream", t, "--from-seq", "2")
+                require([x["seq"] for x in replay] == [2, 3, 4])
+                call("daemon", "stop", "--socket", str(sock))
+                require(proc.wait(timeout=5) == 0 and not sock.exists())
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait()
+    print("PASS private socket, CLI, writer exclusion, daemon restart, dedup, replay and shutdown")
+
+
+if __name__ == "__main__":
+    main()

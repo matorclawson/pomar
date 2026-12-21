@@ -99,7 +99,7 @@ pub(crate) fn venue_path(p: &Path) -> Result {
     }
     Ok(())
 }
-fn location(p: &Path) -> Result {
+pub(crate) fn location(p: &Path) -> Result {
     check_location(p, false)
 }
 fn check_location(p: &Path, venue: bool) -> Result {
@@ -157,10 +157,8 @@ fn check_location(p: &Path, venue: bool) -> Result {
 }
 pub fn empty(d: &Path) -> Result {
     location(d)?;
-    ensure(
-        d.read_dir()?.next().is_none() && d.join("egress.sock").as_os_str().len() < 104,
-        "scratch root occupied or Unix socket path too long",
-    )
+    venue::sockets(d, false)?;
+    ensure(d.read_dir()?.next().is_none(), "scratch root occupied")
 }
 pub fn mkdir(d: &Path) -> Result {
     fs::DirBuilder::new().mode(0o700).create(d)
@@ -482,11 +480,14 @@ pub fn signals() {
 pub fn stopping() -> bool {
     STOP.load(Ordering::Relaxed)
 }
-pub fn diagnostic(d: &Path) {
+fn classified(d: &Path) -> Option<Value> {
     if let Ok(v) = read(&d.join("diagnostic.json")) {
         let stage = v["stage"].as_str().unwrap_or("");
         let reason = v["reason"].as_str().unwrap_or("");
         if [
+            "ci-setup",
+            "ci-cancel",
+            "retained-prepare",
             "agent-setup",
             "trial-prepare",
             "trial-ready",
@@ -513,18 +514,41 @@ pub fn diagnostic(d: &Path) {
             ]
             .contains(&reason)
         {
-            let code = v["exit"].as_i64().unwrap_or(-1);
+            let code = v["exit"].as_i64().filter(|n| (-1..=255).contains(n))?;
             let detail = match v["detail"].as_str() {
-                Some("permission") => "permission denied",
-                Some("missing") => "missing file or command",
-                Some("exists") => "already exists",
-                Some("digest") => "checksum mismatch",
-                Some("timeout") => "timeout",
-                Some("git") => "source checkout failed",
-                _ => "command failed",
+                Some(x @ ("permission" | "missing" | "exists" | "digest" | "timeout" | "git")) => x,
+                _ => "failed",
             };
-            eprintln!("pomar: {stage}/{reason}, exit {code}, {detail}");
+            return Some(json!({"stage":stage,"reason":reason,"exit":code,"detail":detail}));
         }
+    }
+    None
+}
+
+pub fn annotate(r: &mut Value, d: &Path, status: Option<Value>) {
+    if let Some(diag) = classified(d) {
+        r["diagnostic"] = diag;
+    }
+    if let Some(st) = status {
+        r["host_phase"] = json!(recovery::phase(&st));
+    }
+}
+
+pub fn diagnostic(d: &Path) {
+    if let Some(v) = classified(d) {
+        let stage = v["stage"].as_str().unwrap();
+        let reason = v["reason"].as_str().unwrap();
+        let code = &v["exit"];
+        let detail = match v["detail"].as_str() {
+            Some("permission") => "permission denied",
+            Some("missing") => "missing file or command",
+            Some("exists") => "already exists",
+            Some("digest") => "checksum mismatch",
+            Some("timeout") => "timeout",
+            Some("git") => "source checkout failed",
+            _ => "command failed",
+        };
+        eprintln!("pomar: {stage}/{reason}, exit {code}, {detail}");
     }
 }
 pub fn run(d: &Path, o: Value, keep: bool, full: bool) -> Result {
@@ -541,7 +565,8 @@ pub fn drive(
     let start = boot::now()?;
     signals();
     if retained.is_none() {
-        empty(d)?
+        empty(d)?;
+        venue::clone_volume(&input(Path::new(field(&o, "base")?))?, d)?;
     } else {
         private(d)?;
         ensure(d.read_dir()?.next().is_none(), "runtime occupied")?;
@@ -558,6 +583,9 @@ pub fn drive(
     }
     let check = boot::now()?;
     let (base, m) = seed(Some(d), &o)?;
+    if retained.is_none() {
+        venue::clone_volume(&base, d)?;
+    }
     let seed_ns = boot::now()? - check;
     cfg["baseStamp"] = m.clone();
     cfg["verifyFullDigest"] = json!(full);
@@ -634,6 +662,7 @@ pub fn drive(
             .spawn()?;
         *safe = false;
         if let Some(row) = retained {
+            recovery::pin_host(d.parent().unwrap(), inc, child.id())?;
             if row["mode"] != "rpc" {
                 crate::persistent::observe(d, row);
             }

@@ -147,7 +147,7 @@ pub fn action(op: &str, d: &Path, i: &str, view: bool) -> Result {
         )?;
         println!(
             "{}",
-            json!({"phase":st["phase"],"stopped":st["vm_stopped"]=="true"})
+            json!({"denied_hosts":proxy::denied(d),"phase":st["phase"],"stopped":st["vm_stopped"]=="true"})
         );
         return Ok(());
     }

@@ -50,7 +50,7 @@ On interruption inspect seat status and jobs. Preserve uncertain state. Use a ne
 
 An RPC-only venue uses metadata version 2 so older CLIs reject it. Ordinary version 1 venues retain the PTY default. Select the venue with POMAR_VENUE for the CLI and MCP. The flag applies to this venue. Same-owner programs can select another venue, so restrict the coordinator to approved venues. The policy is independent of network permissions. Use an offline profile or an approved exact egress allowlist.
 
-Seat up, rotate-cred and switch use RPC by default and reject explicit PTY mode. Interactive trials, attach, session state, send, paste, screen and scrollback are unavailable. Use seat status for lifecycle and session rpc for a persistent protocol stream. MCP advertises 16 tools here and 18 in an ordinary venue. The wire name is pomar_rpc_call.
+Seat up, rotate-cred and switch use RPC by default and reject explicit PTY mode. Interactive trials, attach, session state, send, paste, screen and scrollback are unavailable. Use seat status for lifecycle and session rpc for a persistent protocol stream. MCP advertises 18 tools here and 20 in an ordinary venue. The wire name is pomar_rpc_call.
 
 For a running JSON-RPC harness use a fresh request ID and the current incarnation. Replace the example method with a supported operation.
 
