@@ -1,0 +1,186 @@
+use super::*;
+use std::os::fd::AsRawFd;
+
+pub(super) const LIMIT: usize = 8 * 1024 * 1024;
+pub(super) const INPUT: usize = 1024 * 1024;
+
+pub(super) fn frames(data: &[u8]) -> Result<Vec<Value>> {
+    ensure(data.len() <= INPUT, "input too large")?;
+    let mut frames = vec![];
+    for raw in data.split(|&b| b == b'\n') {
+        if raw.iter().all(u8::is_ascii_whitespace) {
+            continue;
+        }
+        ensure(
+            raw.len() < rpc_call::MAX_LINE && frames.len() < 256,
+            "frame limit",
+        )?;
+        let v: Value =
+            serde_json::from_slice(raw).map_err(|_| io::Error::other("invalid NDJSON"))?;
+        ensure(v.is_object(), "object required")?;
+        frames.push(v)
+    }
+    ensure(!frames.is_empty(), "missing frames")?;
+    Ok(frames)
+}
+
+#[derive(Debug)]
+pub(super) enum End {
+    Id(Value),
+    Field(String, String),
+}
+impl End {
+    pub(super) fn parse(p: &Value, frames: &[Value]) -> Result<Self> {
+        if let Some(v) = p.get("until_field") {
+            ensure(p.get("expect_id").is_none(), "choose one terminal selector")?;
+            let (k, w) = v
+                .as_str()
+                .and_then(|s| s.split_once('='))
+                .ok_or_else(|| io::Error::other("expected KEY=VALUE"))?;
+            ensure(!k.is_empty() && !w.is_empty(), "empty selector")?;
+            return Ok(Self::Field(k.into(), w.into()));
+        }
+        let id = p
+            .get("expect_id")
+            .or_else(|| frames.iter().rev().find_map(|v| v.get("id")));
+        if let Some(v) = id {
+            ensure(
+                v.is_string() || v.is_i64() || v.is_u64(),
+                "invalid expected id",
+            )?;
+            return Ok(Self::Id(v.clone()));
+        }
+        Ok(Self::Field("type".into(), "result".into()))
+    }
+    fn terminal(&self, v: &Value) -> Option<&'static str> {
+        let matched = match self {
+            Self::Id(id) => {
+                v.get("id") == Some(id)
+                    && v.get("method").is_none()
+                    && (v.get("result").is_some() || v.get("error").is_some())
+            }
+            Self::Field(key, value) => v.get(key).is_some_and(|x| {
+                x.as_str() == Some(value.as_str()) || (!x.is_string() && x.to_string() == *value)
+            }),
+        };
+        if matched {
+            Some(
+                if !v["error"].is_null()
+                    || v["is_error"] == true
+                    || v["type"] == "error"
+                    || v["params"]["turn"]["status"] == "failed"
+                {
+                    "failed"
+                } else {
+                    "completed"
+                },
+            )
+        } else if v["type"] == "error" || (matches!(self, Self::Field(..)) && !v["error"].is_null())
+        {
+            Some("failed")
+        } else {
+            None
+        }
+    }
+}
+
+// Keep incomplete lines across poll ticks. A silent peer or a blocked writer
+// cannot extend the turn deadline. Never allocate a line of unbounded size.
+pub(super) fn exchange(
+    mut sock: UnixStream,
+    input: &[Value],
+    end: End,
+    deadline: Instant,
+    cancel: &AtomicBool,
+    mut emit: impl FnMut(&str, &Value) -> Result<()>,
+) -> Result<&'static str> {
+    sock.set_nonblocking(true)?;
+    let mut buf = Vec::new();
+    let mut pending = Vec::new();
+    let (mut index, mut sent) = (0, 0);
+    loop {
+        if cancel.load(Ordering::Acquire) {
+            return Ok("cancelled");
+        }
+        if Instant::now() >= deadline {
+            return Ok("timed_out");
+        }
+        if index < input.len() && pending.is_empty() {
+            pending = serde_json::to_vec(&input[index])?;
+            pending.push(b'\n');
+            ensure(pending.len() <= rpc_call::MAX_LINE, "oversized frame")?;
+        }
+        let mut fd = libc::pollfd {
+            fd: sock.as_raw_fd(),
+            events: libc::POLLIN
+                | if !pending.is_empty() {
+                    libc::POLLOUT
+                } else {
+                    0
+                },
+            revents: 0,
+        };
+        // SAFETY: fd is live throughout this bounded poll.
+        let n = unsafe {
+            libc::poll(
+                &mut fd,
+                1,
+                deadline
+                    .saturating_duration_since(Instant::now())
+                    .as_millis()
+                    .min(100) as i32,
+            )
+        };
+        if n < 0 {
+            let e = io::Error::last_os_error();
+            if e.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(e);
+        }
+        if n == 0 {
+            continue;
+        }
+        if fd.revents & libc::POLLOUT != 0 {
+            match sock.write(&pending[sent..]) {
+                Ok(0) => return Err(io::Error::other("closed")),
+                Ok(n) => {
+                    sent += n;
+                    if sent == pending.len() {
+                        emit("out", &input[index])?;
+                        index += 1;
+                        pending.clear();
+                        sent = 0;
+                    }
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => (),
+                Err(e) => return Err(e),
+            }
+        }
+        if fd.revents & !libc::POLLOUT != 0 {
+            let mut chunk = [0u8; 8192];
+            let n = match sock.read(&mut chunk) {
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
+                other => other?,
+            };
+            ensure(n > 0, "disconnected")?;
+            for part in chunk[..n].split_inclusive(|b| *b == b'\n') {
+                ensure(
+                    buf.len() + part.len() <= rpc_call::MAX_LINE,
+                    "response too large",
+                )?;
+                buf.extend_from_slice(part);
+                if buf.ends_with(b"\n") {
+                    let v: Value = serde_json::from_slice(&buf)?;
+                    ensure(v.is_object(), "object required")?;
+                    buf.clear();
+                    emit("in", &v)?;
+                    if let Some(done) = end.terminal(&v) {
+                        ensure(index == input.len(), "early terminal frame")?;
+                        return Ok(done);
+                    }
+                }
+            }
+        }
+    }
+}

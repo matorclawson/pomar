@@ -1,0 +1,166 @@
+# Local control and streaming turns
+
+Use a dedicated private RPC venue. An RPC seat runs the harness in the guest.
+The foreground service schedules turns and relays data on a local Unix socket.
+Detached owners retain responsibility for VM boot, teardown and accounting.
+The service has no TCP listener. The CLI, existing RPC tools and MCP remain
+available independently.
+
+## Start and observe
+
+Use a short canonical path in a private directory, with an approved profile
+and a new seat. Run the server in a terminal or foreground service manager.
+
+```sh
+export POMAR_VENUE="$HOME/pv"
+pomar venue init --rpc-only
+pomar seat profile demo --config "$PROFILE" --create-workspace
+pomar serve --venue "$POMAR_VENUE" --idle-ttl 900 --max-active-seats 4 --max-turn-ms 1800000
+```
+
+In a second terminal, export the same venue. Use a matching credential binding
+if required. Default control socket selection follows the venue.
+
+```sh
+export POMAR_VENUE="$HOME/pv"
+pomar daemon status
+pomar seat up demo --mode rpc
+pomar seats
+pomar venue status
+pomar events --seat demo --since 0
+```
+
+Use `--socket /absolute/path.sock` or `POMAR_SOCKET` for a custom endpoint.
+The parent must be canonical, owner-only 0700. Keep the full socket path under
+104 bytes. The default is `$POMAR_VENUE/pomar.sock`. The server uses 0600,
+checks the kernel peer UID, and holds a venue-specific exclusive lock. On
+restart only a socket with matching recorded path, device and inode can be
+replaced. Use one endpoint consistently, including for lifecycle commands.
+A stale default socket after a crash requires restarting the service.
+
+## Submit one turn
+
+The input is a private file of complete newline-delimited JSON objects. Use
+`--input -` or omit the flag to read stdin until EOF. Never include credentials.
+The client can submit several frames together. A protocol requiring a reply
+before the next request needs separate turns and a host-side adapter.
+
+```sh
+pomar turn start demo --input "$REQUESTS" --idempotency-key "$REQUEST_ID" \
+    --timeout-ms 1200000 --until-field method=turn/completed
+```
+
+Record the returned `turn_id` as `TURN`. A start waits for admission and any
+requested boot. Execution then continues if the submitting client goes away.
+A second writer gets `ERR_SEAT_BUSY`. Retrying the same key for that seat
+returns the original turn while retained, even after a daemon restart. Never
+reuse a key for different input. There is no queue.
+
+| Wire shape | Completion selector |
+|---|---|
+| JSON-RPC request with notifications | `--expect-id 7` or `--expect-id '"task-7"'` for a string |
+| Request acknowledged before the task finishes | `--until-field method=turn/completed` |
+| NDJSON text and tool events | `--until-field type=result` |
+
+Explicit selectors are mutually exclusive. The default matches the last input
+ID or, in its absence, `type=result`. ID matching distinguishes string and
+numeric values. The field selector matches one top-level field. A matching
+error response or error result fails the turn. No vendor login, tool approval,
+or dynamic server-request handling is built into this transport.
+
+```sh
+pomar turn list --seat demo --active
+pomar turn status "$TURN"
+pomar turn stream "$TURN" --from-seq 1
+pomar turn wait "$TURN" --timeout-ms 1200000
+```
+
+Multiple readers can follow the same turn. Each stream replays complete
+frames from the **inclusive** sequence number in order, then follows new
+frames. Each delta has `direction` (`out` or `in`), `data`, `turn_id`, and
+`seq`. The terminal summary closes the stream. A stream resumed past the
+terminal sequence receives a `turn.consumed` protocol confirmation; the CLI hides it and exits successfully without output. A disconnect before a terminal event or confirmation is an error. The wait
+command exits zero only for `completed`. A wait deadline ends the observation, leaving execution
+unchanged. The execution deadline defaults to the server maximum (30 minutes,
+configurable up to 24 hours) and starts after admission and boot.
+
+## Stop, recover and resume
+
+```sh
+pomar turn cancel "$TURN"
+pomar seat status demo
+pomar seat wake demo
+pomar seat diff demo > candidate.patch
+pomar seat park demo
+pomar daemon stop --grace-ms 10000
+```
+
+Cancellation and execution timeout close the RPC connection and request a
+graceful stop of the pinned incarnation. Terminal turn status can precede VM
+teardown. Always verify the seat separately. After an ambiguous disconnect,
+overflow, or interrupted daemon, the affected incarnation is fenced from new
+managed turns. Stop it, inspect its state, and wake a fresh incarnation.
+If uncertain, use the existing audited `seat recover NAME --incarnation INC`
+procedure after confirming host inactivity. Never infer teardown from a turn.
+
+Parking and hibernating both end the VM and retain the workspace disk.
+RAM, process state and in-memory conversations end. Use `--auto-wake` on
+start for a stopped seat, or pin an existing incarnation with `--incarnation`.
+Idle parking is disabled by default. With a positive TTL the daemon considers
+running venue seats, including seats it found on restart. Idle time measures
+managed activity. Use a dedicated venue, away from interactive workloads.
+Running legacy RPC writers hold an incarnation lock that blocks auto-parking.
+The active-seat limit includes starting and uncertain reservations. It limits
+daemon admissions. The existing venue capacity policy still applies.
+
+Daemon stop waits up to the supplied grace interval for busy operations,
+then refuses if still busy. It leaves detached owners running. A daemon
+restart reloads the ledger and marks interrupted turns failed. It never
+resubmits their input.
+
+## Local wire and retention
+
+One NDJSON request per connection, with a method and params object. For example
+
+```json
+{"method":"turn.start","params":{"seat":"demo","payload":{"id":7,"method":"ask"},"expect_id":7,"idempotency_key":"task-7"}}
+{"method":"turn.subscribe","params":{"turn_id":"t-example","from_seq":1}}
+{"method":"events.subscribe","params":{"seat":"demo","since":0}}
+```
+
+Use separate connections for the three examples. Methods include
+`daemon.status`, `daemon.stop`, `venue.status`, `seat.list`, `seat.status`,
+`seat.up`, `seat.wake`, `seat.stop`, `seat.park`, `seat.hibernate`, `seat.recover`,
+`seat.diff`, `turn.start`, `turn.list`, `turn.status`, `turn.wait`, `turn.cancel`,
+`turn.subscribe` and `events.subscribe`. Seat methods take `name`. Turn methods
+use `seat` or `turn_id`. Option keys use underscores. The raw diff response
+uses `patch_hex`. The CLI writes the original bytes. Errors use an `error` field.
+
+The event cursor is **exclusive**. Zero reads the available backlog.
+Managed lifecycle changes emit seat.up, seat.parked, seat.stopped,
+seat.recovered and turn.started, turn.completed, turn.failed, turn.cancelled
+or turn.timed_out. Events carry metadata only. After a cursor expires, inspect
+current state before resubscribing. Out-of-band operations need a fresh status
+read.
+
+The private .control index retains 256 lifecycle events and 128 recent turns
+including active turns. Completed entries and their journal files age out on
+new admissions. A key has no deduplication guarantee after eviction. Turn
+journals under retained/NAME/INC/t-*.ndjson contain raw private input and
+output. They use mode 0600, with an 8 MiB limit per turn. A full journal fails
+the turn. Do not upload journals or stream transcripts as receipts. Input
+is bounded at 1 MiB, 256 frames and 262144 bytes per line including newline.
+Removing a seat removes its runtime and replay data.
+
+## Offline checks
+
+Use a validated short private TMPDIR and POMAR_TEST_TMP_ROOT. Run the Rust
+CLI tests and then the filesystem-socket gate against the built CLI.
+
+```sh
+cargo test --locked --manifest-path rust/Cargo.toml -p pomar-cli
+python3 -B tools/check-serve.py "$KIT/pomar"
+```
+
+The second gate uses a synthetic seat and local RPC listener. It requires a
+host that permits Unix socket creation. It never starts a VM.

@@ -1,0 +1,855 @@
+//! Local control only. VM ownership stays in the detached seat processes.
+use super::*;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    env,
+    io::{BufRead, BufReader},
+    os::unix::{
+        fs::{FileTypeExt, PermissionsExt},
+        net::{UnixListener, UnixStream},
+    },
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+    thread,
+};
+mod client;
+mod wire;
+pub(crate) use client::cli;
+
+const HISTORY: usize = 128;
+const MAX_EVENTS: usize = 256;
+
+#[derive(Default)]
+struct State {
+    turns: VecDeque<Value>,
+    events: VecDeque<Value>,
+    busy: BTreeSet<String>,
+    waking: BTreeSet<String>,
+    starting: BTreeMap<String, Value>,
+    last: BTreeMap<String, Instant>,
+    cancels: BTreeMap<String, Arc<AtomicBool>>,
+    blocked: BTreeMap<String, String>,
+}
+struct Hub {
+    #[cfg(test)]
+    test_rpc: Mutex<Option<UnixStream>>,
+    home: PathBuf,
+    ttl: u64,
+    max: usize,
+    deadline: u64,
+    state: Mutex<State>,
+    stopping: AtomicBool,
+}
+
+fn active(t: &Value) -> bool {
+    t["status"] == "running"
+}
+fn summary(t: &Value) -> Value {
+    let mut s = t.clone();
+    s.as_object_mut().unwrap().remove("key_hash");
+    s
+}
+fn num(v: &Value, k: &str, default: u64, max: u64) -> Result<u64> {
+    match v.get(k) {
+        None => Ok(default),
+        Some(x) => x
+            .as_u64()
+            .filter(|n| *n <= max)
+            .ok_or_else(|| io::Error::other("invalid numeric option")),
+    }
+}
+fn write_line(out: &mut impl Write, v: &Value) -> Result {
+    let mut bytes = serde_json::to_vec(v)?;
+    bytes.push(b'\n');
+    out.write_all(&bytes)
+}
+
+fn seats() -> Result<Vec<Value>> {
+    let v = persistent::open()?;
+    let mut rows = vec![];
+    for entry in v.root.join("ledger").read_dir()? {
+        if let Some(id) = entry?.file_name().to_string_lossy().strip_prefix("seat-") {
+            rows.push(persistent::current(&v, id)?.1);
+        }
+    }
+    rows.sort_by_key(|r| r["id"].to_string());
+    Ok(rows)
+}
+
+impl State {
+    fn find(&self, id: &str) -> Result<&Value> {
+        self.turns
+            .iter()
+            .find(|t| t["turn_id"] == id)
+            .ok_or_else(|| io::Error::other("unknown turn"))
+    }
+    fn event(&mut self, kind: &str, name: &str, inc: &Value, turn: &Value) {
+        let seq = self
+            .events
+            .back()
+            .and_then(|v| v["seq"].as_u64())
+            .unwrap_or(0)
+            + 1;
+        self.events.push_back(
+            json!({"event":kind,"seat":name,"incarnation":inc,"turn_id":turn,"seq":seq}),
+        );
+        if self.events.len() > MAX_EVENTS {
+            self.events.pop_front();
+        }
+    }
+    fn idle(&self, name: &str, ttl: u64) -> bool {
+        ttl > 0
+            && !self.busy.contains(name)
+            && self
+                .last
+                .get(name)
+                .is_some_and(|t| t.elapsed() >= Duration::from_secs(ttl))
+    }
+    fn prior(&self, name: &str, key: &Value) -> Option<Value> {
+        if key.is_null() {
+            return None;
+        }
+        self.turns
+            .iter()
+            .find(|t| t["seat"] == name && t["key_hash"] == *key)
+            .map(summary)
+    }
+    fn enter(&mut self, name: &str) -> Result {
+        ensure(self.busy.insert(name.into()), "ERR_SEAT_BUSY")
+    }
+    fn leave(&mut self, name: &str) {
+        self.busy.remove(name);
+        self.waking.remove(name);
+        self.starting.remove(name);
+        self.last.insert(name.into(), Instant::now());
+    }
+}
+impl Hub {
+    fn dial(&self, path: &Path) -> Result<UnixStream> {
+        #[cfg(test)]
+        if let Some(socket) = self.test_rpc.lock().unwrap().take() {
+            return Ok(socket);
+        }
+        pomar_local::dial(path, pomar_local::effective_uid()).map_err(io::Error::other)
+    }
+    fn journal(&self, t: &Value) -> Result<PathBuf> {
+        let name = field(t, "seat")?;
+        let inc = field(t, "incarnation")?;
+        let id = field(t, "turn_id")?;
+        ensure(
+            valid(name) && valid(inc) && valid(id),
+            "invalid journal identity",
+        )?;
+        let mut d = self.home.parent().unwrap().join("retained");
+        for part in [name, inc] {
+            d.push(part);
+            owner::private(&d)?;
+        }
+        Ok(d.join(format!("{id}.ndjson")))
+    }
+    // Publish one snapshot of cursors, key hashes and lifecycle metadata.
+    // Payloads stay exclusively in the corresponding runtime directory.
+    fn persist(&self, s: &State) -> Result {
+        let tmp = self.home.join(persistent::random("pending")?);
+        save(
+            &tmp,
+            &json!({"turns":s.turns,"events":s.events,"blocked":s.blocked}),
+        )?;
+        fs::rename(tmp, self.home.join("index"))?;
+        File::open(&self.home)?.sync_all()
+    }
+    fn restore(&self, rows: &[Value]) -> Result {
+        let mut s = self.state.lock().unwrap();
+        let p = self.home.join("index");
+        if p.try_exists()? {
+            let f = owner::input(&p)?;
+            ensure(
+                f.metadata()?.len() <= 2 * 1024 * 1024,
+                "invalid control index",
+            )?;
+            let doc: Value = serde_json::from_reader(f.take(2 * 1024 * 1024))?;
+            s.turns = serde_json::from_value(doc["turns"].clone())?;
+            s.events = serde_json::from_value(doc["events"].clone())?;
+            s.blocked = serde_json::from_value(doc["blocked"].clone())?;
+            ensure(
+                s.turns.len() <= HISTORY && s.events.len() <= MAX_EVENTS,
+                "invalid history",
+            )?;
+            for i in 0..s.turns.len() {
+                if active(&s.turns[i]) {
+                    let t = &mut s.turns[i];
+                    // A torn tail is never replayed as a frame.
+                    if let Ok(f) = self.journal(t).and_then(|path| owner::input(&path)) {
+                        let mut data = Vec::new();
+                        f.take(wire::LIMIT as u64).read_to_end(&mut data)?;
+                        t["seq"] = json!(data.iter().filter(|&&b| b == b'\n').count() + 1);
+                    }
+                    t["status"] = json!("failed");
+                    t["reason"] = json!("daemon_restart");
+                    let seat = field(t, "seat")?.to_owned();
+                    let inc = field(t, "incarnation")?.to_owned();
+                    let id = t["turn_id"].clone();
+                    s.blocked.insert(seat.clone(), inc.clone());
+                    s.event("turn.failed", &seat, &json!(inc), &id);
+                }
+            }
+        }
+        s.blocked.retain(|name, inc| {
+            rows.iter().any(|r| {
+                r["id"] == name.as_str()
+                    && r["incarnation"] == inc.as_str()
+                    && r["phase"] != "stopped"
+            })
+        });
+        for row in rows {
+            s.last.insert(field(row, "id")?.to_owned(), Instant::now());
+        }
+        self.persist(&s)
+    }
+    fn decorate(&self, mut row: Value) -> Value {
+        let s = self.state.lock().unwrap();
+        row["active_turn_id"] = s
+            .turns
+            .iter()
+            .find(|t| t["seat"] == row["id"] && active(t))
+            .map_or(Value::Null, |t| t["turn_id"].clone());
+        let name = row["id"].as_str().unwrap_or("");
+        let idle = if s.busy.contains(name) {
+            0
+        } else {
+            s.last.get(name).map_or(0, |t| t.elapsed().as_secs())
+        };
+        let reset = s
+            .blocked
+            .get(name)
+            .is_some_and(|inc| row["incarnation"] == *inc && row["phase"] != "stopped");
+        row["requires_restart"] = json!(reset);
+        row["idle_sec"] = json!(idle);
+        row
+    }
+    fn wake(&self, name: &str, p: &Value) -> Result<Value> {
+        // Count in-flight boots even before their ledger intent appears.
+        {
+            let mut s = self.state.lock().unwrap();
+            let rows = seats()?;
+            let occupied = rows
+                .iter()
+                .filter(|r| {
+                    r["phase"] != "stopped" && !s.waking.contains(r["id"].as_str().unwrap_or(""))
+                })
+                .count();
+            ensure(occupied + s.waking.len() < self.max, "ERR_SEAT_LIMIT")?;
+            s.waking.insert(name.into());
+        }
+        let mut flags = vec!["--mode", p["mode"].as_str().unwrap_or("rpc")];
+        if let Some(cred) = p["cred"].as_str() {
+            flags.extend(["--cred", cred]);
+        }
+        let row = persistent::change(name, "up", &flags)?;
+        let mut s = self.state.lock().unwrap();
+        s.blocked.remove(name);
+        s.event("seat.up", name, &row["incarnation"], &Value::Null);
+        self.persist(&s)?;
+        Ok(row)
+    }
+    fn lifecycle(&self, op: &str, p: &Value, automatic: bool) -> Result<Value> {
+        let name = field(p, "name")?;
+        ensure(valid(name), "invalid seat")?;
+        {
+            let mut s = self.state.lock().unwrap();
+            ensure(!self.stopping.load(Ordering::Acquire), "daemon stopping")?;
+            if automatic {
+                ensure(s.idle(name, self.ttl), "seat active")?;
+            }
+            s.enter(name)?;
+        }
+        let result = (|| {
+            let (dir, row) = persistent::current(&persistent::open()?, name)?;
+            if let Some(i) = p.get("incarnation") {
+                ensure(row["incarnation"] == *i, "stale incarnation")?;
+            }
+            let (next, event) = match op {
+                "seat.up" | "seat.wake" => {
+                    return if row["phase"] == "running" {
+                        Ok(row)
+                    } else {
+                        self.wake(name, p)
+                    }
+                }
+                "seat.recover" => (
+                    persistent::recover(name, field(p, "incarnation")?)?,
+                    "seat.recovered",
+                ),
+                "seat.stop" | "seat.park" | "seat.hibernate" => {
+                    if row["phase"] == "stopped" {
+                        return Ok(row);
+                    }
+                    ensure(row["phase"] == "running", "seat not running")?;
+                    let _lease = if automatic {
+                        Some(persistent::rpc_writer(&persistent::runtime(&dir, &row)?)?)
+                    } else {
+                        None
+                    };
+                    let next = persistent::stop(name, &row, &persistent::runtime(&dir, &row)?)?;
+                    let event = if op == "seat.stop" || next["clean"] != true {
+                        "seat.stopped"
+                    } else {
+                        "seat.parked"
+                    };
+                    (next, event)
+                }
+                "seat.diff" => {
+                    ensure(row["phase"] == "running", "seat inactive")?;
+                    let bytes = persistent::diff(&persistent::runtime(&dir, &row)?)?;
+                    let mut hex = String::with_capacity(bytes.len() * 2);
+                    for b in bytes {
+                        use std::fmt::Write;
+                        write!(hex, "{b:02x}").unwrap();
+                    }
+                    return Ok(json!({"patch_hex":hex}));
+                }
+                _ => return Err(io::Error::other("unknown action")),
+            };
+            let mut s = self.state.lock().unwrap();
+            s.blocked.remove(name);
+            s.event(event, name, &next["incarnation"], &Value::Null);
+            self.persist(&s)?;
+            Ok(next)
+        })();
+        self.state.lock().unwrap().leave(name);
+        result
+    }
+    fn park_idle(self: &Arc<Self>) -> Result {
+        for r in seats()? {
+            let name = field(&r, "id")?;
+            let mut s = self.state.lock().unwrap();
+            if r["phase"] != "running" {
+                s.last.remove(name);
+                continue;
+            }
+            s.last.entry(name.into()).or_insert_with(Instant::now);
+            if s.idle(name, self.ttl) {
+                let p = json!({"name":name,"incarnation":r["incarnation"]});
+                let hub = self.clone();
+                thread::Builder::new().spawn(move || {
+                    let _ = hub.lifecycle("seat.park", &p, true);
+                })?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Hub {
+    fn start(self: &Arc<Self>, p: &Value) -> Result<Value> {
+        let name = field(p, "seat")?;
+        ensure(valid(name), "invalid seat")?;
+        let ms = num(p, "timeout_ms", self.deadline, self.deadline)?;
+        ensure(ms > 0, "invalid timeout")?;
+        let input = match &p["payload"] {
+            Value::Array(a) => a.clone(),
+            x if x.is_object() => vec![x.clone()],
+            _ => return Err(io::Error::other("invalid payload")),
+        };
+        ensure(
+            !input.is_empty()
+                && input.len() <= 256
+                && input
+                    .iter()
+                    .all(|v| v.is_object() && v.to_string().len() < rpc_call::MAX_LINE),
+            "invalid input frames",
+        )?;
+        let end = wire::End::parse(p, &input)?;
+        let key = if p.get("idempotency_key").is_some() {
+            let k = field(p, "idempotency_key")?;
+            ensure(k.len() <= 256, "invalid key")?;
+            json!(format!("{:x}", Sha256::digest(k.as_bytes())))
+        } else {
+            Value::Null
+        };
+        loop {
+            let mut s = self.state.lock().unwrap();
+            ensure(!self.stopping.load(Ordering::Acquire), "daemon stopping")?;
+            if !key.is_null() && s.starting.get(name) == Some(&key) {
+                drop(s);
+                thread::sleep(Duration::from_millis(25));
+                continue;
+            }
+            if let Some(previous) = s.prior(name, &key) {
+                if let Some(inc) = p.get("incarnation") {
+                    ensure(previous["incarnation"] == *inc, "stale incarnation")?;
+                }
+                return Ok(previous);
+            }
+            s.enter(name)?;
+            s.starting.insert(name.into(), key.clone());
+            break;
+        }
+        let result = (|| {
+            let (dir, mut row) = persistent::current(&persistent::open()?, name)?;
+            if let Some(inc) = p.get("incarnation") {
+                ensure(row["incarnation"] == *inc, "stale incarnation")?;
+            }
+            if row["phase"] == "stopped" && p["auto_wake"] == true {
+                ensure(
+                    p.get("incarnation").is_none(),
+                    "cannot auto-wake a pinned incarnation",
+                )?;
+                row = self.wake(name, &json!({}))?;
+            }
+            ensure(
+                row["phase"] == "running" && row["mode"] == "rpc",
+                "expected running RPC seat",
+            )?;
+            let inc = field(&row, "incarnation")?;
+            let writer = persistent::rpc_writer(&persistent::runtime(&dir, &row)?)?;
+            let id = persistent::random("t")?;
+            let t = json!({"turn_id":id,"seat":name,"incarnation":inc,"status":"running","seq":0,"key_hash":key});
+            let cancel = Arc::new(AtomicBool::new(false));
+            let mut s = self.state.lock().unwrap();
+            ensure(
+                !s.blocked.get(name).is_some_and(|i| i == inc),
+                "restart interrupted incarnation",
+            )?;
+            ensure(
+                s.turns.len() < HISTORY || s.turns.iter().any(|t| !active(t)),
+                "turn limit",
+            )?;
+            let mut journal = File::options()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(self.journal(&t)?)?;
+            File::open(persistent::runtime(&dir, &row)?)?.sync_all()?;
+            let mut expired = None;
+            if s.turns.len() >= HISTORY {
+                let pos = s
+                    .turns
+                    .iter()
+                    .position(|t| !active(t))
+                    .ok_or_else(|| io::Error::other("turn limit"))?;
+                expired = s.turns.remove(pos);
+            }
+            s.turns.push_back(t.clone());
+            s.event("turn.started", name, &row["incarnation"], &json!(id));
+            if let Err(e) = self.persist(&s) {
+                self.stopping.store(true, Ordering::Release);
+                s.turns.pop_back();
+                s.events.pop_back();
+                return Err(e);
+            }
+            if let Some(path) = expired.and_then(|t| self.journal(&t).ok()) {
+                let _ = fs::remove_file(path);
+            }
+            s.starting.remove(name);
+            s.cancels.insert(id.clone(), cancel.clone());
+            drop(s);
+            let hub = self.clone();
+            let name = name.to_owned();
+            let inc = inc.to_owned();
+            let turn = id.clone();
+            let spawn = thread::Builder::new().spawn(move || {
+                let start = Instant::now();
+                let mut seq = 0u64;
+                let mut total = 0;
+                let outcome = (|| {
+                    let path = persistent::rpc_socket(&name, &inc)?;
+                    let sock = hub.dial(&path)?;
+                    let deadline = start + Duration::from_millis(ms);
+                    wire::exchange(sock, &input, end, deadline, &cancel, |dir, data| {
+                        let frame = json!({
+                            "turn_id":turn, "event":"turn.delta", "seq":seq+1,
+                            "direction":dir,"data":data
+                        });
+                        let mut line = serde_json::to_vec(&frame)?;
+                        line.push(b'\n');
+                        total += line.len();
+                        ensure(total <= wire::LIMIT, "journal limit")?;
+                        journal.write_all(&line)?;
+                        seq += 1;
+                        Ok(())
+                    })
+                })();
+                let ambiguous =
+                    outcome.is_err() || matches!(outcome, Ok("cancelled" | "timed_out"));
+                let status = if journal.sync_all().is_ok() {
+                    outcome.unwrap_or("failed")
+                } else {
+                    "failed"
+                };
+                drop(writer);
+                hub.finish(&turn, &name, &inc, status, seq, start, ambiguous);
+            });
+            if let Err(e) = spawn {
+                self.finish(
+                    &id,
+                    field(&t, "seat")?,
+                    field(&t, "incarnation")?,
+                    "failed",
+                    0,
+                    Instant::now(),
+                    false,
+                );
+                return Err(e);
+            }
+            Ok(summary(&t))
+        })();
+        if result.is_err() {
+            self.state.lock().unwrap().leave(name);
+        }
+        result
+    }
+
+    fn finish(
+        &self,
+        id: &str,
+        name: &str,
+        inc: &str,
+        status: &str,
+        seq: u64,
+        start: Instant,
+        ambiguous: bool,
+    ) {
+        let mut s = self.state.lock().unwrap();
+        let cancelled = s
+            .cancels
+            .remove(id)
+            .is_some_and(|c| c.load(Ordering::Acquire));
+        let status = if cancelled { "cancelled" } else { status };
+        let t = s.turns.iter_mut().find(|t| t["turn_id"] == id).unwrap();
+        t["seq"] = json!(seq + 1);
+        t["status"] = json!(status);
+        t["duration_ms"] = json!(start.elapsed().as_millis());
+        if ambiguous || cancelled {
+            s.blocked.insert(name.into(), inc.into());
+        }
+        s.event(&format!("turn.{status}"), name, &json!(inc), &json!(id));
+        s.leave(name);
+        if self.persist(&s).is_err() {
+            self.stopping.store(true, Ordering::Release);
+        }
+        drop(s);
+        // Dropping a relay does not kill its persistent child. Stop only this
+        // incarnation after a cancellation or deadline, never a replacement.
+        if matches!(status, "cancelled" | "timed_out") {
+            let _ = self.lifecycle("seat.stop", &json!({"name":name,"incarnation":inc}), false);
+        }
+    }
+    fn watch(&self, id: &str, p: &Value, out: &mut UnixStream, stream: bool) -> Result {
+        let mut next = num(p, "from_seq", 1, u64::MAX)?.max(1);
+        let timeout = num(p, "timeout_ms", 0, 86400000)?;
+        let start = Instant::now();
+        let mut reader = None;
+        let mut line = vec![];
+        loop {
+            let t = summary(self.state.lock().unwrap().find(id)?);
+            if stream {
+                if reader.is_none() {
+                    reader = Some(BufReader::new(owner::input(&self.journal(&t)?)?));
+                }
+                let file = reader.as_mut().unwrap();
+                loop {
+                    let n = Read::by_ref(file)
+                        .take((2 * rpc_call::MAX_LINE) as u64)
+                        .read_until(b'\n', &mut line)?;
+                    if n == 0 {
+                        break;
+                    }
+                    ensure(line.len() <= 2 * rpc_call::MAX_LINE, "invalid journal")?;
+                    if !line.ends_with(b"\n") {
+                        break;
+                    }
+                    let v: Value = serde_json::from_slice(&line)?;
+                    if v["seq"].as_u64().is_some_and(|x| x >= next) {
+                        out.write_all(&line)?;
+                        next = v["seq"].as_u64().unwrap() + 1;
+                    }
+                    line.clear();
+                }
+            }
+            if !active(&t) {
+                let mut last = t;
+                if stream && last["seq"] == 0 {
+                    last["seq"] = json!(1);
+                }
+                if stream {
+                    if last["seq"].as_u64().is_some_and(|seq| seq < next) {
+                        return write_line(out, &json!({"event":"turn.consumed","turn_id":id,"seq":last["seq"]}));
+                    }
+                    last["event"] = json!(format!("turn.{}", field(&last, "status")?));
+                }
+                return write_line(out, &last);
+            }
+            ensure(!disconnected(out)?, "subscriber gone")?;
+            ensure(
+                timeout == 0 || start.elapsed() < Duration::from_millis(timeout),
+                "wait deadline",
+            )?;
+            if self.stopping.load(Ordering::Acquire) {
+                return Err(io::Error::other("daemon stopping"));
+            }
+            thread::sleep(Duration::from_millis(40));
+        }
+    }
+    fn events(&self, p: &Value, out: &mut UnixStream) -> Result {
+        let mut cursor = num(p, "since", 0, u64::MAX)?;
+        while !self.stopping.load(Ordering::Acquire) {
+            if disconnected(out)? {
+                break;
+            }
+            let events: VecDeque<_> = self
+                .state
+                .lock()
+                .unwrap()
+                .events
+                .iter()
+                .filter(|v| v["seq"].as_u64().is_some_and(|n| n > cursor))
+                .cloned()
+                .collect();
+            if let Some(first) = events.front() {
+                ensure(
+                    cursor == 0 || cursor.saturating_add(1) >= first["seq"].as_u64().unwrap(),
+                    "event history expired",
+                )?;
+            }
+            for e in events {
+                let n = e["seq"].as_u64().unwrap();
+                if n <= cursor {
+                    continue;
+                }
+                cursor = n;
+                if p["seat"].is_null() || e["seat"] == p["seat"] {
+                    write_line(out, &e)?;
+                }
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        Ok(())
+    }
+    fn route(self: &Arc<Self>, q: &Value, out: &mut UnixStream) -> Result {
+        let method = field(q, "method")?;
+        let p = &q["params"];
+        let id = || field(p, "turn_id");
+        let result = match method {
+            "daemon.status" => {
+                let s = self.state.lock().unwrap();
+                json!({"pid":std::process::id(),"active_turns":s.cancels.len(),"max_active_seats":self.max,"idle_ttl":self.ttl,"max_turn_ms":self.deadline})
+            }
+            "daemon.stop" => {
+                let until = Instant::now() + Duration::from_millis(num(p, "grace_ms", 0, 300000)?);
+                loop {
+                    let s = self.state.lock().unwrap();
+                    if s.busy.is_empty() {
+                        self.stopping.store(true, Ordering::Release);
+                        break;
+                    }
+                    drop(s);
+                    ensure(Instant::now() < until, "ERR_SEAT_BUSY")?;
+                    thread::sleep(Duration::from_millis(25));
+                }
+                json!({"stopping":true})
+            }
+            "venue.status" => {
+                let mut r = persistent::open()?.report()?;
+                r["active_turns"] = json!(self.state.lock().unwrap().cancels.len());
+                r
+            }
+            "seat.list" => Value::Array(seats()?.into_iter().map(|r| self.decorate(r)).collect()),
+            "seat.status" => {
+                let (dir, mut row) = persistent::current(&persistent::open()?, field(p, "name")?)?;
+                if let Some(inc) = p.get("incarnation") {
+                    ensure(row["incarnation"] == *inc, "stale incarnation")?;
+                }
+                row["denied_hosts"] = json!([]);
+                if let Ok(d) = persistent::runtime(&dir, &row) {
+                    row["denied_hosts"] = json!(proxy::denied(&d));
+                    let st = persistent::status(&d, &row).ok();
+                    owner::annotate(&mut row, &d, st);
+                }
+                self.decorate(row)
+            }
+            "seat.up" | "seat.wake" | "seat.park" | "seat.hibernate" | "seat.stop"
+            | "seat.recover" | "seat.diff" => self.lifecycle(method, p, false)?,
+            "turn.start" => self.start(p)?,
+            "turn.list" => Value::Array(
+                self.state
+                    .lock()
+                    .unwrap()
+                    .turns
+                    .iter()
+                    .filter(|t| {
+                        (p["seat"].is_null() || t["seat"] == p["seat"])
+                            && (p["active"] != true || active(t))
+                    })
+                    .map(summary)
+                    .collect(),
+            ),
+            "turn.status" => summary(self.state.lock().unwrap().find(id()?)?),
+            "turn.cancel" => {
+                let s = self.state.lock().unwrap();
+                s.find(id()?)?;
+                if let Some(c) = s.cancels.get(id()?) {
+                    c.store(true, Ordering::Release);
+                }
+                drop(s);
+                return self.watch(id()?, &json!({"timeout_ms":10000}), out, false);
+            }
+            "turn.subscribe" | "turn.wait" => {
+                return self.watch(id()?, p, out, method == "turn.subscribe")
+            }
+            "events.subscribe" => return self.events(p, out),
+            _ => return Err(io::Error::other("unknown method")),
+        };
+        write_line(out, &result)
+    }
+}
+
+fn endpoint(path: &Path) -> Result {
+    ensure(
+        path.is_absolute() && path.as_os_str().len() < 104 && path.file_name().is_some(),
+        "invalid daemon socket path",
+    )?;
+    owner::private(path.parent().unwrap())
+}
+struct Listener {
+    path: PathBuf,
+    ino: u64,
+    socket: UnixListener,
+}
+impl Drop for Listener {
+    fn drop(&mut self) {
+        if self
+            .path
+            .symlink_metadata()
+            .is_ok_and(|m| m.ino() == self.ino && m.file_type().is_socket())
+        {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+fn bind(path: &Path, home: &Path) -> Result<Listener> {
+    endpoint(path)?;
+    let pin = home.join("listener");
+    if path.try_exists()? || path.is_symlink() {
+        let prev = read(&pin)?;
+        let m = path.symlink_metadata()?;
+        ensure(
+            m.file_type().is_socket()
+                && m.uid() == pomar_local::effective_uid()
+                && prev["ino"] == m.ino()
+                && prev["dev"] == m.dev()
+                && prev["path"] == path.to_string_lossy().as_ref(),
+            "socket occupied",
+        )?;
+        fs::remove_file(path)?;
+    }
+    let socket = UnixListener::bind(path)?;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    let m = path.symlink_metadata()?;
+    let guard = Listener {
+        socket,
+        path: path.into(),
+        ino: m.ino(),
+    };
+    let temp = home.join(persistent::random("socket")?);
+    save(&temp, &json!({"ino":m.ino(),"dev":m.dev(),"path":path}))?;
+    fs::rename(temp, pin)?;
+    guard.socket.set_nonblocking(true)?;
+    Ok(guard)
+}
+fn disconnected(sock: &UnixStream) -> Result<bool> {
+    use std::os::fd::AsRawFd;
+    let mut fd = libc::pollfd {
+        fd: sock.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // SAFETY: one live descriptor. A control connection accepts one request only.
+    let n = unsafe { libc::poll(&mut fd, 1, 0) };
+    if n < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(fd.revents & (libc::POLLHUP | libc::POLLERR) != 0)
+}
+fn connection(hub: Arc<Hub>, mut wire: UnixStream) -> Result {
+    ensure(
+        pomar_local::peer_uid(&wire) == Some(pomar_local::effective_uid()),
+        "peer refused",
+    )?;
+    wire.set_read_timeout(Some(Duration::from_secs(10)))?;
+    wire.set_write_timeout(Some(Duration::from_secs(5)))?;
+    let mut line = Vec::new();
+    BufReader::new((&wire).take((wire::INPUT + 4096) as u64)).read_until(b'\n', &mut line)?;
+    ensure(line.ends_with(b"\n"), "truncated request")?;
+    let request: Value = serde_json::from_slice(&line)?;
+    if let Err(e) = hub.route(&request, &mut wire) {
+        write_line(&mut wire, &json!({"error":e.to_string()}))?;
+    }
+    Ok(())
+}
+fn serve(path: &Path, p: &Value) -> Result {
+    let root = persistent::open()?.root;
+    if path.parent() == Some(root.as_path()) {
+        ensure(
+            path.extension().is_some_and(|e| e == "sock"),
+            "venue listener requires .sock suffix",
+        )?;
+    }
+    let home = root.join(".control");
+    if !home.try_exists()? {
+        owner::mkdir(&home)?;
+    }
+    owner::private(&home)?;
+    let lock = File::open(&home)?;
+    lock.try_lock()
+        .map_err(|_| io::Error::other("daemon already running"))?;
+    let hub = Arc::new(Hub {
+        #[cfg(test)]
+        test_rpc: Mutex::new(None),
+        home,
+        ttl: num(p, "idle_ttl", 0, 31536000)?,
+        max: num(p, "max_active_seats", 128, HISTORY as u64)? as usize,
+        deadline: num(p, "max_turn_ms", 1800000, 86400000)?,
+        state: Mutex::new(State::default()),
+        stopping: AtomicBool::new(false),
+    });
+    ensure(hub.deadline > 0 && hub.max > 0, "invalid daemon limits")?;
+    let listener = bind(path, &hub.home)?;
+    hub.restore(&seats()?)?;
+    owner::signals();
+    let mut tick = Instant::now();
+    let mut clients = vec![];
+    while !hub.stopping.load(Ordering::Acquire) && !owner::stopping() {
+        if tick.elapsed() >= Duration::from_secs(1) && hub.ttl != 0 {
+            hub.park_idle()?;
+            tick = Instant::now();
+        }
+        clients.retain(|t: &thread::JoinHandle<()>| !t.is_finished());
+        match listener.socket.accept() {
+            Ok((wire, _)) if clients.len() < 128 => {
+                let h = hub.clone();
+                clients.push(thread::Builder::new().spawn(move || {
+                    let _ = connection(h, wire);
+                })?);
+            }
+            Ok(_) => (),
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(15))
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => (),
+            Err(e) => return Err(e),
+        }
+    }
+    hub.stopping.store(true, Ordering::Release);
+    for client in clients {
+        let _ = client.join();
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

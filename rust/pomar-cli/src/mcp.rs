@@ -25,6 +25,7 @@ fn specs() -> Vec<Value> {
             "name config",
         ),
         ("seat_up", "Start a stopped seat", "name cred? mode?"),
+        ("seat_recover", "Reconcile an uncertain dead seat owner", "name incarnation"),
         ("seat_status", "Read seat status", "name"),
         (
             "seat_stop",
@@ -62,6 +63,7 @@ fn specs() -> Vec<Value> {
             "Start an offline guest command",
             "config argv timeout? outputs?",
         ),
+        ("ci_recover", "Reconcile an uncertain dead attempt owner", "id"),
         ("ci_wait", "Wait for an attempt to finish", "id"),
         ("ci_result", "Read the signed result", "id"),
     ];
@@ -208,6 +210,9 @@ fn call(name: &str, a: &Value) -> Result<Value> {
             for v in a["argv"].as_array().unwrap() {
                 cmd.arg(v.as_str().unwrap());
             }
+        }
+        "ci_recover" => {
+            cmd.args(["attempt", "recover", id]);
         }
         "ci_wait" => {
             cmd.args(["wait", id]);
@@ -369,7 +374,7 @@ pub fn serve() -> Result {
 }
 #[test]
 fn schema() {
-    assert_eq!(specs().len(), 18);
+    assert_eq!(specs().len(), 20);
     assert!(validate("pomar_session_send", &json!({"name":"demo","data":"y"})).is_err());
     assert!(validate(
         "pomar_cred_put",

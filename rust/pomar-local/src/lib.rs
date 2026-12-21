@@ -91,7 +91,7 @@ pub fn effective_uid() -> u32 {
 /// The uid the kernel recorded for the process at the other end of a Unix
 /// socket when it connected: never anything that process says of itself.
 #[cfg(target_os = "linux")]
-fn peer_uid(stream: &UnixStream) -> Option<u32> {
+pub fn peer_uid(stream: &UnixStream) -> Option<u32> {
     use std::os::fd::AsRawFd;
     const SOL_SOCKET: i32 = 1;
     const SO_PEERCRED: i32 = 17;
@@ -120,7 +120,7 @@ fn peer_uid(stream: &UnixStream) -> Option<u32> {
 }
 
 #[cfg(target_os = "macos")]
-fn peer_uid(stream: &UnixStream) -> Option<u32> {
+pub fn peer_uid(stream: &UnixStream) -> Option<u32> {
     use std::os::fd::AsRawFd;
     const SOL_LOCAL: i32 = 0;
     const LOCAL_PEERCRED: i32 = 1;
@@ -158,7 +158,7 @@ fn peer_uid(stream: &UnixStream) -> Option<u32> {
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn peer_uid(_: &UnixStream) -> Option<u32> {
+pub fn peer_uid(_: &UnixStream) -> Option<u32> {
     None
 }
 

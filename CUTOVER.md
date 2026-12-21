@@ -26,3 +26,22 @@ Use the ad2edfbb25f0cf220573c33149d04e0fc18c2552 dispatch inventory in ARCHITECT
 Run tools/stage-branch.sh from the complete source tree only. Its dry run requires the exact pinned origin/main. Stop on drift. Stage only in a new sibling review worktree and inspect all additions and deletions, especially workflows, notices and distribution tooling. Do not replace running installations. Restore required repository governance files before a merge. Keep outstanding consumers on their frozen baseline until their migration tests pass.
 
 The included LICENSE remains MIT. An open-core business model is a proposal. No new proprietary boundary or license change is introduced. Review third-party notices, bundled assets and any future commercial components independently before distribution.
+
+## Uncertain recovery gate
+
+Run `python3 -B tools/check-mcp.py "$KIT/pomar"` with a validated private
+`POMAR_TEST_TMP_ROOT`. This includes `tools/check-recovery.py` with disposable
+ledger fixtures. Set `POMAR_TEST_OTHER_VOLUME` to a writable test directory
+on another device to exercise the volume refusal where /dev/shm is unavailable.
+Before migration, resolve `venue path too long for Unix domain sockets` by
+choosing a shorter canonical venue. Resolve `seed and venue must share an APFS volume`
+by staging the approved CI seed with the venue or disposable scratch.
+
+For each uncertain record, pause scheduling, inspect `pomar seat status NAME`
+or `pomar attempt get ID`, retain classified diagnostics and verify host
+inactivity independently. Use `pomar seat recover NAME --incarnation INC`
+or `pomar attempt recover ID` only for that record. Preserve the per-object
+`recovered.json`, verify released reservations with `pomar status` and review
+the unclean retained disk or unsigned CI error before retrying work.
+If recovery refuses, keep capacity reserved. Never delete a lock, ledger
+row or VM directory by hand to clear a queue.

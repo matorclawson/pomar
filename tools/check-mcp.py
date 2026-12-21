@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["POMAR_TEST_TMP_ROOT"]) as td:
     p.call("venue","init")
     with MCP(p) as m:
         tools=m.request("tools/list",{})["tools"]
-        require(len(tools)==18 and all(t["inputSchema"]["additionalProperties"] is False for t in tools))
+        require(len(tools)==20 and all(t["inputSchema"]["additionalProperties"] is False for t in tools))
         for params in [dict(env="GEMINI_API_KEY=raw"), dict(env="PATH"),dict(dir=td),dict(secret="x")]:
             try:
                 m.call("cred_put",id="demo",agent="agy",**params)
@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["POMAR_TEST_TMP_ROOT"]) as td:
         m.call("cred_rm",id="demo")
         require(m.call("cred_ls")==[])
         require(m.call("venue_status")["unaccounted"]==0)
-        print("PASS MCP handshake, 18 tools, auth restrictions, metadata and cleanup")
+        print("PASS MCP handshake, 20 tools, auth restrictions, metadata and cleanup")
 
 # Fresh policy, persisted across processes. These checks need no VM.
 with tempfile.TemporaryDirectory(dir=os.environ["POMAR_TEST_TMP_ROOT"]) as td:
@@ -45,7 +45,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["POMAR_TEST_TMP_ROOT"]) as td:
         require(r.returncode != 0 and b"RPC-only venue" in r.stderr)
     with MCP(p) as m:
         listing = {t["name"]: t["inputSchema"] for t in m.request("tools/list", {})["tools"]}
-        require(len(listing) == 16 and "pomar_rpc_call" in listing)
+        require(len(listing) == 18 and "pomar_rpc_call" in listing)
         require(not set(listing).intersection(("pomar_session_send","pomar_session_state")))
         for op in ("seat_up","seat_rotate_cred","seat_switch"):
             require(listing["pomar_"+op]["properties"]["mode"]["enum"] == ["rpc"])
@@ -67,3 +67,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["POMAR_TEST_TMP_ROOT"]) as td:
             if child.poll() is None:
                 child.kill()
     print("PASS CLI deadline with blocked input")
+
+# Exercise both new tools on synthetic rows in fresh private venues.
+subprocess.run([sys.executable, "-B", str(Path(__file__).with_name("check-recovery.py")),
+                sys.argv[1]], check=True)

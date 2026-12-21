@@ -51,6 +51,7 @@ fn turn(name: &str, inc: &str) -> Result<Value> {
     bytes.push(b'\n');
     ensure(bytes.len() <= MAX_LINE, "request too large")?;
     let socket = persistent::rpc_socket(name, inc)?;
+    let _writer = persistent::rpc_writer(socket.parent().unwrap())?;
     let mut stream = pomar_local::dial(&socket, pomar_local::effective_uid()).map_err(io::Error::other)?;
     stream.write_all(&bytes)?;
     response(&mut BufReader::new(stream), &q["id"])
