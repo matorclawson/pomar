@@ -82,6 +82,11 @@ def main():
             try:
                 require(stat.S_IMODE(sock.stat().st_mode) == 0o600)
                 require(call("venue", "status")[0]["unaccounted"] == 0)
+                require(call("venue", "status", "-root", str(root))[0]["unaccounted"] == 0)
+                env["POMAR_SOCKET"] = str(sock)
+                require(call("venue", "status", "-root", str(root))[0]["unaccounted"] == 0)
+                require(call("venue", "status", "--root", str(root))[0]["unaccounted"] == 0)
+                env.pop("POMAR_SOCKET")
                 require(call("seats")[0][0]["phase"] == "running")
                 args = ("turn", "start", name, "--idempotency-key", "demo", "--until-field", "type=result")
                 t = call(*args, data=b'{"id":1}\n')[0]["turn_id"]
@@ -97,6 +102,8 @@ def main():
                 require(call(*args, data=b'{"id":1}\n')[0]["turn_id"] == t)
                 replay = call("turn", "stream", t, "--from-seq", "2")
                 require([x["seq"] for x in replay] == [2, 3, 4])
+                require(call("turn", "stream", t, "--from-seq", "4")[0]["seq"] == 4)
+                require(call("turn", "stream", t, "--from-seq", "5") == [])
                 call("daemon", "stop", "--socket", str(sock))
                 require(proc.wait(timeout=5) == 0 and not sock.exists())
             finally:

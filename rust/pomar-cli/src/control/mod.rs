@@ -574,9 +574,12 @@ impl Hub {
             if !active(&t) {
                 let mut last = t;
                 if stream && last["seq"] == 0 {
-                    last["seq"] = json!(next);
+                    last["seq"] = json!(1);
                 }
                 if stream {
+                    if last["seq"].as_u64().is_some_and(|seq| seq < next) {
+                        return Ok(());
+                    }
                     last["event"] = json!(format!("turn.{}", field(&last, "status")?));
                 }
                 return write_line(out, &last);

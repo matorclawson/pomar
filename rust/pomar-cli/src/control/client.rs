@@ -1,6 +1,10 @@
 use super::*;
 
 pub(crate) fn cli(args: &[&str]) -> Result<bool> {
+    // An explicit root selects the local venue, independently of any daemon.
+    if matches!(args, ["venue", "status", rest @ ..] if rest.contains(&"-root") || rest.contains(&"--root")) {
+        return Ok(false);
+    }
     let lifecycle = matches!(
         args,
         ["seats", ..]
@@ -139,7 +143,7 @@ pub(crate) fn cli(args: &[&str]) -> Result<bool> {
         let n = Read::by_ref(&mut reader)
             .take(36 * 1024 * 1024)
             .read_until(b'\n', &mut buf)?;
-        if n == 0 && method == "events.subscribe" {
+        if n == 0 && matches!(method.as_str(), "events.subscribe" | "turn.subscribe") {
             break;
         }
         ensure(buf.ends_with(b"\n"), "daemon disconnected")?;
