@@ -1,5 +1,103 @@
 use super::*;
 use std::os::fd::AsRawFd;
+use std::sync::mpsc::{self, Receiver, SyncSender};
+
+pub(super) struct Reply {
+    frames: Vec<Value>,
+    expect: Option<u64>,
+    ack: SyncSender<Result<u64>>,
+}
+
+impl Reply {
+    pub(super) fn parse(p: &Value) -> Result<(Self, Receiver<Result<u64>>)> {
+        let expect = p
+            .get("expect_seq")
+            .map(|v| {
+                v.as_u64()
+                    .filter(|n| *n > 0)
+                    .ok_or_else(|| io::Error::other("invalid expected sequence"))
+            })
+            .transpose()?;
+        let frames = match &p["payload"] {
+            Value::Array(a) => a.clone(),
+            v if v.is_object() => vec![v.clone()],
+            _ => return Err(io::Error::other("invalid reply payload")),
+        };
+        ensure((1..=16).contains(&frames.len()), "reply frame limit")?;
+        let mut bytes = 0;
+        for v in &frames {
+            let size = v.to_string().len() + 1;
+            bytes += size;
+            ensure(
+                v.is_object() && size <= rpc_call::MAX_LINE && bytes <= INPUT,
+                "invalid reply frame",
+            )?;
+        }
+        let (ack, rx) = mpsc::sync_channel(1);
+        Ok((
+            Self {
+                frames,
+                expect,
+                ack,
+            },
+            rx,
+        ))
+    }
+}
+
+pub(super) struct Journal<'a> {
+    id: &'a str,
+    sink: &'a mut dyn Write,
+    pub(super) seq: u64,
+    bytes: usize,
+    reserved: usize,
+}
+impl<'a> Journal<'a> {
+    pub(super) fn new(id: &'a str, sink: &'a mut dyn Write) -> Self {
+        Self {
+            id,
+            sink,
+            seq: 0,
+            bytes: 0,
+            reserved: 0,
+        }
+    }
+    fn emit(&mut self, dir: &str, data: &Value) -> Result {
+        let frame = json!({"turn_id":self.id,"event":"turn.delta","seq":self.seq+1,"direction":dir,"data":data});
+        let mut line = serde_json::to_vec(&frame)?;
+        line.push(b'\n');
+        if dir == "out" && self.reserved != 0 {
+            self.reserved -= self.cost(data);
+        }
+        ensure(
+            self.bytes + self.reserved + line.len() <= LIMIT,
+            "journal limit",
+        )?;
+        self.sink.write_all(&line)?;
+        self.bytes += line.len();
+        self.seq += 1;
+        Ok(())
+    }
+    fn admit(&mut self, reply: &Reply) -> Result {
+        ensure(
+            reply.expect.is_none_or(|n| n == self.seq),
+            "stale turn sequence",
+        )?;
+        // Reserve the whole batch before writing. Allow for sequence growth
+        // if inbound deltas arrive between partial writes.
+        let required: usize = reply.frames.iter().map(|v| self.cost(v)).sum();
+        ensure(
+            self.bytes + required <= LIMIT,
+            "reply exceeds journal budget",
+        )?;
+        self.reserved = required;
+        Ok(())
+    }
+    fn cost(&self, v: &Value) -> usize {
+        let envelope=json!({"turn_id":self.id,"event":"turn.delta","seq":u64::MAX,"direction":"out","data":0}).to_string().len();
+        envelope + v.to_string().len()
+    }
+}
 
 pub(super) const LIMIT: usize = 8 * 1024 * 1024;
 pub(super) const INPUT: usize = 1024 * 1024;
@@ -53,6 +151,9 @@ impl End {
         Ok(Self::Field("type".into(), "result".into()))
     }
     fn terminal(&self, v: &Value) -> Option<&'static str> {
+        if v.get("method").is_some() && v.get("id").is_some() {
+            return None;
+        }
         let matched = match self {
             Self::Id(id) => {
                 v.get("id") == Some(id)
@@ -92,11 +193,14 @@ pub(super) fn exchange(
     end: End,
     deadline: Instant,
     cancel: &AtomicBool,
-    mut emit: impl FnMut(&str, &Value) -> Result<()>,
+    replies: Receiver<Reply>,
+    log: &mut Journal<'_>,
 ) -> Result<&'static str> {
     sock.set_nonblocking(true)?;
     let mut buf = Vec::new();
     let mut pending = Vec::new();
+    let mut reply: Option<Reply> = None;
+    let mut initial = true;
     let (mut index, mut sent) = (0, 0);
     loop {
         if cancel.load(Ordering::Acquire) {
@@ -105,6 +209,21 @@ pub(super) fn exchange(
         if Instant::now() >= deadline {
             return Ok("timed_out");
         }
+        if !initial && reply.is_none() {
+            if let Ok(batch) = replies.try_recv() {
+                if let Err(e) = log.admit(&batch) {
+                    let _ = batch.ack.send(Err(e));
+                    continue;
+                }
+                reply = Some(batch);
+                index = 0;
+            }
+        }
+        let input = if initial {
+            input
+        } else {
+            reply.as_ref().map_or(&[][..], |r| r.frames.as_slice())
+        };
         if index < input.len() && pending.is_empty() {
             pending = serde_json::to_vec(&input[index])?;
             pending.push(b'\n');
@@ -138,7 +257,7 @@ pub(super) fn exchange(
             }
             return Err(e);
         }
-        if n == 0 {
+        if n == 0 || cancel.load(Ordering::Acquire) || Instant::now() >= deadline {
             continue;
         }
         if fd.revents & libc::POLLOUT != 0 {
@@ -147,10 +266,16 @@ pub(super) fn exchange(
                 Ok(n) => {
                     sent += n;
                     if sent == pending.len() {
-                        emit("out", &input[index])?;
+                        log.emit("out", &input[index])?;
                         index += 1;
                         pending.clear();
                         sent = 0;
+                        if index == input.len() {
+                            initial = false;
+                            if let Some(batch) = reply.take() {
+                                let _ = batch.ack.send(Ok(log.seq));
+                            }
+                        }
                     }
                 }
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => (),
@@ -174,13 +299,30 @@ pub(super) fn exchange(
                     let v: Value = serde_json::from_slice(&buf)?;
                     ensure(v.is_object(), "object required")?;
                     buf.clear();
-                    emit("in", &v)?;
+                    log.emit("in", &v)?;
                     if let Some(done) = end.terminal(&v) {
-                        ensure(index == input.len(), "early terminal frame")?;
+                        ensure(!initial && reply.is_none(), "early terminal frame")?;
                         return Ok(done);
                     }
                 }
             }
         }
     }
+}
+
+#[test]
+fn journal_budget_is_shared() -> Result {
+    let mut buf = Vec::new();
+    let mut log = Journal::new("test", &mut buf);
+    let (batch, _) = Reply::parse(&json!({"payload":[{},{}]}))?;
+    log.bytes = LIMIT - 1;
+    assert!(log.admit(&batch).is_err());
+    log.bytes = LIMIT - 2 * log.cost(&json!({}));
+    log.admit(&batch)?;
+    assert!(log.emit("in", &json!({})).is_err());
+    log.emit("out", &json!({}))?;
+    log.emit("out", &json!({}))?;
+    assert_eq!(log.reserved, 0);
+    assert!(log.bytes <= LIMIT);
+    Ok(())
 }

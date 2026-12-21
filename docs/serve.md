@@ -42,8 +42,8 @@ A stale default socket after a crash requires restarting the service.
 
 The input is a private file of complete newline-delimited JSON objects. Use
 `--input -` or omit the flag to read stdin until EOF. Never include credentials.
-The client can submit several frames together. A protocol requiring a reply
-before the next request needs separate turns and a host-side adapter.
+The client can submit several frames together. The host adapter can also answer
+a callback on the active stream using a separate control connection.
 
 ```sh
 pomar turn start demo --input "$REQUESTS" --idempotency-key "$REQUEST_ID" \
@@ -65,8 +65,7 @@ reuse a key for different input. There is no queue.
 Explicit selectors are mutually exclusive. The default matches the last input
 ID or, in its absence, `type=result`. ID matching distinguishes string and
 numeric values. The field selector matches one top-level field. A matching
-error response or error result fails the turn. No vendor login, tool approval,
-or dynamic server-request handling is built into this transport.
+error response or error result fails the turn. The caller decides how to handle logins and tool permissions.
 
 ```sh
 pomar turn list --seat demo --active
@@ -83,6 +82,41 @@ terminal sequence receives a `turn.consumed` protocol confirmation; the CLI hide
 command exits zero only for `completed`. A wait deadline ends the observation, leaving execution
 unchanged. The execution deadline defaults to the server maximum (30 minutes,
 configurable up to 24 hours) and starts after admission and boot.
+
+## Reply to an active turn
+
+Keep the subscriber running. For an inbound request at sequence 12, have the
+trusted adapter decide whether and how to answer, then send its response
+through a separate local control connection. This example returns a JSON-RPC
+error to the caller. Use the response shape required by your protocol.
+
+```sh
+printf '%s\n' '{"jsonrpc":"2.0","id":"1","error":{"code":-32000,"message":"Declined"}}' |
+  pomar turn reply "$TURN" --expect-seq 12 --input -
+```
+
+Equivalent daemon request
+
+```json
+{"method":"turn.reply","params":{"turn_id":"t-example","expect_seq":12,"payload":{"jsonrpc":"2.0","id":"1","error":{"code":-32000,"message":"Declined"}}}}
+```
+
+The control client sends 1–16 NDJSON objects, up to 262144 bytes per line
+including newline and 1 MiB total. The daemon accepts an object or array.
+Only the turn owner writes to the existing RPC socket. It checks the optional
+positive sequence against the latest journal entry at batch admission. Use
+this fence whenever multiple watchers can respond. Without it, repeated
+requests may be delivered repeatedly. An intervening event makes an old
+sequence stale. On stale sequence or a pending reply, inspect replay and
+re-evaluate the outstanding callback before acting. Never blindly retry.
+
+Success returns turn_id and the last outbound seq after the frames were
+written and journaled. This does not confirm acceptance by the remote agent.
+Batches are ordered but a disconnect can leave a partial batch delivered.
+All subscribers see outbound deltas. Do not include secrets. Replies share
+the original 8 MiB journal budget and deadline. Completion still requires
+the selected inbound terminal response. A callback with a method and ID
+cannot complete the turn. The server makes no approval decisions.
 
 ## Stop, recover and resume
 
@@ -131,7 +165,7 @@ One NDJSON request per connection, with a method and params object. For example
 Use separate connections for the three examples. Methods include
 `daemon.status`, `daemon.stop`, `venue.status`, `seat.list`, `seat.status`,
 `seat.up`, `seat.wake`, `seat.stop`, `seat.park`, `seat.hibernate`, `seat.recover`,
-`seat.diff`, `turn.start`, `turn.list`, `turn.status`, `turn.wait`, `turn.cancel`,
+`seat.diff`, `turn.start`, `turn.reply`, `turn.list`, `turn.status`, `turn.wait`, `turn.cancel`,
 `turn.subscribe` and `events.subscribe`. Seat methods take `name`. Turn methods
 use `seat` or `turn_id`. Option keys use underscores. The raw diff response
 uses `patch_hex`. The CLI writes the original bytes. Errors use an `error` field.

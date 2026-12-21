@@ -71,6 +71,7 @@ pomar daemon status|stop [--socket PATH]
 pomar seat wake|park|hibernate NAME
 pomar turn start NAME [--input FILE|-] [--auto-wake] [--incarnation INC] [--timeout-ms MS]
     [--idempotency-key KEY] [--expect-id JSON_ID | --until-field KEY=VAL]
+pomar turn reply ID [--expect-seq N] [--input FILE|-]
 pomar turn stream ID [--from-seq N]
 pomar turn wait ID [--timeout-ms MS]
 pomar turn cancel|status ID

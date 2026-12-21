@@ -97,6 +97,37 @@ def main():
                     call("turn", "start", name, data=b'{}\n', fail=True)
                     peer.sendall(b'{"type":"text"}\n{"type":"result"}\n')
                     require(call("turn", "wait", t, "--timeout-ms", "4000")[0]["status"] == "completed")
+                # An inbound request can reuse the original id. Only the
+                # terminal inbound response completes the turn.
+                turn = call("turn", "start", name, data=b'{"id":"1","method":"ask"}\n')[0]["turn_id"]
+                with server.accept()[0] as peer:
+                    peer.settimeout(5)
+                    incoming = peer.makefile("rb")
+                    require(json.loads(incoming.readline())["method"] == "ask")
+                    peer.sendall(b'{"jsonrpc":"2.0","method":"session/request_permission","id":"1"}\n')
+                    with subprocess.Popen([binary, "turn", "stream", turn, "--from-seq", "2"],
+                                          env=env, stdout=subprocess.PIPE, bufsize=0) as watcher:
+                        try:
+                            import select
+                            require(select.select([watcher.stdout], [], [], 5)[0])
+                            frame = json.loads(watcher.stdout.readline())
+                            require(frame["seq"] == 2 and frame["data"]["method"] == "session/request_permission")
+                            reply = ("turn", "reply", turn, "--expect-seq", str(frame["seq"]))
+                            answer = b'{"jsonrpc":"2.0","id":"1","result":{"decision":"decline"}}\n'
+                            require(call(*reply, data=answer)[0]["seq"] == 3)
+                            require(json.loads(incoming.readline()) == json.loads(answer))
+                            call(*reply, data=answer, fail=True)
+                            peer.sendall(b'{"id":"1","result":"done"}\n')
+                            rest = [json.loads(line) for line in watcher.communicate(timeout=5)[0].splitlines()]
+                            require(watcher.returncode == 0 and [x["seq"] for x in rest] == [3, 4, 5])
+                            require(rest[0]["direction"] == "out" and rest[0]["data"] == json.loads(answer))
+                            require(rest[-1]["event"] == "turn.completed")
+                        finally:
+                            if watcher.poll() is None:
+                                watcher.kill()
+                    call("turn", "reply", turn, data=answer, fail=True)
+                    incoming.close()
+                print("PASS same-stream callback, stale reply rejection, ordered replay and terminal fencing")
                 proc.kill()
                 proc.wait(timeout=5)
                 proc = launch()
