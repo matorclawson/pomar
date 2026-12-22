@@ -7,6 +7,9 @@ use std::{
 };
 use venue::Venue;
 mod parse;
+pub(super) fn parsed(text: &str) -> Result<Value> {
+    parse::parse(text)
+}
 
 fn bad() -> io::Error {
     io::Error::other("invalid manifest value")

@@ -9,8 +9,18 @@ shift 3
 cd "$(dirname "$0")/.."
 export COPYFILE_DISABLE=1
 app=0 dmg=0 submit=0 brew=0
-for option in "$@"; do
+source tools/stage-release.sh
+stage=""
+while (($#)); do
+    option=$1
+    shift
     case $option in
+        --stage-dir)
+            [[ $# -gt 0 && -z $stage ]] || exit 2
+            stage=$1
+            shift
+            check_stage "$stage" "$out" "$kit"
+            ;;
         --app) app=1 ;;
         --dmg) app=1; dmg=1 ;;
         --notarize) submit=1 ;;
@@ -39,8 +49,9 @@ mkdir "$out"
 dest="$out/$name"
 mkdir "$dest"
 cp "$kit"/{pomar,pomar-host,guestd,launch} "$dest/"
-cp -R sdk tools docs examples testdata "$dest/"
+cp -R sdk tools docs examples testdata integrations "$dest/"
 cp README.md LICENSE NOTICE DEPS.md THIRD-PARTY.md CARGO-LICENSES.tsv SWIFTPM-LICENSES.tsv ARCHITECT.md CUTOVER.md "$dest/"
+check_attribution "$dest"
 find "$dest" -type d -name __pycache__ -prune -exec rm -rf {} +
 sign(){ sh tools/release-signature.sh "$mode" "$@"; }
 id=io.github.rodriveracom.pomar
@@ -87,6 +98,7 @@ if ((app)); then
     bundle="$out/Pomar.app"
     mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
     cp -R "$dest" "$bundle/Contents/Resources/kit"
+    check_attribution "$bundle/Contents/Resources/kit"
     xcrun swiftc -parse-as-library -O -target arm64-apple-macosx26.0 tools/PomarApp.swift -o "$bundle/Contents/MacOS/Pomar"
     python3 - "$bundle/Contents/Info.plist" <<'PY'
 import plistlib,sys
@@ -146,4 +158,5 @@ meta.update(notarized=sys.argv[3]=="1",kit_manifest_sha256=digest(kit/"SHA256SUM
             app=(d/"Pomar.app").is_dir(),dmg=(d/(kit.name+".dmg")).is_file())
 with (d/"release.json").open("x") as f:json.dump(meta,f,sort_keys=True,indent=2)
 PY
+if [[ -n $stage ]]; then stage_release; fi
 echo 'Package completed. Inspect release.json before distribution.'

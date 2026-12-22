@@ -1,0 +1,28 @@
+schema: pomar.manifest/v1
+venue:
+  path: {venue}
+  rpc_only: true
+defaults:
+  cpus: 2
+  memory_bytes: 2147483648
+  seed: /REPLACE/seed
+  kernel: /REPLACE/kernel.arm64
+  init_ref: "REPLACE_INIT_REF"
+  init_digest: "sha256:REPLACE_INIT_DIGEST"
+  image_ref: "REPLACE_IMAGE_REF"
+  image_digest: "sha256:REPLACE_IMAGE_DIGEST"
+  source_bundle: /REPLACE/source.bundle
+  source_sha: "REPLACE_SOURCE_COMMIT"
+  network_tier: restricted
+harnesses:
+  {agent}: /REPLACE/harness.lock.json
+seats:
+  - name: {seat}
+    agent: {agent}
+    mode: rpc
+    network_tier: restricted
+    extra_hosts: []{credential}
+    mounts:
+      - source: {state}
+        target: /mnt/state
+        mode: rw
