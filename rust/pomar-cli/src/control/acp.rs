@@ -130,6 +130,9 @@ struct Bridge {
     dial: Dial,
     inc: Option<String>,
     checked: bool,
+    // Set when a turn.start outcome could not be confirmed. A fresh request
+    // could repeat a turn the daemon already accepted, so refuse them all.
+    unconfirmed: bool,
 }
 enum Event {
     Input(Result<Option<Value>>),
@@ -233,6 +236,7 @@ impl Bridge {
         Ok(())
     }
     fn start(&mut self, v: &Value) -> Result<String> {
+        ensure(!self.unconfirmed, UNCONFIRMED)?;
         let method = field(v, "method")?;
         self.admit(method)?;
         ensure(!owner::stopping(), "bridge stopping")?;
@@ -269,6 +273,7 @@ impl Bridge {
             }
         }
         let _ = last;
+        self.unconfirmed = true;
         Err(io::Error::other(UNCONFIRMED))
     }
     fn subscribe(&self, turn: &str, tx: SyncSender<Event>) -> Result {
@@ -515,6 +520,7 @@ pub(crate) fn command(args: &[&str]) -> Result {
         dial,
         inc: None,
         checked: false,
+        unconfirmed: false,
     };
     let (tx, rx) = mpsc::sync_channel(8);
     let input = tx.clone();

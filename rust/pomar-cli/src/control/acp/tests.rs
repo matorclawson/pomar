@@ -114,6 +114,7 @@ fn daemon_roundtrip() -> Result {
             dial,
             inc: None,
             checked: false,
+            unconfirmed: false,
         };
         let (tx, rx) = mpsc::sync_channel(8);
         let (out, read) = mpsc::channel();
@@ -265,6 +266,7 @@ fn refusal_before_guest_access() -> Result {
             dial,
             inc: None,
             checked: false,
+            unconfirmed: false,
         };
         let (tx, rx) = mpsc::sync_channel(2);
         pump(
@@ -322,6 +324,7 @@ fn start_bridge(replies: Vec<Option<Value>>) -> (Bridge, Arc<Mutex<Vec<Value>>>)
         dial,
         inc: None,
         checked: false,
+        unconfirmed: false,
     };
     (bridge, seen)
 }
@@ -346,6 +349,13 @@ fn lost_turn_start_acknowledgement_is_reconciled() -> Result {
 #[test]
 fn unconfirmed_turn_start_is_reported_not_forgotten() -> Result {
     let (mut bridge, seen) = start_bridge(vec![None, None, None]);
+    assert_eq!(
+        bridge.start(&prompt()).unwrap_err().to_string(),
+        UNCONFIRMED
+    );
+    assert_eq!(seen.lock().unwrap().len(), 3);
+    // A fresh request must not start another turn while the outcome of the
+    // unconfirmed one is unknown, even if the daemon would now answer.
     assert_eq!(
         bridge.start(&prompt()).unwrap_err().to_string(),
         UNCONFIRMED
