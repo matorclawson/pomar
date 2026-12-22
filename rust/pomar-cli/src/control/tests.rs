@@ -514,6 +514,15 @@ fn unsent_reply_race(at_budget_edge: bool) -> Result {
 
 #[test]
 fn partly_written_reply_fails_turn_but_journals_terminal_frame() -> Result {
+    partly_written_reply(false)
+}
+
+#[test]
+fn partly_written_reply_reservation_does_not_drop_terminal_frame() -> Result {
+    partly_written_reply(true)
+}
+
+fn partly_written_reply(at_budget_edge: bool) -> Result {
     let (local, vendor) = UnixStream::pair()?;
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     let (published, ready) = std::sync::mpsc::channel();
@@ -530,6 +539,16 @@ fn partly_written_reply_fails_turn_but_journals_terminal_frame() -> Result {
     }
     let worker = thread::spawn(move || -> Result<_> {
         let mut sink = Sink(Vec::new(), published);
+        let mut log = wire::Journal::new("t", &mut sink);
+        if at_budget_edge {
+            // The reply's reservation fills the journal: the terminal frame
+            // fits only once the abandoned reply gives it back.
+            let (l1, l2) = (
+                log.line_len(1, "out", &json!({"method":"ask","id":"1"})),
+                log.line_len(2, "in", &json!({"type":"note"})),
+            );
+            log.preload(wire::LIMIT - l1 - l2 - log.cost_of(&json!({"pad":"x".repeat(200000)})));
+        }
         let result = wire::exchange(
             local,
             &[json!({"method":"ask","id":"1"})],
@@ -537,7 +556,7 @@ fn partly_written_reply_fails_turn_but_journals_terminal_frame() -> Result {
             Instant::now() + Duration::from_secs(5),
             &AtomicBool::new(false),
             rx,
-            &mut wire::Journal::new("t", &mut sink),
+            &mut log,
         );
         Ok((result, wire::frames(&sink.0)?))
     });

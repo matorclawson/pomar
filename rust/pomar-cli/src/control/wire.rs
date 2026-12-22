@@ -320,6 +320,11 @@ pub(super) fn exchange(
                         // written, makes the outcome ambiguous: fail the turn,
                         // but keep the peer's frame in the journal if it fits.
                         if initial || (reply.is_some() && (index != 0 || sent != 0)) {
+                            // The reply is abandoned with the turn: drop it
+                            // and its reservation so they cannot crowd out
+                            // the frame being journaled.
+                            drop(reply.take());
+                            log.reserved = 0;
                             let _ = log.emit("in", &v);
                             return Err(io::Error::other("early terminal frame"));
                         }
