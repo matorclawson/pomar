@@ -444,7 +444,7 @@ impl Config {
             let op = if let Some(row) = objects.get(&key) {
                 ensure(
                     row["disk"] == spec["size_mib"].as_u64().ok_or_else(bad)? * venue::MIB
-                        && row["class"] == spec["class"],
+                        && volume_class(row) == spec["class"].as_str().unwrap_or_default(),
                     "immutable volume mismatch",
                 )?;
                 let p = self.root.join("volumes").join(id);
@@ -623,6 +623,12 @@ pub(super) fn command(apply: bool, args: &[&str]) -> Result {
     Ok(())
 }
 
+// Volume records written before Slice 27 omit the class; they were attempt
+// volumes, which is also the manifest default.
+fn volume_class(row: &Value) -> &str {
+    row["class"].as_str().unwrap_or("attempt")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -666,6 +672,13 @@ mod tests {
         }
         assert!(safe_switch(&json!({"phase":"stopped"})).is_ok());
     }
+    #[test]
+    fn legacy_volume_without_class_is_an_attempt_volume() {
+        assert_eq!(volume_class(&json!({"kind":"volume","disk":1})), "attempt");
+        assert_eq!(volume_class(&json!({"class":"cache"})), "cache");
+        assert_eq!(volume_class(&json!({"class":null})), "attempt");
+    }
+
     #[test]
     fn read_only_then_noop() -> Result {
         let root = std::env::temp_dir()
