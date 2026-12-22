@@ -52,23 +52,61 @@ import Testing
 }
 
 @Test func guestShareFlagsFailClosed() throws {
-    let m = DirectoryMount(source: "/unused", destination: "/mnt/data", readOnly: true,
-                           allowGitWrite: false, device: 1, inode: 2)
-    for (line, allowed) in [
-        ("share /mnt/data virtiofs ro,nosuid,nodev,noexec 0 0", true),
-        ("share /mnt/data virtiofs rw,nosuid,nodev,noexec 0 0", false),
-        ("share /mnt/data virtiofs ro,nosuid,nodev 0 0", false),
-        ("share /mnt/data tmpfs ro,nosuid,nodev,noexec 0 0", false),
-        ("share /mnt/other virtiofs ro,nosuid,nodev,noexec 0 0", false)
-    ] {
+    func run(_ script: String, _ line: String) throws -> Bool {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/bin/sh")
-        let script = m.guestCheck.replacingOccurrences(of: "< /proc/mounts", with: "<<'END'\n" + line + "\nEND")
-        proc.arguments = ["-ec", script]
+        proc.arguments = ["-ec", script.replacingOccurrences(of: "< /proc/mounts", with: "<<'END'\n" + line + "\nEND")]
         proc.standardError = FileHandle.nullDevice
         try proc.run()
         proc.waitUntilExit()
-        #expect((proc.terminationStatus == 0) == allowed)
+        return proc.terminationStatus == 0
+    }
+    // The verifier loop is run directly (never the remount) for both modes.
+    for readOnly in [true, false] {
+        let m = DirectoryMount(source: "/unused", destination: "/mnt/data", readOnly: readOnly,
+                               allowGitWrite: false, device: 1, inode: 2)
+        let mode = readOnly ? "ro" : "rw", other = readOnly ? "rw" : "ro"
+        for (line, allowed) in [
+            ("share /mnt/data virtiofs \(mode),nosuid,nodev,noexec 0 0", true),
+            ("share /mnt/data virtiofs \(mode),relatime,nosuid,nodev,noexec 0 0", true),
+            ("share /mnt/data virtiofs \(other),nosuid,nodev,noexec 0 0", false),
+            ("share /mnt/data virtiofs \(mode),nodev,noexec 0 0", false),
+            ("share /mnt/data virtiofs \(mode),nosuid,noexec 0 0", false),
+            ("share /mnt/data virtiofs \(mode),nosuid,nodev 0 0", false),
+            ("share /mnt/data virtiofs \(mode),relatime 0 0", false),
+            ("share /mnt/data tmpfs \(mode),nosuid,nodev,noexec 0 0", false),
+            ("share /mnt/other virtiofs \(mode),nosuid,nodev,noexec 0 0", false)
+        ] {
+            #expect(try run(m.guestVerify, line) == allowed, "\(line)")
+        }
+    }
+}
+
+@Test func writableShareIsRemountedWithAllFlags() throws {
+    let rw = DirectoryMount(source: "/unused", destination: "/mnt/rwdata", readOnly: false,
+                            allowGitWrite: false, device: 1, inode: 2)
+    let ro = DirectoryMount(source: "/unused", destination: "/mnt/rodata", readOnly: true,
+                            allowGitWrite: false, device: 1, inode: 2)
+    #expect(rw.guestRemount == "mount -o remount,rw,nosuid,nodev,noexec \"/mnt/rwdata\" || exit 1")
+    #expect(ro.guestRemount.isEmpty)
+    // Order: presence, then remount, then the verifier re-reads /proc/mounts.
+    let script = rw.guestCheck
+    let present = try #require(script.range(of: "pomar-step=mount"))
+    let remount = try #require(script.range(of: "mount -o remount,rw,nosuid,nodev,noexec"))
+    let verify = try #require(script.range(of: "case ,$opts, in *,rw,*)"))
+    #expect(present.lowerBound < remount.lowerBound && remount.lowerBound < verify.lowerBound)
+    #expect(script.components(separatedBy: "< /proc/mounts").count == 3)
+    // A read-only share is never remounted; its check is only the two reads.
+    #expect(!ro.guestCheck.contains("remount"))
+    // A missing, doubled or non-virtiofs destination fails before the remount.
+    for line in ["share /mnt/other virtiofs rw 0 0", "share /mnt/rwdata tmpfs rw 0 0"] {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/bin/sh")
+        proc.arguments = ["-ec", rw.guestCheck.replacingOccurrences(of: "< /proc/mounts", with: "<<'END'\n" + line + "\nEND")]
+        proc.standardError = FileHandle.nullDevice
+        try proc.run()
+        proc.waitUntilExit()
+        #expect(proc.terminationStatus != 0)
     }
 }
 
