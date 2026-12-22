@@ -264,7 +264,7 @@ impl Hub {
             let mut s = self.state.lock().unwrap();
             ensure(!self.stopping.load(Ordering::Acquire), "daemon stopping")?;
             if automatic {
-                ensure(s.idle(name, self.ttl), "seat active")?;
+                ensure(s.idle(name, p["idle_ttl"].as_u64().unwrap_or(self.ttl)), "seat active")?;
             }
             s.enter(name)?;
         }
@@ -333,8 +333,9 @@ impl Hub {
                 continue;
             }
             s.last.entry(name.into()).or_insert_with(Instant::now);
-            if s.idle(name, self.ttl) {
-                let p = json!({"name":name,"incarnation":r["incarnation"]});
+            let ttl = r["idle_ttl"].as_u64().unwrap_or(self.ttl);
+            if s.idle(name, ttl) {
+                let p = json!({"name":name,"incarnation":r["incarnation"],"idle_ttl":ttl});
                 let hub = self.clone();
                 thread::Builder::new().spawn(move || {
                     let _ = hub.lifecycle("seat.park", &p, true);
@@ -467,13 +468,12 @@ impl Hub {
                 let seq = log.seq;
                 let ambiguous =
                     outcome.is_err() || matches!(outcome, Ok("cancelled" | "timed_out"));
-                let status = if journal.sync_all().is_ok() {
+                let status = if journal.sync_all().is_ok() || matches!(outcome,Ok("timed_out" | "cancelled")) {
                     outcome.unwrap_or("failed")
                 } else {
                     "failed"
                 };
-                drop(writer);
-                hub.finish(&turn, &name, &inc, status, seq, start, ambiguous);
+                hub.finish(&turn, &name, &inc, status, seq, start, ambiguous, Some(writer));
             });
             if let Err(e) = spawn {
                 self.finish(
@@ -484,6 +484,7 @@ impl Hub {
                     0,
                     Instant::now(),
                     false,
+                    None,
                 );
                 return Err(e);
             }
@@ -504,6 +505,7 @@ impl Hub {
         seq: u64,
         start: Instant,
         ambiguous: bool,
+        writer: Option<File>,
     ) {
         let mut s = self.state.lock().unwrap();
         s.replies.remove(id);
@@ -512,24 +514,48 @@ impl Hub {
             .remove(id)
             .is_some_and(|c| c.load(Ordering::Acquire));
         let status = if cancelled { "cancelled" } else { status };
-        let t = s.turns.iter_mut().find(|t| t["turn_id"] == id).unwrap();
-        t["seq"] = json!(seq + 1);
-        t["status"] = json!(status);
-        t["duration_ms"] = json!(start.elapsed().as_millis());
-        if ambiguous || cancelled {
+        let elapsed = start.elapsed().as_millis();
+        let teardown = matches!(status, "cancelled" | "timed_out");
+        if ambiguous || cancelled || teardown {
             s.blocked.insert(name.into(), inc.into());
         }
+        // The turn remains active and owns busy until its specific VM stops.
+        // Do not hold either the hub or venue lock across the owner's wait.
+        let mut outcome = None;
+        if teardown {
+            drop(s);
+            let stopped = (|| -> Result {
+                let (dir, row) = persistent::current(&persistent::open()?, name)?;
+                ensure(row["incarnation"] == inc, "stale incarnation")?;
+                if row["phase"] != "stopped" {
+                    let d = persistent::runtime(&dir, &row)?;
+                    persistent::stop(name, &row, &d)?;
+                }
+                Ok(())
+            })();
+            s = self.state.lock().unwrap();
+            if stopped.is_ok() {
+                s.blocked.remove(name);
+                outcome = Some("stopped");
+                s.event("seat.stopped", name, &json!(inc), &json!(id));
+            } else {
+                outcome = Some("uncertain");
+                s.event("seat.uncertain", name, &json!(inc), &json!(id));
+            }
+        }
+        let t = s.turns.iter_mut().find(|t| t["turn_id"] == id).unwrap();
+        if let Some(value) = outcome {
+            t["teardown"] = json!(value);
+        }
+        t["seq"] = json!(seq + 1);
+        t["status"] = json!(status);
+        t["duration_ms"] = json!(elapsed);
         s.event(&format!("turn.{status}"), name, &json!(inc), &json!(id));
-        s.leave(name);
         if self.persist(&s).is_err() {
             self.stopping.store(true, Ordering::Release);
         }
-        drop(s);
-        // Dropping a relay does not kill its persistent child. Stop only this
-        // incarnation after a cancellation or deadline, never a replacement.
-        if matches!(status, "cancelled" | "timed_out") {
-            let _ = self.lifecycle("seat.stop", &json!({"name":name,"incarnation":inc}), false);
-        }
+        drop(writer);
+        s.leave(name);
     }
     fn watch(&self, id: &str, p: &Value, out: &mut UnixStream, stream: bool) -> Result {
         let mut next = num(p, "from_seq", 1, u64::MAX)?.max(1);
@@ -629,7 +655,7 @@ impl Hub {
         let result = match method {
             "daemon.status" => {
                 let s = self.state.lock().unwrap();
-                json!({"pid":std::process::id(),"active_turns":s.cancels.len(),"max_active_seats":self.max,"idle_ttl":self.ttl,"max_turn_ms":self.deadline})
+                json!({"pid":std::process::id(),"active_turns":s.turns.iter().filter(|t| active(t)).count(),"max_active_seats":self.max,"idle_ttl":self.ttl,"max_turn_ms":self.deadline})
             }
             "daemon.stop" => {
                 let until = Instant::now() + Duration::from_millis(num(p, "grace_ms", 0, 300000)?);
@@ -647,7 +673,7 @@ impl Hub {
             }
             "venue.status" => {
                 let mut r = persistent::open()?.report()?;
-                r["active_turns"] = json!(self.state.lock().unwrap().cancels.len());
+                r["active_turns"] = json!(self.state.lock().unwrap().turns.iter().filter(|t|active(t)).count());
                 r
             }
             "seat.list" => Value::Array(seats()?.into_iter().map(|r| self.decorate(r)).collect()),
@@ -704,7 +730,7 @@ impl Hub {
                     c.store(true, Ordering::Release);
                 }
                 drop(s);
-                return self.watch(id()?, &json!({"timeout_ms":10000}), out, false);
+                return self.watch(id()?, &json!({"timeout_ms":100000}), out, false);
             }
             "turn.subscribe" | "turn.wait" => {
                 return self.watch(id()?, p, out, method == "turn.subscribe")
@@ -800,7 +826,10 @@ fn connection(hub: Arc<Hub>, mut wire: UnixStream) -> Result {
     Ok(())
 }
 fn serve(path: &Path, p: &Value) -> Result {
-    let root = persistent::open()?.root;
+    let venue=persistent::open()?;
+    let policy=venue.policy.clone();
+    let root=venue.root.clone();
+    drop(venue);
     if path.parent() == Some(root.as_path()) {
         ensure(
             path.extension().is_some_and(|e| e == "sock"),
@@ -819,8 +848,8 @@ fn serve(path: &Path, p: &Value) -> Result {
         #[cfg(test)]
         test_rpc: Mutex::new(None),
         home,
-        ttl: num(p, "idle_ttl", 0, 31536000)?,
-        max: num(p, "max_active_seats", 128, HISTORY as u64)? as usize,
+        ttl: num(p, "idle_ttl", num(&policy,"idle_ttl",0,31536000)?, 31536000)?,
+        max: num(p, "max_active_seats", num(&policy,"max_active_seats",128,HISTORY as u64)?, HISTORY as u64)? as usize,
         deadline: num(p, "max_turn_ms", 1800000, 86400000)?,
         state: Mutex::new(State::default()),
         stopping: AtomicBool::new(false),
@@ -832,7 +861,7 @@ fn serve(path: &Path, p: &Value) -> Result {
     let mut tick = Instant::now();
     let mut clients = vec![];
     while !hub.stopping.load(Ordering::Acquire) && !owner::stopping() {
-        if tick.elapsed() >= Duration::from_secs(1) && hub.ttl != 0 {
+        if tick.elapsed() >= Duration::from_secs(1) {
             hub.park_idle()?;
             tick = Instant::now();
         }

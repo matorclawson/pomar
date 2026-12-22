@@ -85,3 +85,8 @@ pomar harness fetch VENDOR --version VERSION --store DIR --source-sha256 HEX
 pomar harness sync --store DIR
 pomar harness verify --lock FILE
 pomar harness profile --lock FILE --template PROFILE --out NEW_PROFILE
+
+Declarative provisioning (offline, no VM start)
+  pomar plan -f pomar.yaml [--json]
+  pomar apply -f pomar.yaml [--json]
+  See docs/manifest.md for pinned inputs, network tiers and stopped-seat switches.

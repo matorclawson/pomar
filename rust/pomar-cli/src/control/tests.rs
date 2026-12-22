@@ -270,12 +270,20 @@ fn control_roundtrip() -> Result {
     *h.test_rpc.lock().unwrap() = Some(a);
     let second = call(&h, "turn.start", json!({"seat":"test","payload":{}}))?;
     let query = json!({"turn_id":second["turn_id"]});
-    call(&h, "turn.cancel", query.clone())?;
-    assert_eq!(call(&h, "turn.wait", query)?["status"], "cancelled");
-    for i in 0..2 {
-        if i == 1 {
+    let mut cancelling = request(&h, "turn.cancel", query.clone())?;
+    let mut pending = query;
+    for i in 0..3 {
+        if i > 0 {
             fs::remove_file(d.join("stop"))?;
             persistent::open()?.put(&row)?;
+        }
+        let (_sock, _peer) = UnixStream::pair()?;
+        if i == 1 {
+            *h.test_rpc.lock().unwrap() = Some(_sock);
+            let task = call(&h, "turn.start", json!({"seat":"test","payload":{},"timeout_ms":150}))?;
+            pending = json!({"turn_id":task["turn_id"]});
+        }
+        if i == 2 {
             h.state
                 .lock()
                 .unwrap()
@@ -288,11 +296,20 @@ fn control_roundtrip() -> Result {
             ensure(Instant::now() < until, "no stop")?;
             thread::sleep(Duration::from_millis(10));
         }
+        if i < 2 {
+            assert_eq!(call(&h, "turn.status",pending.clone())?["status"],"running");
+            assert_eq!(call(&h,"seat.stop",json!({"name":"test"}))?["error"],"ERR_SEAT_BUSY");
+        }
         let mut stopped = row.clone();
         stopped["phase"] = json!("stopped");
         stopped["clean"] = json!(true);
         persistent::open()?.put(&stopped)?;
-        let expected = if i == 0 {
+        let expected = if i < 2 {
+            let result = call(&h,"turn.wait",pending.clone())?;
+            assert_eq!(result["teardown"],"stopped");
+            assert_eq!(result["status"], if i==0 {"cancelled"} else {"timed_out"});
+            if i==0 {assert_eq!(next(&mut cancelling)?["status"],"cancelled");}
+
             "seat.stopped"
         } else {
             "seat.parked"
@@ -303,6 +320,17 @@ fn control_roundtrip() -> Result {
             }
         }
     }
+    // A stale incarnation must report uncertainty and leave its replacement alone.
+    fs::remove_file(d.join("stop"))?;
+    persistent::open()?.put(&row)?;
+    {
+        let mut s=h.state.lock().unwrap();
+        s.enter("test")?;
+        s.turns.push_back(json!({"turn_id":"late","status":"running","seat":"test","incarnation":"i-old"}));
+    }
+    h.finish("late","test","i-old","timed_out",0,Instant::now(),true,None);
+    assert_eq!(h.state.lock().unwrap().find("late")?["teardown"],"uncertain");
+    assert!(!d.join("stop").exists());
     h.stopping.store(true, Ordering::Release);
     Ok(())
 }

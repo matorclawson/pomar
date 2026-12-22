@@ -395,6 +395,11 @@ pub(crate) fn validate_profile(o: &Value) -> Result {
         "agent",
         "allowedHosts",
     ];
+    // Older owners reject this extra field rather than enabling unrestricted
+    // module fetches when handed a declaratively provisioned profile.
+    if o["strictModuleProxy"] == true {
+        keys.push("strictModuleProxy");
+    }
     if agent != "codex" {
         keys.push("agentVersion")
     }
@@ -460,6 +465,7 @@ pub(crate) fn config(d: &Path, mut o: Value, keep: bool) -> Result<(Value, Vec<S
     }
     let hash = o["baseSHA256"].take();
     o.as_object_mut().unwrap().remove("allowedHosts");
+    o.as_object_mut().unwrap().remove("strictModuleProxy");
     o.as_object_mut().unwrap().remove("baseSHA256");
     Ok((
         json!({"options":o,"baseSHA256":hash,"scratchRoot":d,"disposable":true,"keepFailedScratch":keep,"guestd":guest,"launcher":launch,"launcherSHA256":launcher_sha}),
@@ -625,7 +631,8 @@ pub fn drive(
         let (cloned, copied) = copy_store(Path::new(field(&o, "store")?), &d.join("store"), 0)?;
         cfg["boot"] = json!({"start":start,"seed_check":seed_ns,"store_clone":boot::now()?-store,"cloned":cloned,"copied":copied,"mode":if full{2}else if sealed{1}else{0}});
         unchanged(Path::new(field(&o, "base")?), &base, &m)?;
-        let _proxy = proxy::start(d, hosts)?;
+        let strict = o["strictModuleProxy"] == true;
+        let _proxy = proxy::start(d, hosts, strict)?;
         let mut cmd = Command::new(kit()?.join("pomar-host"));
         cmd.args([
             if retained.is_some() {

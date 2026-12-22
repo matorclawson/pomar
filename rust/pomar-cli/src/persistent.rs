@@ -20,7 +20,7 @@ fn root() -> Result<PathBuf> {
 pub(crate) fn open() -> Result<Venue> {
     Venue::open(&root()?)
 }
-fn name(s: &str) -> Result {
+pub(super) fn name(s: &str) -> Result {
     ensure(
         valid(s) && s.len() <= 32 && s == s.to_ascii_lowercase(),
         "invalid seat name",
@@ -49,7 +49,7 @@ pub fn disk(dir: &Path, r: &Value) -> Result {
         "workspace missing or replaced",
     )
 }
-fn validate(o: &Value) -> Result {
+pub(super) fn validate(o: &Value) -> Result {
     ensure(
         matches!(o["cpus"].as_u64(), Some(1..=4))
             && matches!(o["memoryBytes"].as_u64(), Some(536870912..=8589934592)),
@@ -78,10 +78,15 @@ fn create(id: &str, file: &str) -> Result<Value> {
     let mut profile = o.clone();
     profile.as_object_mut().unwrap().remove("baseSealSHA256");
     owner::config(&path, profile, false)?;
-    let (mut base, _) = owner::seed(Some(&path), &o)?;
+    let (base, _) = owner::seed(Some(&path), &o)?;
+    create_locked(&open()?,id,&o,base,&Value::Null)
+}
+
+// The caller validates inputs and holds the same ledger lock through publication.
+pub(super) fn create_locked(v:&Venue,id:&str,o:&Value,mut base:File,binding:&Value)->Result<Value>{
+    let path=v.object("seat",id)?;
     let bytes = base.metadata()?.len();
     ensure(bytes > 0, "empty base")?;
-    let v = open()?;
     let parent = v.root.join("retained");
     if !parent.try_exists()? {
         owner::mkdir(&parent)?
@@ -129,6 +134,9 @@ fn create(id: &str, file: &str) -> Result<Value> {
         row["session"] = json!(random("s")?);
         row["environment"] = json!(format!("seat-{id}"));
         row["phase"] = json!("stopped");
+        if let Some(map) = binding.as_object() {
+            for (k,val) in map { row[k]=val.clone(); }
+        }
         File::open(&path)?.sync_all()
     })();
     if let Err(e) = result {
@@ -137,7 +145,7 @@ fn create(id: &str, file: &str) -> Result<Value> {
     }
     v.finish(row)
 }
-fn load(v: &Venue, id: &str) -> Result<(PathBuf, Value)> {
+pub(super) fn load(v: &Venue, id: &str) -> Result<(PathBuf, Value)> {
     name(id)?;
     let dir = v.object("seat", id)?;
     let r = v.item("seat", id)?;
@@ -155,7 +163,7 @@ fn load(v: &Venue, id: &str) -> Result<(PathBuf, Value)> {
     )?;
     Ok((dir, r))
 }
-fn profile(dir: &Path, r: &Value) -> Result<Value> {
+pub(super) fn profile(dir: &Path, r: &Value) -> Result<Value> {
     disk(dir, r)?;
     let p = dir.join(
         r["profile_file"]
@@ -224,7 +232,7 @@ pub(super) fn current(v: &Venue, id: &str) -> Result<(PathBuf, Value)> {
     }
     Ok((dir, r))
 }
-fn preflight(dir: &Path) -> Result {
+pub(super) fn preflight(dir: &Path) -> Result {
     venue::sockets(&dir.join("i-0123456789abcdef"), true)
 }
 fn up(id: &str, prior: &Value, binding: Value) -> Result<Value> {

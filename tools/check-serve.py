@@ -136,6 +136,29 @@ def main():
                 require([x["seq"] for x in replay] == [2, 3, 4])
                 require(call("turn", "stream", t, "--from-seq", "4")[0]["seq"] == 4)
                 require(call("turn", "stream", t, "--from-seq", "5") == [])
+                timed = call("turn", "start", name, "--timeout-ms", "300",
+                             data=b'{"id":88,"method":"quiet"}\n')[0]["turn_id"]
+                with server.accept()[0] as peer:
+                    peer.settimeout(4)
+                    require(peer.recv(4096))
+                    for _ in range(200):
+                        if (runtime / "stop").exists():
+                            break
+                        time.sleep(.02)
+                    require((runtime / "stop").exists())
+                    require(call("turn", "status", timed)[0]["status"] == "running")
+                    require(call("seat", "status", name)[0]["active_turn_id"] == timed)
+                    call("turn", "start", name, data=b'{}\n', fail=True)
+                    pending = root / "ledger/pending"
+                    pending.write_text(json.dumps(dict(row, phase="stopped", clean=True)))
+                    pending.replace(root / "ledger/seat-demo")
+                    waited = subprocess.run([binary, "turn", "wait", timed, "--timeout-ms", "4000"],
+                                            capture_output=True, env=env, timeout=6)
+                    require(waited.returncode != 0)
+                    result = json.loads(waited.stdout)
+                    require(result["status"] == "timed_out" and result["teardown"] == "stopped")
+                    require(call("seat", "status", name)[0]["phase"] == "stopped")
+                    print("PASS deadline held seat busy until owner acknowledged stop")
                 call("daemon", "stop", "--socket", str(sock))
                 require(proc.wait(timeout=5) == 0 and not sock.exists())
             finally:
