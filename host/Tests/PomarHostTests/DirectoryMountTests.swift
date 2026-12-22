@@ -1,4 +1,5 @@
 import Foundation
+import Containerization
 import Testing
 @testable import PomarHostCore
 
@@ -139,4 +140,21 @@ import Testing
         try DirectoryMount.validate([share(real + "/state")], home: home, protected: roots)
     }
     try DirectoryMount.validate([share(real)], home: home, protected: [])
+}
+
+@Test func sysAdminIsScopedToTheShareCheckExec() throws {
+    let caps = try #require(AgentEnvironment.RustTrial.commandCapabilities(for: "share-check"))
+    #expect(caps.effective.contains(.sysAdmin) && caps.permitted.contains(.sysAdmin)
+            && caps.bounding.contains(.sysAdmin))
+    // Never inheritable or ambient, so nothing the check starts can keep it.
+    #expect(!caps.inheritable.contains(.sysAdmin) && !caps.ambient.contains(.sysAdmin))
+    // Everything else the default set grants is unchanged.
+    let base = LinuxCapabilities.defaultOCICapabilities
+    #expect(caps.effective.filter { $0 != .sysAdmin } == base.effective)
+    // Every other command the host runs through this helper keeps the default.
+    for name in ["ci-setup", "ci-cancel", "retained-prepare", "agent-setup", "trial-prepare",
+                 "trial-ready", "trial-stop", "trial-health-0", "trial-health-7", "share-check-2",
+                 "Share-check", "", "trial-supervisor"] {
+        #expect(AgentEnvironment.RustTrial.commandCapabilities(for: name) == nil, "\(name)")
+    }
 }

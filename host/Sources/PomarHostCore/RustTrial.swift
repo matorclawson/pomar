@@ -315,6 +315,19 @@ extension AgentEnvironment {
         }
 
         @discardableResult
+        // Apple's default exec capabilities exclude CAP_SYS_ADMIN, so the guest root
+        // share-check cannot remount a writable share. Grant it to that one
+        // short-lived command and to no other exec: the supervisor that launches
+        // the agent and every later command keep the default set.
+        static func commandCapabilities(for name: String) -> LinuxCapabilities? {
+            guard name == "share-check" else { return nil }
+            var caps = LinuxCapabilities.defaultOCICapabilities
+            caps.bounding.append(.sysAdmin)
+            caps.effective.append(.sysAdmin)
+            caps.permitted.append(.sysAdmin)
+            return caps
+        }
+
         func command(_ vm: LinuxContainer, _ name: String, _ script: String, timeout: Int64 = 25) async throws -> Bool {
             let capture = TrialDiagnostic()
             var code = -1
@@ -322,6 +335,7 @@ extension AgentEnvironment {
                 let job = try await vm.exec(name) { config in
                     config.arguments = ["/bin/sh", "-ec", script]
                     config.stderr = capture
+                    if let caps = Self.commandCapabilities(for: name) { config.capabilities = caps }
                 }
                 do {
                     try await job.start()
