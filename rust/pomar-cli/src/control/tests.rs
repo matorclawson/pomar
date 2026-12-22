@@ -552,6 +552,25 @@ fn partly_written_reply_reservation_does_not_drop_terminal_frame() -> Result {
 
 fn partly_written_reply(at_budget_edge: bool) -> Result {
     let (local, vendor) = UnixStream::pair()?;
+    // Some Linux defaults accept the entire 200 KB payload in one write.
+    // Force backpressure on this fixture only, independent of host tuning.
+    {
+        use std::os::fd::AsRawFd;
+        let size: libc::c_int = 8192;
+        // SAFETY: local is live and size is a correctly sized integer.
+        let rc = unsafe {
+            libc::setsockopt(
+                local.as_raw_fd(),
+                libc::SOL_SOCKET,
+                libc::SO_SNDBUF,
+                std::ptr::from_ref(&size).cast(),
+                std::mem::size_of_val(&size) as libc::socklen_t,
+            )
+        };
+        if rc != 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     let (published, ready) = std::sync::mpsc::channel();
     struct Sink(Vec<u8>, std::sync::mpsc::Sender<()>);
