@@ -511,3 +511,47 @@ fn unsent_reply_race(at_budget_edge: bool) -> Result {
     assert_eq!(failure.unwrap_err().to_string(), "turn already ended");
     Ok(())
 }
+
+#[test]
+fn partly_written_reply_fails_turn_but_journals_terminal_frame() -> Result {
+    let (local, vendor) = UnixStream::pair()?;
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let (published, ready) = std::sync::mpsc::channel();
+    struct Sink(Vec<u8>, std::sync::mpsc::Sender<()>);
+    impl Write for Sink {
+        fn write(&mut self, b: &[u8]) -> Result<usize> {
+            self.0.extend_from_slice(b);
+            self.1.send(()).unwrap();
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> Result {
+            Ok(())
+        }
+    }
+    let worker = thread::spawn(move || -> Result<_> {
+        let mut sink = Sink(Vec::new(), published);
+        let result = wire::exchange(
+            local,
+            &[json!({"method":"ask","id":"1"})],
+            wire::End::Id(json!("1")),
+            Instant::now() + Duration::from_secs(5),
+            &AtomicBool::new(false),
+            rx,
+            &mut wire::Journal::new("t", &mut sink),
+        );
+        Ok((result, wire::frames(&sink.0)?))
+    });
+    ready.recv_timeout(Duration::from_secs(2)).unwrap();
+    // The peer never reads, so the first frame of this reply stays partial.
+    let (reply, ack) = wire::Reply::parse(&json!({"payload":{"pad":"x".repeat(200000)}}))?;
+    tx.send(reply).unwrap();
+    let mut vendor = vendor;
+    write_line(&mut vendor, &json!({"type":"note"}))?;
+    ready.recv_timeout(Duration::from_secs(2)).unwrap();
+    write_line(&mut vendor, &json!({"id":"1","result":"done"}))?;
+    let (result, frames) = worker.join().unwrap()?;
+    assert_eq!(result.unwrap_err().to_string(), "early terminal frame");
+    assert_eq!(frames.last().unwrap()["data"]["result"], "done");
+    assert!(ack.recv_timeout(Duration::from_secs(2)).is_err());
+    Ok(())
+}

@@ -316,13 +316,18 @@ pub(super) fn exchange(
                     buf.clear();
                     let done = end.terminal(&v);
                     if done.is_some() {
-                        ensure(!initial, "early terminal frame")?;
+                        // An initial frame still unsent, or a reply partly
+                        // written, makes the outcome ambiguous: fail the turn,
+                        // but keep the peer's frame in the journal if it fits.
+                        if initial || (reply.is_some() && (index != 0 || sent != 0)) {
+                            let _ = log.emit("in", &v);
+                            return Err(io::Error::other("early terminal frame"));
+                        }
                         if let Some(batch) = reply.take() {
                             // A reply that lost the race and wrote no bytes
                             // fails by itself, and gives back its journal
                             // reservation before the terminal frame is
                             // journaled. The terminal result stands.
-                            ensure(index == 0 && sent == 0, "early terminal frame")?;
                             log.reserved = 0;
                             let _ = batch.ack.send(Err(io::Error::other("turn already ended")));
                         }
