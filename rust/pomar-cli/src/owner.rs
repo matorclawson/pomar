@@ -510,6 +510,7 @@ fn classified(d: &Path) -> Option<Value> {
             "trial-ready",
             "trial-stop",
             "trial-health",
+            "share-check",
         ]
         .contains(&stage)
             && [

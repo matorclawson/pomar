@@ -290,10 +290,6 @@ impl Config {
                     "invalid OCI digest",
                 )?;
             }
-            ensure(
-                serde_json::to_vec(&o)?.len() <= 65536,
-                "generated profile too large",
-            )?;
             if let Some(m) = x.get("mounts") {
                 let mounts = shares::resolve(m, &root, seed, false)?;
                 if mounts != json!([]) {
@@ -303,6 +299,12 @@ impl Config {
             if let Some(c) = x.get("cdp") {
                 o["cdp"] = cdp::check(c)?;
             }
+            // The seat reader refuses a profile over 64 KiB, so bound the whole
+            // profile after mounts and cdp are inserted.
+            ensure(
+                serde_json::to_vec(&o)?.len() <= 65536,
+                "generated profile too large",
+            )?;
             persistent::validate(&o)?;
             owner::validate_profile(&o)?;
             owner::input(path(field(&o, "kernel")?)?)?;

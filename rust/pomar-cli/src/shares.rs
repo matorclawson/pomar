@@ -64,6 +64,39 @@ fn scan(dir: &Path, device: u64, git: bool, depth: usize, left: &mut usize) -> R
     Ok(())
 }
 
+// The production Pomar state the owner policy already protects: both the
+// configured spelling and the canonical one, even when the root is missing.
+fn production(p: &Path, home: &Path, zeo_root: Option<&std::ffi::OsStr>) -> Result {
+    let mut roots = vec![
+        home.join(".pomar"),
+        home.join(".local/state/pomar"),
+        home.join("Library/Application Support/Pomar"),
+    ];
+    if let Some(z) = zeo_root.filter(|z| !z.is_empty()) {
+        roots.push(PathBuf::from(z).join("state/pomar"));
+    }
+    for r in roots {
+        ensure(
+            r.is_absolute() && !owner::overlap(p, &r),
+            "share overlaps production state",
+        )?;
+        let mut q = r.as_path();
+        while !q.try_exists()? {
+            q = q
+                .parent()
+                .ok_or_else(|| io::Error::other("invalid production root"))?
+        }
+        let resolved = q
+            .canonicalize()?
+            .join(r.strip_prefix(q).map_err(io::Error::other)?);
+        ensure(
+            !owner::overlap(p, &resolved),
+            "share overlaps production state",
+        )?;
+    }
+    Ok(())
+}
+
 fn eligible(p: &Path, home: &Path, venue: &Path, seed: &Path, git: bool) -> Result<fs::Metadata> {
     let s = p.to_str().ok_or_else(bad)?;
     ensure(
@@ -120,6 +153,7 @@ fn eligible(p: &Path, home: &Path, venue: &Path, seed: &Path, git: bool) -> Resu
         !owner::overlap(p, &home.join(".local/state/pomar")),
         "protected home state",
     )?;
+    production(p, home, std::env::var_os("ZEO_ROOT").as_deref())?;
     clean(p)?;
     for a in p.ancestors().take_while(|a| a.parent().is_some()) {
         for name in owner::MARKERS
@@ -313,4 +347,29 @@ fn directory_policy() -> Result {
     owner::mkdir(&data)?;
     assert!(resolve(&pinned, &venue, &seed, true).is_err());
     fs::remove_dir_all(root)
+}
+
+#[test]
+fn directory_policy_protects_production_state() -> Result {
+    let home = PathBuf::from(std::env::var_os("HOME").ok_or_else(bad)?).canonicalize()?;
+    let zeo = home.join(persistent::random("zeo-root")?);
+    let state = zeo.join("state/pomar");
+    let z = Some(zeo.as_os_str());
+    // A missing production root is still protected, and so is anything
+    // inside or around it.
+    for p in [&zeo, &state, &state.join("venue"), &zeo.join("state")] {
+        assert!(production(p, &home, z).is_err(), "{}", p.display());
+    }
+    assert!(production(&zeo.join("work"), &home, z).is_ok());
+    assert!(production(&home.join(".pomar/x"), &home, None).is_err());
+    assert!(production(&home.join("Library/Application Support/Pomar"), &home, None).is_err());
+    // The canonical spelling of an aliased root is protected too.
+    let real = home.join(persistent::random("zeo-real")?);
+    owner::mkdir(&real)?;
+    owner::mkdir(&real.join("state"))?;
+    std::os::unix::fs::symlink(&real, &zeo)?;
+    assert!(production(&real.join("state/pomar/venue"), &home, z).is_err());
+    fs::remove_file(&zeo)?;
+    fs::remove_dir_all(&real)?;
+    Ok(())
 }

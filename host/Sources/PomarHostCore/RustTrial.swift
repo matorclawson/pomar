@@ -254,8 +254,24 @@ extension AgentEnvironment {
                     protected.append(try Self.physical(path, allowMissing: true))
                 }
             }
+            protected += try Self.productionRoots(home: home, environment: env)
             try DirectoryMount.validate(mounts, home: home, protected: protected)
             return mounts
+        }
+
+        // The production Pomar state the owner policy already protects, in
+        // its configured and canonical spellings, even when it is missing.
+        static func productionRoots(home: String, environment: [String: String]) throws -> [String] {
+            var roots = [home + "/.pomar", home + "/.local/state/pomar",
+                         home + "/Library/Application Support/Pomar"]
+            if let z = environment["ZEO_ROOT"], !z.isEmpty { roots.append(z + "/state/pomar") }
+            var all = [String]()
+            for root in roots {
+                guard root.hasPrefix("/") else { throw CocoaError(.fileReadNoPermission) }
+                all.append(root)
+                all.append(try physical(root, allowMissing: true))
+            }
+            return all
         }
 
         func reserve() throws {

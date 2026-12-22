@@ -71,3 +71,34 @@ import Testing
         #expect((proc.terminationStatus == 0) == allowed)
     }
 }
+
+@Test func shareAdmissionRejectsProductionState() throws {
+    let fm = FileManager.default
+    let home = fm.homeDirectoryForCurrentUser.resolvingSymlinksInPath().path
+    let zeo = home + "/pomar-zeo-" + UUID().uuidString
+    let real = home + "/pomar-real-" + UUID().uuidString
+    try fm.createDirectory(atPath: real + "/state", withIntermediateDirectories: true)
+    try fm.createSymbolicLink(atPath: zeo, withDestinationPath: real)
+    defer { try? fm.removeItem(atPath: zeo); try? fm.removeItem(atPath: real) }
+    let roots = try AgentEnvironment.RustTrial.productionRoots(home: home, environment: ["ZEO_ROOT": zeo])
+    // Both the configured and the canonical spelling of a missing root.
+    #expect(roots.contains(zeo + "/state/pomar"))
+    #expect(roots.contains(real + "/state/pomar"))
+    #expect(roots.contains(home + "/.pomar"))
+    let attributes = try fm.attributesOfItem(atPath: real)
+    let device = try #require(attributes[.systemNumber] as? NSNumber)
+    let inode = try #require(attributes[.systemFileNumber] as? NSNumber)
+    func share(_ p: String) -> DirectoryMount {
+        DirectoryMount(source: p, destination: "/mnt/data", readOnly: true, allowGitWrite: false,
+                       device: device.uint64Value, inode: inode.uint64Value)
+    }
+    try fm.createDirectory(atPath: real + "/state/pomar", withIntermediateDirectories: false,
+                           attributes: [.posixPermissions: 0o700])
+    #expect(throws: (any Error).self) {
+        try DirectoryMount.validate([share(real + "/state/pomar")], home: home, protected: roots)
+    }
+    #expect(throws: (any Error).self) {
+        try DirectoryMount.validate([share(real + "/state")], home: home, protected: roots)
+    }
+    try DirectoryMount.validate([share(real)], home: home, protected: [])
+}
