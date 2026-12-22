@@ -6,6 +6,7 @@ const MAX: usize = rpc_call::MAX_LINE;
 const DIRTY: &str = "workspace has uncommitted changes; inspect diff or recreate seat";
 const STOPPED: &str = "seat stopped; start it or enable --auto-wake";
 const RESTART: &str = "seat requires restart";
+const UNCONFIRMED: &str = "turn start unconfirmed; the turn may still be running";
 const CANCEL: &str = "cancellation unconfirmed; inspect seat status";
 const BAD: &str = "invalid ACP or daemon frame";
 fn bad() -> io::Error {
@@ -247,12 +248,28 @@ impl Bridge {
                 .ok_or_else(bad)?;
             p["timeout_ms"] = json!(limit.min(60000));
         }
-        let t = self.call("turn.start", p)?;
-        ensure(
-            t["incarnation"] == self.inc.as_deref().unwrap() && t["seat"] == self.opts.seat,
-            BAD,
-        )?;
-        Ok(field(&t, "turn_id")?.into())
+        // The daemon starts the turn before it answers. Name the request so a lost
+        // or late acknowledgement can be reconciled: the same key returns the
+        // original turn instead of starting another.
+        p["idempotency_key"] = json!(persistent::random("acp")?);
+        let mut last = None;
+        for _ in 0..3 {
+            match self.call("turn.start", p.clone()) {
+                Ok(t) => {
+                    ensure(
+                        t["incarnation"] == self.inc.as_deref().unwrap()
+                            && t["seat"] == self.opts.seat,
+                        BAD,
+                    )?;
+                    return Ok(field(&t, "turn_id")?.into());
+                }
+                // A deliberate rejection started nothing.
+                Err(e) if e.to_string() == "daemon rejected request" => return Err(e),
+                Err(e) => last = Some(e),
+            }
+        }
+        let _ = last;
+        Err(io::Error::other(UNCONFIRMED))
     }
     fn subscribe(&self, turn: &str, tx: SyncSender<Event>) -> Result {
         let mut r = self.open(
@@ -450,6 +467,7 @@ impl Bridge {
                         DIRTY
                         | STOPPED
                         | RESTART
+                        | UNCONFIRMED
                         | "RPC-only venue required"
                         | "running pinned RPC seat required" => &s,
                         _ => "cannot start pinned turn; check daemon and seat",

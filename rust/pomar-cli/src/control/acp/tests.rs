@@ -280,3 +280,84 @@ fn refusal_before_guest_access() -> Result {
     }
     Ok(())
 }
+
+// Fake daemon: every method is answered except turn.start, whose behaviour
+// is chosen per attempt (None drops the connection after reading the request).
+fn start_bridge(replies: Vec<Option<Value>>) -> (Bridge, Arc<Mutex<Vec<Value>>>) {
+    let inc = "i-0123456789abcdef";
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let script = Arc::new(Mutex::new(replies.into_iter()));
+    let log = seen.clone();
+    let dial: Dial = Arc::new(move || {
+        let (a, b) = UnixStream::pair()?;
+        let (script, log) = (script.clone(), log.clone());
+        thread::spawn(move || -> Result {
+            let mut r = BufReader::new(b);
+            let q = frame(&mut r, MAX * 2)?.unwrap();
+            let out = r.get_mut();
+            match q["method"].as_str().unwrap() {
+                "venue.status" => write_line(out, &json!({"rpc_only":true})),
+                "seat.status" => write_line(
+                    out,
+                    &json!({"id":"test","phase":"running","mode":"rpc","incarnation":inc,"requires_restart":false}),
+                ),
+                "turn.start" => {
+                    log.lock().unwrap().push(q["params"].clone());
+                    match script.lock().unwrap().next().flatten() {
+                        Some(reply) => write_line(out, &reply),
+                        None => Ok(()),
+                    }
+                }
+                other => panic!("unexpected {other}"),
+            }
+        });
+        Ok(a)
+    });
+    let bridge = Bridge {
+        opts: Options {
+            seat: "test".into(),
+            dirty: true,
+            ..Default::default()
+        },
+        dial,
+        inc: None,
+        checked: false,
+    };
+    (bridge, seen)
+}
+fn prompt() -> Value {
+    json!({"jsonrpc":"2.0","id":1,"method":"session/prompt","params":{}})
+}
+const STARTED: fn() -> Value =
+    || json!({"turn_id":"t-1","seat":"test","incarnation":"i-0123456789abcdef"});
+
+#[test]
+fn lost_turn_start_acknowledgement_is_reconciled() -> Result {
+    let (mut bridge, seen) = start_bridge(vec![None, Some(STARTED())]);
+    assert_eq!(bridge.start(&prompt())?, "t-1");
+    let calls = seen.lock().unwrap();
+    assert_eq!(calls.len(), 2);
+    let key = calls[0]["idempotency_key"].as_str().unwrap();
+    assert!(!key.is_empty());
+    assert_eq!(calls[1]["idempotency_key"], key);
+    Ok(())
+}
+
+#[test]
+fn unconfirmed_turn_start_is_reported_not_forgotten() -> Result {
+    let (mut bridge, seen) = start_bridge(vec![None, None, None]);
+    assert_eq!(
+        bridge.start(&prompt()).unwrap_err().to_string(),
+        UNCONFIRMED
+    );
+    assert_eq!(seen.lock().unwrap().len(), 3);
+    Ok(())
+}
+
+#[test]
+fn rejected_turn_start_is_not_retried() -> Result {
+    let (mut bridge, seen) = start_bridge(vec![Some(json!({"error":"seat busy"}))]);
+    assert!(bridge.start(&prompt()).is_err());
+    assert_eq!(seen.lock().unwrap().len(), 1);
+    Ok(())
+}
