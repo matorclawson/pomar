@@ -17,10 +17,14 @@ public struct DirectoryMount: Codable, Sendable, Equatable {
     var flags: [String] { [readOnly ? "ro" : "rw", "nosuid", "nodev", "noexec"] }
 
     // Only the validated slug and fixed flags are interpolated.
-    var guestCheck: String {
+    //
+    // Apple's guest mount applies nosuid, nodev and noexec to a read-only
+    // virtiofs share but not to a writable one (live canary, Containerization
+    // 0.45.0). The check runs as guest root before the worker starts, so a
+    // writable share is remounted with all three flags and then re-read.
+    var guestVerify: String {
         let checks = flags.map { "case ,$opts, in *,\($0),*) ;; *) exit 1 ;; esac" }.joined(separator: "\n")
         return """
-        echo pomar-step=mount >&2
         seen=0
         while read -r src dst fs opts rest; do
             [ "$dst" = "\(destination)" ] || continue
@@ -30,6 +34,27 @@ public struct DirectoryMount: Codable, Sendable, Equatable {
         done < /proc/mounts
         [ "$seen" = 1 ] || exit 1
         """
+    }
+
+    // Empty for a read-only share, which Apple already mounts with the flags.
+    var guestRemount: String {
+        readOnly ? "" : "mount -o remount,rw,nosuid,nodev,noexec \"\(destination)\" || exit 1"
+    }
+
+    var guestCheck: String {
+        // A share that is missing, doubled or not virtiofs fails before any remount.
+        let present = """
+        seen=0
+        while read -r src dst fs opts rest; do
+            [ "$dst" = "\(destination)" ] || continue
+            [ "$fs" = virtiofs ] && [ "$seen" = 0 ] || exit 1
+            seen=1
+        done < /proc/mounts
+        [ "$seen" = 1 ] || exit 1
+        """
+        return (["echo pomar-step=mount >&2", present]
+            + (readOnly ? [] : ["echo pomar-step=remount >&2", guestRemount])
+            + [guestVerify]).joined(separator: "\n")
     }
 
     private static var denied: CocoaError { CocoaError(.fileReadNoPermission) }

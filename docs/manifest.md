@@ -159,6 +159,21 @@ the boot at share-check. The flags confer no UID mapping. Verify access as
 the guest worker. Changes to bindings follow stopped-seat switching. Removing
 a mount preserves the host directory. CI and disposable trials reject shares.
 
+Apple's guest mount applies nosuid, nodev and noexec to a read-only share
+only; a live canary on Containerization 0.45.0 showed a writable share as
+`rw,relatime`. The share-check therefore runs as guest root before the
+worker starts, remounts a writable share with `rw,nosuid,nodev,noexec` and
+re-reads /proc/mounts, and aborts the boot unless the mode and all three
+flags are present. Nothing is relaxed. Read-only shares are not remounted.
+
+Mounted files are not protected by their host permissions. Apple VirtioFS
+maps guest file operations to the host owner, so the guest sees every file as
+uid 0 and gid 0, and a 0600 host file inside a mounted folder was readable by
+guest UID 1000 in the same canary. The whole mounted tree is exposed
+according to its ro or rw mode, and only that mode and the mount flags
+limit what the worker can do. Share only a directory you are willing to
+expose in full.
+
 CDP is host-adapter metadata in the private profile. It never creates a
 listener, browser session, guest network interface or proxy exception.
 Use http, https, ws or wss, an exact allowlisted DNS name or IP and a port
