@@ -240,7 +240,26 @@ extension AgentEnvironment {
         static let guestSHA = "32ee78bb5de2517600001bb327760b8e0ca94d10389b83c1d3e4585407cb64b2"
 
         // Only the two already authorized owner proxy listeners may preexist.
+        func checkedShares() throws -> [DirectoryMount] {
+            let mounts = options.mounts ?? []
+            if mounts.isEmpty { return [] }
+            let env = ProcessInfo.processInfo.environment
+            guard !disposable, ci == nil, options.requireRetainedDisk == true,
+                  let home = env["HOME"], let venue = env["POMAR_VENUE"],
+                  !venue.isEmpty else { throw CocoaError(.fileReadNoPermission) }
+            let seed = (options.base as NSString).deletingLastPathComponent
+            var protected = [venue, seed, options.directory, home + "/.local/state/pomar"]
+            for key in ["POMAR_HOME", "POMAR_ROOT", "POMAR_SESSION_ROOT", "POMAR_AGENT_ROOT", "POMAR_STORE"] {
+                if let path = env[key], !path.isEmpty {
+                    protected.append(try Self.physical(path, allowMissing: true))
+                }
+            }
+            try DirectoryMount.validate(mounts, home: home, protected: protected)
+            return mounts
+        }
+
         func reserve() throws {
+            _ = try checkedShares()
             guard (credentialID == nil) == (credentialDigest == nil),
                   (!disposable && ci == nil) || (credentialID == nil && rpc != true)
             else { throw CocoaError(.fileReadNoPermission) }

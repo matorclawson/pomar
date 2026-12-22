@@ -107,8 +107,53 @@ seats:
         assert invoke("apply")["changes"] == 1
         assert json.loads(ledger.read_bytes())["idle_ttl"] == 60
         assert invoke("plan")["changes"] == 0
-        manifest.write_text(alpha + "    mounts: []\n")
-        invoke("apply", fail=True)
+        with tempfile.TemporaryDirectory(prefix="pomar-share-", dir=Path.home().resolve()) as source:
+            share = Path(source)
+            share.chmod(0o700)
+            mounted = text + f"""    mounts:
+      - source: {share}
+        target: /mnt/data
+    cdp:
+      endpoint: "ws://127.0.0.1:9222/path@ok"
+      allowed_hosts: ["127.0.0.1"]
+"""
+            manifest.write_text(mounted)
+            plan = invoke("plan")
+            assert plan["actions"][-1]["mounts"][0]["readOnly"]
+            assert invoke("apply")["changes"] == 1
+            profile = json.loads(mirror.read_bytes())
+            assert profile["cdp"]["endpoint"].endswith("/path@ok")
+            assert "127.0.0.1" not in profile["allowedHosts"]
+            assert invoke("plan")["changes"] == 0
+            result = subprocess.run([binary, "run", "--config", mirror, "--", "/bin/true"],
+                                    env=dict(os.environ, POMAR_VENUE=str(root)),
+                                    capture_output=True, timeout=5)
+            assert result.returncode and b"CI rejects directory shares" in result.stderr
+            rw = mounted.replace("target: /mnt/data", "name: data\n        mode: rw")
+            manifest.write_text(rw)
+            assert invoke("plan")["actions"][-1]["action"] == "seat.switch"
+            prior = ledger.read_bytes()
+            ledger.write_text(json.dumps(dict(json.loads(prior), phase="running")))
+            snap = snapshot()
+            invoke("apply", fail=True)
+            assert snapshot() == snap
+            ledger.write_bytes(prior)
+            assert invoke("apply")["changes"] == 1
+            assert not json.loads(mirror.read_bytes())["mounts"][0]["readOnly"]
+            assert invoke("apply")["changes"] == 0
+            for bad in ["user@127.0.0.1", "127.0.0.1@evil.example", "other.example", "127%2e0.0.1"]:
+                manifest.write_text(mounted.replace("//127.0.0.1", "//" + bad))
+                invoke("plan", fail=True)
+            manifest.write_text(alpha + f"    mounts:\n      - hostPath: {share}\n        name: data\n")
+            assert invoke("apply")["changes"] == 1
+            assert invoke("plan")["changes"] == 0
+            (share / ".ssh").mkdir()
+            invoke("apply", fail=True)
+            manifest.write_text(alpha)
+            assert invoke("apply")["changes"] == 1
+            assert "mounts" not in json.loads(mirror.read_bytes())
+            assert disk.stat().st_ino == inode
+            print("PASS ACL, both schemas, mount add/change/remove, active fence, CDP and CI refusal")
         manifest.write_text(text)
         manifest.chmod(0o666)
         invoke("apply", fail=True)

@@ -3,6 +3,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ $(uname -sm) == 'Darwin arm64' ]] || { echo 'Requires macOS on Apple Silicon' >&2; exit 2; }
+if [[ -z ${DEVELOPER_DIR+x} && -d /Applications/Xcode.app/Contents/Developer &&
+      $(xcode-select -p 2>/dev/null) == /Library/Developer/CommandLineTools ]]; then
+    export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+fi
 out=${1:?New absolute output directory required}
 [[ "$out" == /* && ! -e "$out" && ! -L "$out" ]] || exit 2
 umask 077

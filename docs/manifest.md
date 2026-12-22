@@ -114,5 +114,56 @@ unknown fields and excessive nesting fail. The alpha spelling uses
 with the same venue, defaults and harness pins. It accepts seat harness
 antigravity (agy), claude or codex, network.tier, network.extraAllowHosts,
 and idleTtlSecs. Per-seat TTL overrides the daemon default, including zero.
-Mounts are reserved for Slice 28. Per-task ephemeralClone true is refused.
+See the share policy below. Per-task ephemeralClone true is refused.
 Use disposable jobs for fresh workspaces. Retained seats preserve work.
+
+## Retained directory shares and host browser metadata
+
+A retained seat may request both features independently. This example belongs
+under one seat in either schema. Replace the absolute path with a dedicated
+directory owned by your login. Review the source, destination and mode in
+`pomar plan` before applying.
+
+```yaml
+    mounts:
+      - source: /Users/alex/pomar-data
+        target: /mnt/data
+        mode: ro
+    cdp:
+      endpoint: "http://127.0.0.1:9222"
+      allowed_hosts: ["127.0.0.1"]
+```
+
+Up to eight shares are allowed. Use exactly one of source or hostPath, and
+either target or name (data expands to /mnt/data). Names match
+`[a-z0-9][a-z0-9_-]{0,31}`. Source trees must be disjoint, even for identical
+modes. Supply an existing canonical directory below HOME or below a named
+/Volumes disk. The root cannot be group or world writable. The ACL excludes
+system, shared, temporary, credential and Pomar state locations, Git hooks,
+aliases via symlinks, hard-linked files, special files and device crossings.
+Each scan is limited to 100,000 entries and 64 directory levels. Check the
+whole tree for other secrets before sharing. Use a separate export directory.
+
+Read-only is the default. Explicit rw grants the guest direct access to
+modify host data, subject to filesystem permissions. A writable Git tree
+requires allow_git_write true on the mount. Existing .git/hooks always
+causes rejection, including with that flag. A writer can create new files
+including hooks after admission. Never run host code from an untrusted share.
+Keep sources and ancestors stable and exclusive during boot and use. Apple
+accepts paths, so checks cannot lock the entire tree against concurrent changes.
+
+Profiles pin device and inode. Rust checks again on seat activation and Swift
+checks before attachment and VM creation. A guest probe requires virtiofs,
+the requested mode, nosuid, nodev and noexec before launch. A mismatch aborts
+the boot at share-check. The flags confer no UID mapping. Verify access as
+the guest worker. Changes to bindings follow stopped-seat switching. Removing
+a mount preserves the host directory. CI and disposable trials reject shares.
+
+CDP is host-adapter metadata in the private profile. It never creates a
+listener, browser session, guest network interface or proxy exception.
+Use http, https, ws or wss, an exact allowlisted DNS name or IP and a port
+from 1 through 65535. Bracket IPv6 in both fields. No wildcards, userinfo,
+escaped authorities, backslashes, unspecified or link-local IPs. A literal
+@ after the authority is ordinary path/query data. Keep credentials out of
+URLs. Adapters must enforce their own resolved-address and redirect policy
+at connection time. The plan suppresses the endpoint.

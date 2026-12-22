@@ -16,7 +16,7 @@ const ENV: &[&str] = &[
     "POMAR_AGENT_ROOT",
     "POMAR_STORE",
 ];
-const MARKERS: &[&str] = &[
+pub(super) const MARKERS: &[&str] = &[
     "sessions.sock",
     "sessions",
     "seats",
@@ -41,7 +41,7 @@ pub fn private(p: &Path) -> Result {
         "expected canonical private 0700 directory",
     )
 }
-fn overlap(a: &Path, b: &Path) -> bool {
+pub(super) fn overlap(a: &Path, b: &Path) -> bool {
     let a = PathBuf::from(a.to_string_lossy().to_lowercase());
     let b = PathBuf::from(b.to_string_lossy().to_lowercase());
     a.starts_with(&b) || b.starts_with(&a)
@@ -397,6 +397,11 @@ pub(crate) fn validate_profile(o: &Value) -> Result {
     ];
     // Older owners reject this extra field rather than enabling unrestricted
     // module fetches when handed a declaratively provisioned profile.
+    for key in ["mounts", "cdp"] {
+        if o.get(key).is_some() {
+            keys.push(key);
+        }
+    }
     if o["strictModuleProxy"] == true {
         keys.push("strictModuleProxy");
     }
@@ -412,6 +417,11 @@ pub(crate) fn validate_profile(o: &Value) -> Result {
 }
 pub(crate) fn config(d: &Path, mut o: Value, keep: bool) -> Result<(Value, Vec<String>)> {
     let bin = kit()?;
+    if o.get("mounts").is_some() || o.get("cdp").is_some() {
+        let root = PathBuf::from(env::var_os("POMAR_VENUE")
+            .ok_or_else(|| io::Error::other("retained venue required"))?);
+        shares::verify(&o, &root)?;
+    }
     let mut names = vec![];
     for v in o["allowedHosts"]
         .as_array()
@@ -464,6 +474,7 @@ pub(crate) fn config(d: &Path, mut o: Value, keep: bool) -> Result<(Value, Vec<S
         o[k] = json!(d.join(v))
     }
     let hash = o["baseSHA256"].take();
+    o.as_object_mut().unwrap().remove("cdp");
     o.as_object_mut().unwrap().remove("allowedHosts");
     o.as_object_mut().unwrap().remove("strictModuleProxy");
     o.as_object_mut().unwrap().remove("baseSHA256");
@@ -568,6 +579,10 @@ pub fn drive(
     retained: Option<&Value>,
     safe: &mut bool,
 ) -> Result {
+    ensure(
+        retained.is_some() || (o.get("mounts").is_none() && o.get("cdp").is_none()),
+        "shares and CDP require retained seat",
+    )?;
     let start = boot::now()?;
     signals();
     if retained.is_none() {

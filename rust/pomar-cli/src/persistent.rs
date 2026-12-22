@@ -246,6 +246,7 @@ fn up(id: &str, prior: &Value, binding: Value) -> Result<Value> {
     r.as_object_mut().unwrap().remove("disk_headroom");
     vault::check(&v, &r)?;
     let o = profile(&dir, &r)?;
+    shares::verify(&o, &v.root)?;
     v.admit(
         o["cpus"].as_u64().unwrap(),
         o["memoryBytes"].as_u64().unwrap(),

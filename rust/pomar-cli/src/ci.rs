@@ -254,6 +254,10 @@ fn start(file: &str, args: &[&str]) -> Result {
     let root = venue()?.root;
     venue::ci_sockets(&root)?;
     let mut o = read(Path::new(file))?;
+    ensure(
+        o.get("mounts").is_none_or(|m| m == &json!([])),
+        "CI rejects directory shares",
+    )?;
     venue::clone_volume(&owner::input(Path::new(field(&o, "base")?))?, &root)?;
     let keep = [
         "cpus",

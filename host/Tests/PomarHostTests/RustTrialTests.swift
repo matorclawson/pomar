@@ -14,6 +14,10 @@ import Testing
     #expect(throws: (any Error).self) { try config(o, disposable: false).reserve() }
     o.requireRetainedDisk = true
     #expect(throws: (any Error).self) { try config(o, disposable: true).reserve() }
+    o.mounts = [DirectoryMount(source: "/unused", destination: "/mnt/data", readOnly: true,
+                               allowGitWrite: false, device: 0, inode: 0)]
+    #expect(throws: (any Error).self) { try config(o, disposable: true).checkedShares() }
+    #expect(!AgentEnvironment.validVM(o, trial: true))
     #expect(AgentEnvironment.RustTrial.health.contains("go.ready"))
     #expect(AgentEnvironment.RustTrial.health.contains("egress.ready"))
     #expect(!AgentEnvironment.RustTrial.health.contains("/pomar/go.ready"))

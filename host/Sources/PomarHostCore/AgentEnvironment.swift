@@ -25,6 +25,7 @@ public enum AgentEnvironment {
         }
     }
     public struct Options: Codable, Sendable {
+        public var mounts: [DirectoryMount]? = nil
         public var requireRetainedDisk: Bool? = nil
         public var seatLaunch: SeatLaunch? = nil
         public var environment: String
@@ -163,6 +164,7 @@ public enum AgentEnvironment {
     public static func valid(_ o: Options) -> Bool { validVM(o, trial: false) }
 
     static func validVM(_ o: Options, trial: Bool, retained: Bool = false) -> Bool {
+        guard retained || (o.mounts ?? []).isEmpty else { return false }
         let diskDir = retained ? (o.directory as NSString).deletingLastPathComponent : o.directory
         if retained && (trial || o.requireRetainedDisk != true || o.directory != diskDir + "/" + o.incarnation) { return false }
         let id: (String) -> Bool = { s in
@@ -195,7 +197,7 @@ public enum AgentEnvironment {
     }
 
     /// Source is installed once. Restarts retain Git changes, Codex home and
-    /// the root-owned broker journal. No host directory is mounted.
+    /// the root-owned broker journal. Retained shares are separate from the broker.
     // Only install the selected payload. A tar member cannot pick the destination.
     static let installAgy = """
         mkdir -p /opt/pomar-agy/bin /pomar/job/.gemini/antigravity-cli
@@ -331,6 +333,10 @@ public enum AgentEnvironment {
                     config.interfaces = []; config.dns = Helper.noResolver
                     // Let the runtime mount the private relay directory before guest exec.
                     config.mounts.append(RustTrial.runtimeMount)
+                    for share in try trial.checkedShares() {
+                        config.mounts.append(Containerization.Mount.share(
+                            source: share.source, destination: share.destination, options: share.flags))
+                    }
                     if trial.credentialID != nil { config.mounts.append(RustTrial.credentialMount) }
                     config.sockets = trial.ci != nil ? [] : [
                         UnixSocketConfiguration(source: URL(fileURLWithPath: trial.rpc == true ? "/run/pomar-rpc.sock" : RustTrial.agentSocket),
@@ -344,6 +350,7 @@ public enum AgentEnvironment {
             ownedContainer = container
             stage = "create-vm"
             safeToRemove = false
+            _ = try trial.checkedShares()
             try await container.create(); try await container.start()
             times["vz_create_start"] = RustTrial.now() - vmStart
         } catch {
@@ -370,6 +377,10 @@ public enum AgentEnvironment {
             } else {
                 let setupStart = RustTrial.now()
                 if !trial.disposable {
+                    let checks = (o.mounts ?? []).map { $0.guestCheck }
+                    if !checks.isEmpty {
+                        try await trial.command(container, "share-check", checks.joined(separator: "\n"))
+                    }
                     try await trial.command(container, "retained-prepare", Self.retainedPrepare)
                 }
                 try await container.copyIn(from: URL(fileURLWithPath: o.codexArchive), to: URL(fileURLWithPath: "/pomar/codex-package.tar.gz"), mode: 0o600)
