@@ -498,6 +498,10 @@ impl Bridge {
                     return Err(bad());
                 }
             };
+            // A permission answered after its turn ended.
+            if response(&q) && self.claude.as_mut().is_some_and(|c| c.late(&q)) {
+                continue;
+            }
             if q["jsonrpc"] != "2.0"
                 || !q["method"].is_string()
                 || q.get("id").is_some_and(|k| !id(k))

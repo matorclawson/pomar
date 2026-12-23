@@ -8,7 +8,8 @@ pub(super) struct Claude {
     session: Option<String>,
     // Permission requests awaiting the client, with the tool input to echo back.
     asked: BTreeMap<String, Value>,
-    withdrawn: BTreeSet<String>,
+    // Requests no longer open, whose late answers are ignored. Oldest first.
+    withdrawn: Vec<String>,
 }
 pub(super) enum Request {
     Local(Value),
@@ -74,7 +75,9 @@ impl Claude {
             }
             Some("session/new") => error(key, -32602, "one session per bridge"),
             Some("session/prompt") => {
-                if self.session.as_deref() != q["params"]["sessionId"].as_str() {
+                if self.session.is_none()
+                    || self.session.as_deref() != q["params"]["sessionId"].as_str()
+                {
                     error(key, -32602, "unknown session")
                 } else if let Some(c) = content(&q["params"]["prompt"]) {
                     return Ok(Request::Turn(
@@ -153,14 +156,17 @@ impl Claude {
             Some("control_cancel_request") => {
                 let id = field(v, "request_id")?;
                 if self.asked.remove(id).is_some() {
-                    self.withdrawn.insert(id.into());
+                    self.retire(id.into());
                     out.push(Out::Withdraw(id.into()));
                 }
             }
             Some("result") => {
-                self.asked.clear();
+                for id in std::mem::take(&mut self.asked).into_keys() {
+                    self.retire(id);
+                }
+                // A turn limit is a failed turn here, as it is to the daemon,
+                // so no caller takes its partial work for a finished one.
                 let stop = match (v["subtype"].as_str(), v["stop_reason"].as_str()) {
-                    (Some("error_max_turns"), _) => Some("max_turn_requests"),
                     _ if v["is_error"] != false => None,
                     (_, Some("max_tokens")) => Some("max_tokens"),
                     (_, Some("refusal")) => Some("refusal"),
@@ -168,6 +174,9 @@ impl Claude {
                 };
                 out.push(Out::Done(match stop {
                     Some(s) => ok(key, json!({"stopReason":s})),
+                    None if v["subtype"] == "error_max_turns" => {
+                        error(key, -32001, "guest turn limit reached")
+                    }
                     None => error(key, -32001, "guest turn failed"),
                 }));
             }
@@ -175,11 +184,22 @@ impl Claude {
         }
         Ok(out)
     }
+    fn retire(&mut self, id: String) {
+        if self.withdrawn.len() >= 64 {
+            self.withdrawn.remove(0);
+        }
+        self.withdrawn.push(id);
+    }
+    // True once for the late answer to a retired request.
+    pub(super) fn late(&mut self, v: &Value) -> bool {
+        let at = self.withdrawn.iter().position(|id| v["id"] == id.as_str());
+        at.map(|i| self.withdrawn.remove(i)).is_some()
+    }
     // The client's answer to a permission request. Anything but an explicit
     // allow denies. None: the guest had already withdrawn the request.
     pub(super) fn answer(&mut self, v: &Value) -> Result<Option<Value>> {
         let id = v["id"].as_str().ok_or_else(bad)?;
-        if self.withdrawn.remove(id) {
+        if self.late(v) {
             return Ok(None);
         }
         let input = self.asked.remove(id).ok_or_else(bad)?;

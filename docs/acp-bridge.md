@@ -11,7 +11,9 @@ The bridge answers `initialize` and `session/new` itself and sends each
 `session/prompt` to the seat's `claude` process as stream-json. Text, thinking,
 tool calls and permission requests come back as ACP updates. Permission options
 are allow once or reject once. One bridge offers one session; `session/load`
-and other methods are refused. A new bridge on a running seat continues the
+and other methods are refused. A turn that hits Claude's turn limit is an
+error, not a stop reason. An answer to a permission request that arrives after
+its turn ended is ignored. A new bridge on a running seat continues the
 same guest conversation. Prompts accept text and resource links. The frame
 shapes come from a host build of claude 2.1.357; a live guest turn with this
 adapter has not been qualified.

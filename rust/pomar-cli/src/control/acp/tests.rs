@@ -512,6 +512,10 @@ fn claude_bridge_roundtrip() -> Result {
     let client = tx.clone();
     let send = move |v: Value| client.send(Event::Input(Ok(Some(v)))).map_err(|_| bad());
     send(json!({"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}))?;
+    // A prompt before any session reaches no turn.
+    send(
+        json!({"jsonrpc":"2.0","id":9,"method":"session/prompt","params":{"prompt":[{"type":"text","text":"early"}]}}),
+    )?;
     send(json!({"jsonrpc":"2.0","id":1,"method":"session/new","params":{"mcpServers":[]}}))?;
     let close = tx.clone();
     let mut last = Value::Null;
@@ -528,10 +532,61 @@ fn claude_bridge_roundtrip() -> Result {
     })?;
     assert_eq!(last["result"]["stopReason"], "end_turn");
     let seen = seen.lock().unwrap();
+    assert_eq!(
+        seen.iter().filter(|q| q["method"] == "turn.start").count(),
+        1
+    );
     let sent = |m: &str| seen.iter().find(|q| q["method"] == m).unwrap()["params"].clone();
     assert_eq!(sent("turn.start")["until_field"], "type=result");
     let reply = sent("turn.reply");
     assert_eq!(reply["payload"]["response"]["request_id"], id);
     assert!(reply.get("expect_seq").is_none());
+    Ok(())
+}
+
+#[test]
+fn claude_prompt_needs_a_session() -> Result {
+    let mut c = claude::Claude::default();
+    let prompt =
+        json!({"id":2,"method":"session/prompt","params":{"prompt":[{"type":"text","text":"hi"}]}});
+    let claude::Request::Local(answer) = c.request(&prompt)? else {
+        panic!("a prompt ran without a session");
+    };
+    assert_eq!(answer["error"]["message"], "unknown session");
+    Ok(())
+}
+
+#[test]
+fn claude_late_permission_answer_is_ignored() -> Result {
+    let ask = &recorded("allow")[1];
+    let late = json!({"jsonrpc":"2.0","id":ask["request_id"],"result":{}});
+    let done = json!({"type":"result","subtype":"success","is_error":false});
+    // Answered during the next turn, and between turns.
+    for between in [false, true] {
+        let mut c = claude_session()?;
+        c.inbound(ask, &json!(2))?;
+        c.inbound(&done, &json!(2))?;
+        if between {
+            assert!(c.late(&late));
+            assert!(!c.late(&late), "only once");
+        } else {
+            assert!(c.answer(&late)?.is_none());
+        }
+        assert_eq!(names(&c.inbound(&done, &json!(3))?), ["end_turn"]);
+    }
+    Ok(())
+}
+
+#[test]
+fn claude_turn_limit_fails_on_both_surfaces() -> Result {
+    let limit = json!({"type":"result","subtype":"error_max_turns","is_error":true,"stop_reason":"tool_use"});
+    let end = super::super::wire::End::parse(&json!({"until_field":"type=result"}), &[])?;
+    assert_eq!(end.terminal(&limit), Some("failed"));
+    let mut c = claude_session()?;
+    let out = c.inbound(&limit, &json!(2))?;
+    let claude::Out::Done(answer) = &out[0] else {
+        panic!("no answer");
+    };
+    assert_eq!(answer["error"]["message"], "guest turn limit reached");
     Ok(())
 }
