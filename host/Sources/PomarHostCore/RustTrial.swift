@@ -240,7 +240,42 @@ extension AgentEnvironment {
         static let guestSHA = "32ee78bb5de2517600001bb327760b8e0ca94d10389b83c1d3e4585407cb64b2"
 
         // Only the two already authorized owner proxy listeners may preexist.
+        func checkedShares() throws -> [DirectoryMount] {
+            let mounts = options.mounts ?? []
+            if mounts.isEmpty { return [] }
+            let env = ProcessInfo.processInfo.environment
+            guard !disposable, ci == nil, options.requireRetainedDisk == true,
+                  let home = env["HOME"], let venue = env["POMAR_VENUE"],
+                  !venue.isEmpty else { throw CocoaError(.fileReadNoPermission) }
+            let seed = (options.base as NSString).deletingLastPathComponent
+            var protected = [venue, seed, options.directory, home + "/.local/state/pomar"]
+            for key in ["POMAR_HOME", "POMAR_ROOT", "POMAR_SESSION_ROOT", "POMAR_AGENT_ROOT", "POMAR_STORE"] {
+                if let path = env[key], !path.isEmpty {
+                    protected.append(try Self.physical(path, allowMissing: true))
+                }
+            }
+            protected += try Self.productionRoots(home: home, environment: env)
+            try DirectoryMount.validate(mounts, home: home, protected: protected)
+            return mounts
+        }
+
+        // The production Pomar state the owner policy already protects, in
+        // its configured and canonical spellings, even when it is missing.
+        static func productionRoots(home: String, environment: [String: String]) throws -> [String] {
+            var roots = [home + "/.pomar", home + "/.local/state/pomar",
+                         home + "/Library/Application Support/Pomar"]
+            if let z = environment["ZEO_ROOT"], !z.isEmpty { roots.append(z + "/state/pomar") }
+            var all = [String]()
+            for root in roots {
+                guard root.hasPrefix("/") else { throw CocoaError(.fileReadNoPermission) }
+                all.append(root)
+                all.append(try physical(root, allowMissing: true))
+            }
+            return all
+        }
+
         func reserve() throws {
+            _ = try checkedShares()
             guard (credentialID == nil) == (credentialDigest == nil),
                   (!disposable && ci == nil) || (credentialID == nil && rpc != true)
             else { throw CocoaError(.fileReadNoPermission) }
@@ -280,6 +315,19 @@ extension AgentEnvironment {
         }
 
         @discardableResult
+        // Apple's default exec capabilities exclude CAP_SYS_ADMIN, so the guest root
+        // share-check cannot remount a writable share. Grant it to that one
+        // short-lived command and to no other exec: the supervisor that launches
+        // the agent and every later command keep the default set.
+        static func commandCapabilities(for name: String) -> LinuxCapabilities? {
+            guard name == "share-check" else { return nil }
+            var caps = LinuxCapabilities.defaultOCICapabilities
+            caps.bounding.append(.sysAdmin)
+            caps.effective.append(.sysAdmin)
+            caps.permitted.append(.sysAdmin)
+            return caps
+        }
+
         func command(_ vm: LinuxContainer, _ name: String, _ script: String, timeout: Int64 = 25) async throws -> Bool {
             let capture = TrialDiagnostic()
             var code = -1
@@ -287,6 +335,7 @@ extension AgentEnvironment {
                 let job = try await vm.exec(name) { config in
                     config.arguments = ["/bin/sh", "-ec", script]
                     config.stderr = capture
+                    if let caps = Self.commandCapabilities(for: name) { config.capabilities = caps }
                 }
                 do {
                     try await job.start()

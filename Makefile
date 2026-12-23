@@ -13,6 +13,11 @@ rust-test: scratch
 	cargo +1.91.1 test --locked --release --workspace --manifest-path rust/Cargo.toml
 
 swift-test: scratch
+	@if [ "$$(uname -s)" = Darwin ] && [ -z "$${DEVELOPER_DIR+x}" ] && \
+	    [ -d /Applications/Xcode.app/Contents/Developer ] && \
+	    [ "$$(xcode-select -p 2>/dev/null)" = /Library/Developer/CommandLineTools ]; then \
+	    export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer; \
+	fi; \
 	swift test --package-path host --force-resolved-versions
 
 verify: scratch check rust-test swift-test

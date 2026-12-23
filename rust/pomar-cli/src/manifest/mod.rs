@@ -14,7 +14,6 @@ fn bad() -> io::Error {
 fn keys(v: &Value, allowed: &str) -> Result {
     let m = v.as_object().ok_or_else(bad)?;
     for k in m.keys() {
-        ensure(k != "mounts", "directory mounts require Slice 28")?;
         if !allowed.split_whitespace().any(|x| x == k) {
             return Err(io::Error::other(format!("unknown manifest key: {k}")));
         }
@@ -103,7 +102,7 @@ struct Config {
     seats: BTreeMap<String, Seat>,
 }
 fn normalize(s: &mut Value) -> Result {
-    keys(s,"name harness network idleTtlSecs ephemeralClone credential mode cpus memory_bytes source_bundle source_sha")?;
+    keys(s,"name mounts cdp harness network idleTtlSecs ephemeralClone credential mode cpus memory_bytes source_bundle source_sha")?;
     ensure(
         s.get("ephemeralClone").is_none_or(|x| x == false),
         "per-task cloning requires disposable jobs",
@@ -218,7 +217,7 @@ impl Config {
             if alpha {
                 normalize(&mut x)?
             } else {
-                keys(&x,"name agent credential cpus memory_bytes source_bundle source_sha network_tier extra_hosts mode")?
+                keys(&x,"name mounts cdp agent credential cpus memory_bytes source_bundle source_sha network_tier extra_hosts mode")?
             }
             ensure(optional(&x, "name", &id)? == id, "seat name mismatch")?;
             let agent = field(&x, "agent")?;
@@ -291,6 +290,17 @@ impl Config {
                     "invalid OCI digest",
                 )?;
             }
+            if let Some(m) = x.get("mounts") {
+                let mounts = shares::resolve(m, &root, seed, false)?;
+                if mounts != json!([]) {
+                    o["mounts"] = mounts;
+                }
+            }
+            if let Some(c) = x.get("cdp") {
+                o["cdp"] = cdp::check(c)?;
+            }
+            // The seat reader refuses a profile over 64 KiB, so bound the whole
+            // profile after mounts and cdp are inserted.
             ensure(
                 serde_json::to_vec(&o)?.len() <= 65536,
                 "generated profile too large",
@@ -506,7 +516,7 @@ impl Config {
                 "seat.create"
             };
             blocked |= busy;
-            actions.push(json!({"action":op,"resource":"seat","id":id,"profile_digest":digest,"blocked":busy,"allowed_hosts":seat.profile["allowedHosts"]}));
+            actions.push(json!({"action":op,"resource":"seat","id":id,"profile_digest":digest,"blocked":busy,"allowed_hosts":seat.profile["allowedHosts"],"mounts":seat.profile.get("mounts").cloned().unwrap_or(json!([])),"cdp_configured":seat.profile.get("cdp").is_some()}));
         }
         let changes = actions.iter().filter(|x| x["action"] != "noop").count();
         if apply && changes != 0 {
@@ -614,6 +624,16 @@ pub(super) fn command(apply: bool, args: &[&str]) -> Result {
                     ""
                 }
             );
+            if let Some(shares) = action["mounts"].as_array() {
+                for m in shares {
+                    println!(
+                        "  {} -> {} ({})",
+                        field(m, "source")?,
+                        field(m, "destination")?,
+                        if m["readOnly"] == true { "ro" } else { "rw" }
+                    );
+                }
+            }
         }
         for w in report["warnings"].as_array().unwrap() {
             println!("warning: {}", w.as_str().unwrap())

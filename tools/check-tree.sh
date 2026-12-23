@@ -12,4 +12,9 @@ echo 'a20935575ab352e12963c97ca6ee5bcf0940e28fd9fe8d26de8b71011d2af051  testdata
 python3 -B tools/attribution.py
 test -x .githooks/pre-push
 for file in AGENTS.md CONTRIBUTING.md CHANGELOG.md Makefile; do test -s "$file"; done
+# CAP_SYS_ADMIN is granted to the share-check exec only. Any other exec that sets
+# capabilities would widen the guest, so there must be exactly one assignment,
+# and it must be the scoped helper in RustTrial.swift.
+test "$(grep -rn 'config\.capabilities' host/Sources | wc -l | tr -d ' ')" = 1
+grep -q 'config\.capabilities = caps' host/Sources/PomarHostCore/RustTrial.swift
 echo 'PASS standalone source tree'

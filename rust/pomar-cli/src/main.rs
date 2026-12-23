@@ -1,3 +1,5 @@
+mod cdp;
+mod shares;
 mod manifest;
 mod vendor;
 mod boot;
