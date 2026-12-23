@@ -88,8 +88,11 @@ public enum Rootfs {
         return Int64(s.f_bavail) * Int64(s.f_bsize)
     }
 
-    /// The mount for a cloned root filesystem.
-    public static func mount(_ path: String) -> Containerization.Mount {
-        .block(format: "ext4", source: path, destination: "/", options: [])
+    /// The mount for a cloned root filesystem. The runtime attaches it with host
+    /// fsync, which on macOS leaves data in the drive cache; `fullSync` asks for
+    /// the full barrier instead. It does not change directory shares.
+    public static func mount(_ path: String, fullSync: Bool = false) -> Containerization.Mount {
+        .block(format: "ext4", source: path, destination: "/",
+            options: fullSync ? ["vzDiskImageSynchronizationMode=full"] : [])
     }
 }

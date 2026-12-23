@@ -329,3 +329,24 @@ import Foundation
     #expect(!command.contains("/opt/pomar-codex"))
     #expect(!command.contains("/opt/pomar-claude"))
 }
+
+@Test func rootfsFullSyncIsExplicit() {
+    #expect(Rootfs.mount("/d/workspace.ext4").options == [])
+    #expect(Rootfs.mount("/d/workspace.ext4", fullSync: false).options == [])
+    #expect(Rootfs.mount("/d/workspace.ext4", fullSync: true).options == ["vzDiskImageSynchronizationMode=full"])
+}
+
+@Test func fullSyncBelongsOnlyToRetainedSeats() {
+    var o = agentOptions()
+    #expect(AgentEnvironment.validVM(o, trial: false))
+    o.diskSync = "full"
+    #expect(!AgentEnvironment.validVM(o, trial: false))
+    o.requireRetainedDisk = true
+    o.directory = "/tmp/agent-demo/actor-one"
+    o.controlSocket = o.directory + "/agent.sock"
+    o.egressSocket = o.directory + "/egress.sock"
+    o.goProxySocket = o.directory + "/go.sock"
+    #expect(AgentEnvironment.validVM(o, trial: false, retained: true))
+    o.diskSync = "none"
+    #expect(!AgentEnvironment.validVM(o, trial: false, retained: true))
+}
