@@ -810,13 +810,22 @@ fn disconnected(sock: &UnixStream) -> Result<bool> {
     }
     Ok(fd.revents & (libc::POLLHUP | libc::POLLERR) != 0)
 }
+// The listener is non-blocking and macOS gives an accepted socket the same
+// flag. A non-blocking write_all of a reply larger than the 8192-byte AF_UNIX
+// send buffer fails with WouldBlock and the connection is dropped, and the
+// write timeout never applies. Make the connection blocking so the read and
+// write timeouts bound it instead.
+fn prepare_connection(wire: &UnixStream) -> Result {
+    wire.set_nonblocking(false)?;
+    wire.set_read_timeout(Some(Duration::from_secs(10)))?;
+    wire.set_write_timeout(Some(Duration::from_secs(5)))
+}
 fn connection(hub: Arc<Hub>, mut wire: UnixStream) -> Result {
     ensure(
         pomar_local::peer_uid(&wire) == Some(pomar_local::effective_uid()),
         "peer refused",
     )?;
-    wire.set_read_timeout(Some(Duration::from_secs(10)))?;
-    wire.set_write_timeout(Some(Duration::from_secs(5)))?;
+    prepare_connection(&wire)?;
     let mut line = Vec::new();
     BufReader::new((&wire).take((wire::INPUT + 4096) as u64)).read_until(b'\n', &mut line)?;
     ensure(line.ends_with(b"\n"), "truncated request")?;

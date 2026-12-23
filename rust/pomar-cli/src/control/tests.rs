@@ -621,3 +621,46 @@ fn partly_written_reply(at_budget_edge: bool) -> Result {
     assert!(ack.recv_timeout(Duration::from_secs(2)).is_err());
     Ok(())
 }
+
+#[test]
+fn accepted_connection_is_blocking_and_delivers_a_large_reply() -> Result {
+    let mut parent = env::temp_dir().canonicalize()?;
+    if venue::ci_sockets(&parent.join("p-0123456789abcdef/v")).is_err() {
+        parent = Path::new("/tmp").canonicalize()?;
+    }
+    let root = parent.join(persistent::random("p")?);
+    owner::mkdir(&root)?;
+    let path = root.join("s");
+    let listener = std::os::unix::net::UnixListener::bind(&path)?;
+    listener.set_nonblocking(true)?;
+    let client = UnixStream::connect(&path)?;
+    let wire = loop {
+        match listener.accept() {
+            Ok((w, _)) => break w,
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(5)),
+            Err(e) => return Err(e),
+        }
+    };
+    prepare_connection(&wire)?;
+    // Larger than the 8192-byte send buffer; the reader starts late.
+    let reply = vec![b'x'; 1 << 20];
+    let sent = reply.clone();
+    let writer = thread::spawn(move || -> Result {
+        let mut wire = wire;
+        wire.write_all(&sent)
+    });
+    thread::sleep(Duration::from_millis(100));
+    let mut got = Vec::new();
+    let mut client = client;
+    client.set_read_timeout(Some(Duration::from_secs(10)))?;
+    while got.len() < reply.len() {
+        let mut chunk = [0u8; 65536];
+        let n = client.read(&mut chunk)?;
+        assert!(n > 0, "connection closed after {} bytes", got.len());
+        got.extend_from_slice(&chunk[..n]);
+    }
+    writer.join().unwrap()?;
+    assert_eq!(got, reply);
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
