@@ -285,40 +285,52 @@ public enum AgentEnvironment {
         rm -f /pomar/guestd /pomar/launch /pomar/source.bundle /pomar/codex-package.tar.gz
         rm -rf /pomar/outputs/.pomar-stage
         """
-    // This runs on a fresh boot, before any agent process, so what it checks is
-    // what it resets: HEAD is the old or new source and the seat diff is the one
-    // already landed. HEAD equal to the new source is a reset cut short. Git runs
-    // as the job user: the repository and its configuration are agent-controlled.
-    // Ignored files are not part of a seat diff and are kept.
-    static func refreshCommand(from: String, to: String, landed: String, launcherSHA256: String) -> String {
-        let git = "git -C /work -c core.hooksPath=/dev/null -c core.fsmonitor=false"
-        let job = { (script: String) in
-            "setpriv --reuid=1000 --regid=1000 --clear-groups env HOME=/pomar/job sh -ec '"
-                + script.replacingOccurrences(of: "'", with: "'\\''") + "'"
-        }
-        let steps = git + " fetch -q --tags /var/tmp/pomar-refresh.bundle 'refs/heads/*:refs/remotes/origin/*'; "
-            + git + " reset -q --hard " + to + "; "
-            + git + " clean -qfd; "
-            + git + " -c advice.detachedHead=false checkout -q --detach " + to + "; "
-            + "test \"$(" + git + " rev-parse HEAD)\" = " + to
+    // Both scripts run on a fresh boot, before any agent process, so what the
+    // check sees is what the apply resets. The check changes nothing: HEAD is the
+    // old or new source and the seat diff is the one already landed. The apply
+    // records that approval before its first mutation, so a retry after a cut at
+    // any step finishes it. Git runs as the job user: the repository and its
+    // configuration are agent-controlled. Ignored files are not part of a seat
+    // diff and are kept. `root` and `asJob` let tests run these on the host.
+    static let asJobUser = "setpriv --reuid=1000 --regid=1000 --clear-groups env HOME=/pomar/job"
+
+    static func refreshCheck(from: String, to: String, landed: String, launcherSHA256: String,
+                             root: String = "", asJob: String = asJobUser) -> String {
+        let state = root + "/var/lib/pomar-agent", stage = root + "/pomar/outputs/.pomar-stage"
         return """
             set -eu
-            marker=/var/lib/pomar-agent/refreshed-source
-            head=$(\(job(git + " rev-parse HEAD")))
-            if [ "$(cat $marker 2>/dev/null)" = \(to) ] && [ "$head" = \(to) ]; then exit 0; fi
+            head=$(\(asJob) git -C \(root)/work -c core.fsmonitor=false rev-parse HEAD)
+            if [ "$(cat \(state)/refreshed-source 2>/dev/null)" = \(to) ] && [ "$head" = \(to) ]; then exit 0; fi
             [ "$head" = \(from) ] || [ "$head" = \(to) ]
-            echo '\(launcherSHA256)  /pomar/launch' | sha256sum -c - >/dev/null
-            stage=/pomar/outputs/.pomar-stage
-            mkdir -p /pomar/outputs
-            mkdir -m 0700 $stage
-            /pomar/launch --diff patch-0000000000000000
-            echo '\(landed)  '$stage/patch-0000000000000000 | sha256sum -c - >/dev/null
-            rm -rf $stage
-            install -m 0444 /pomar/source.bundle /var/tmp/pomar-refresh.bundle
-            \(job(steps))
-            rm -f /var/tmp/pomar-refresh.bundle
-            echo \(to) > $marker
+            if [ "$(cat \(state)/refresh-approved 2>/dev/null)" = "\(from) \(to) \(landed)" ]; then exit 0; fi
+            echo '\(launcherSHA256)  \(root)/pomar/launch' | sha256sum -c - >/dev/null
+            rm -rf \(stage)
+            mkdir -p \(root)/pomar/outputs
+            mkdir -m 0700 \(stage)
+            \(root)/pomar/launch --diff patch-0000000000000000
+            echo '\(landed)  \(stage)/patch-0000000000000000' | sha256sum -c - >/dev/null
+            rm -rf \(stage)
             """
+    }
+
+    static func refreshApply(from: String, to: String, landed: String,
+                             root: String = "", asJob: String = asJobUser) -> [String] {
+        let state = root + "/var/lib/pomar-agent", bundle = root + "/var/tmp/pomar-refresh.bundle"
+        let git = "\(asJob) git -C \(root)/work -c core.hooksPath=/dev/null -c core.fsmonitor=false"
+        return [
+            "set -eu",
+            "if [ \"$(cat \(state)/refreshed-source 2>/dev/null)\" = \(to) ] && [ \"$(\(git) rev-parse HEAD)\" = \(to) ]; then rm -f \(state)/refresh-approved; exit 0; fi",
+            "echo '\(from) \(to) \(landed)' > \(state)/refresh-approved; sync",
+            "rm -f \(bundle); install -m 0444 \(root)/pomar/source.bundle \(bundle)",
+            "\(git) fetch -q --tags \(bundle) 'refs/heads/*:refs/remotes/origin/*'",
+            "\(git) reset -q --hard \(to)",
+            "\(git) clean -qfd",
+            "\(git) -c advice.detachedHead=false checkout -q --detach \(to)",
+            "test \"$(\(git) rev-parse HEAD)\" = \(to)",
+            "rm -f \(bundle)",
+            "echo \(to) > \(state)/refreshed-source; sync",
+            "rm -f \(state)/refresh-approved",
+        ]
     }
     static func installOnce(_ install: String) -> String {
         "set -eu; if [ ! -f /var/lib/pomar-agent/seat-installed ]; then\n" + install
@@ -434,7 +446,9 @@ public enum AgentEnvironment {
                 if let from = o.refreshFrom, let landed = o.refreshLanded {
                     // The guest diff runs before any agent process exists.
                     try await container.copyIn(from: URL(fileURLWithPath: trial.launcher), to: URL(fileURLWithPath: "/pomar/launch"), mode: 0o700)
-                    try await trial.command(container, "seat-refresh", Self.refreshCommand(from: from, to: o.sourceSHA, landed: landed, launcherSHA256: trial.launcherSHA256), timeout: 180)
+                    // Stage names tell the owner whether anything can have changed.
+                    try await trial.command(container, "seat-refresh", Self.refreshCheck(from: from, to: o.sourceSHA, landed: landed, launcherSHA256: trial.launcherSHA256), timeout: 180)
+                    try await trial.command(container, "seat-refresh-apply", Self.refreshApply(from: from, to: o.sourceSHA, landed: landed).joined(separator: "\n"), timeout: 180)
                 }
                 times["guest_setup"] = RustTrial.now() - setupStart
                 let readyStart = RustTrial.now()

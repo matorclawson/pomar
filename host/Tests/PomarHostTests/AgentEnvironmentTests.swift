@@ -357,17 +357,73 @@ import Foundation
     #expect(!AgentEnvironment.validVM(o, trial: false, retained: true))
 }
 
-@Test func refreshChecksBeforeItResetsAsTheJobUser() {
-    let old = String(repeating: "a", count: 40), new = String(repeating: "c", count: 40)
-    let landed = String(repeating: "e", count: 64)
-    let script = AgentEnvironment.refreshCommand(from: old, to: new, landed: landed, launcherSHA256: landed)
-    #expect(script.contains("setpriv --reuid=1000 --regid=1000 --clear-groups"))
-    #expect(script.contains("refreshed-source"))
-    #expect(!script.contains("clean -qfdx"))
-    let check = script.range(of: "--diff patch-")!.lowerBound
-    #expect(check < script.range(of: "reset -q --hard " + new)!.lowerBound)
+private func shell(_ script: String) throws -> Int32 {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/bin/sh")
+    p.arguments = ["-c", script]
+    p.standardOutput = FileHandle.nullDevice
+    p.standardError = FileHandle.nullDevice
+    try p.run()
+    p.waitUntilExit()
+    return p.terminationStatus
+}
+
+// A stand-in guest: real git, and a launcher that writes the seat diff.
+private func refreshGuest() throws -> (root: String, from: String, to: String, landed: String, launcher: String) {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("refresh-" + UUID().uuidString).path
+    let setup = """
+        set -eu
+        r=\(root)
+        mkdir -p $r/var/lib/pomar-agent $r/var/tmp $r/pomar
+        export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+        git init -q -b main $r/origin && cd $r/origin
+        echo one > a && git add a && git commit -qm one && git rev-parse HEAD > $r/from
+        git clone -q $r/origin $r/work && git -C $r/work checkout -q --detach
+        echo two > a && echo new > b && git add a b && git commit -qm two && git rev-parse HEAD > $r/to
+        git bundle create $r/pomar/source.bundle main 2>/dev/null
+        cd $r/work && echo two > a && echo new > b
+        printf '#!/bin/sh\\ncd %s/work && git add -A && git diff --cached --binary HEAD > %s/pomar/outputs/.pomar-stage/$2 && git reset -q\\n' $r $r > $r/pomar/launch
+        chmod 700 $r/pomar/launch
+        $r/pomar/launch --diff x 2>/dev/null || { mkdir -p $r/pomar/outputs/.pomar-stage && $r/pomar/launch --diff x; }
+        sha256sum < $r/pomar/outputs/.pomar-stage/x | cut -c1-64 > $r/landed
+        sha256sum < $r/pomar/launch | cut -c1-64 > $r/launcher
+        """
+    #expect(try shell(setup) == 0)
+    let read = { (n: String) in try String(contentsOfFile: root + "/" + n, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines) }
+    return (root, try read("from"), try read("to"), try read("landed"), try read("launcher"))
+}
+
+@Test func refreshFinishesAfterACutAtEveryStep() throws {
+    let steps = AgentEnvironment.refreshApply(from: "f", to: "t", landed: "l").count
+    for cut in 1...steps {
+        let g = try refreshGuest()
+        defer { try? FileManager.default.removeItem(atPath: g.root) }
+        let check = AgentEnvironment.refreshCheck(from: g.from, to: g.to, landed: g.landed, launcherSHA256: g.launcher, root: g.root, asJob: "env")
+        let apply = AgentEnvironment.refreshApply(from: g.from, to: g.to, landed: g.landed, root: g.root, asJob: "env")
+        #expect(try shell(check) == 0, "cut \(cut)")
+        #expect(try shell(apply.prefix(cut).joined(separator: "\n")) == 0, "cut \(cut)")
+        // The next boot runs both again.
+        #expect(try shell(check) == 0, "retry check, cut \(cut)")
+        #expect(try shell(apply.joined(separator: "\n")) == 0, "retry apply, cut \(cut)")
+        let done = "cd \(g.root)/work && [ $(git rev-parse HEAD) = \(g.to) ] && [ -z \"$(git status --porcelain)\" ] && [ ! -e ../var/lib/pomar-agent/refresh-approved ]"
+        #expect(try shell(done) == 0, "cut \(cut)")
+    }
+}
+
+@Test func refreshCheckRefusesUnlandedWorkAndChangesNothing() throws {
+    for change in ["echo late > c", "git -c user.name=t -c user.email=t@example.invalid commit -qam mine"] {
+        let g = try refreshGuest()
+        defer { try? FileManager.default.removeItem(atPath: g.root) }
+        #expect(try shell("cd \(g.root)/work && " + change) == 0)
+        let check = AgentEnvironment.refreshCheck(from: g.from, to: g.to, landed: g.landed, launcherSHA256: g.launcher, root: g.root, asJob: "env")
+        #expect(try shell(check) != 0, "\(change)")
+        #expect(try shell("[ ! -e \(g.root)/var/lib/pomar-agent/refresh-approved ] && [ $(cat \(g.root)/work/a) = two ]") == 0)
+    }
+}
+
+@Test func refreshIsOnlyForRetainedSeats() {
     var o = agentOptions()
-    o.refreshFrom = old
-    o.refreshLanded = landed
+    o.refreshFrom = String(repeating: "a", count: 40)
+    o.refreshLanded = String(repeating: "e", count: 64)
     #expect(!AgentEnvironment.validVM(o, trial: false))
 }

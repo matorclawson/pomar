@@ -102,3 +102,4 @@ Replace the NanoClaw input pins before plan/apply. See docs/nanoclaw.md.
 
 Move a running seat to a newer source once its diff has landed (discards those changes)
 pomar seat refresh NAME --config FILE --landed PATCH_SHA256
+pomar seat refresh NAME --abandon   (give up a held refresh on a stopped seat)

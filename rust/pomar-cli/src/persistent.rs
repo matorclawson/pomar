@@ -342,7 +342,10 @@ fn own(id: &str, inc: &str) -> Result {
         // Written only once setup has finished; the VM status of a failed
         // setup reads the same as a later failure.
         let booted = d.join("rust-trial.json").exists();
-        settle(&mut now, booted);
+        // The check stage is read-only, and passes once a reset has been
+        // approved, so its refusal means nothing was ever changed.
+        let refused = read(&d.join("diagnostic.json")).is_ok_and(|x| x["stage"] == "seat-refresh");
+        settle(&mut now, booted, refused);
         stopped(&mut now, result.is_ok())
     } else {
         now["phase"] = json!("uncertain")
@@ -350,17 +353,27 @@ fn own(id: &str, inc: &str) -> Result {
     v.put(&now)?;
     result
 }
-// A pending refresh is spent by one boot. If that boot failed, the seat goes
-// back to the profile it had.
-fn settle(row: &mut Value, booted: bool) {
-    let Some(pending) = row.as_object_mut().and_then(|r| r.remove("refresh")) else {
-        return;
-    };
-    if !booted {
-        for k in ["profile_file", "profile_digest"] {
-            row[k] = pending["previous"][k].clone();
-        }
+// A pending refresh ends when setup finishes, or when the check refuses and the
+// seat goes back to its profile. Any other failure may have left a part reset,
+// so the request stays and the next boot retries it.
+fn settle(row: &mut Value, booted: bool, refused: bool) {
+    if booted {
+        forget_refresh(row);
+    } else if refused {
+        abandon(row);
     }
+}
+fn forget_refresh(row: &mut Value) -> Option<Value> {
+    row.as_object_mut().and_then(|r| r.remove("refresh"))
+}
+fn abandon(row: &mut Value) -> bool {
+    let Some(pending) = forget_refresh(row) else {
+        return false;
+    };
+    for k in ["profile_file", "profile_digest"] {
+        row[k] = pending["previous"][k].clone();
+    }
+    true
 }
 fn session(r: &Value) -> Result<Session> {
     Session::new(
@@ -493,6 +506,15 @@ pub fn command(args: &[&str]) -> Result {
             disk(&d, &r)?;
             fs::remove_dir_all(d)?;
             v.remove(&format!("seat-{id}"))?;
+            return Ok(());
+        }
+        ["seat", "refresh", id, "--abandon"] => {
+            let v = open()?;
+            let (_, mut row) = current(&v, id)?;
+            ensure(row["phase"] == "stopped", "seat active or stop unconfirmed")?;
+            ensure(abandon(&mut row), "no refresh is pending")?;
+            v.put(&row)?;
+            println!("{row}");
             return Ok(());
         }
         ["seat", op @ ("up" | "rotate-cred" | "switch" | "refresh"), id, flags @ ..] => {
@@ -781,9 +803,13 @@ pub(super) fn change(id: &str, op: &str, mut args: &[&str]) -> Result<Value> {
         }
         _ => v,
     };
-    // A request left over from an interrupted refresh ends with a new binding.
-    if new.is_some() || cred.is_some() {
-        binding.as_object_mut().unwrap().remove("refresh");
+    ensure(
+        op == "up" || before["phase"] != "stopped" || before.get("refresh").is_none(),
+        "a refresh is pending; seat up to finish it, or seat refresh NAME --abandon",
+    )?;
+    // Still recorded on a running seat only if the last caller died after boot.
+    if before["phase"] == "running" {
+        forget_refresh(&mut binding);
     }
     if let Some(p) = pending {
         binding["refresh"] = p;
@@ -843,7 +869,15 @@ pub(super) fn change(id: &str, op: &str, mut args: &[&str]) -> Result<Value> {
             "prior stop or worker fence missing",
         )?;
     }
-    up(id, &before, binding)
+    let row = up(id, &before, binding)?;
+    // Setup is done. Drop the request now, so no later boot repeats its check
+    // against work done since.
+    let v = open()?;
+    let mut now = v.item("seat", id)?;
+    if forget_refresh(&mut now).is_some() {
+        v.put(&now)?;
+    }
+    Ok(row)
 }
 // A refresh may move the source and nothing else.
 fn refreshed(old: &Value, new: &Value) -> Result {
@@ -990,13 +1024,17 @@ fn refresh_moves_only_the_source() {
 }
 
 #[test]
-fn a_failed_refresh_boot_restores_the_profile() {
+fn only_a_refused_refresh_restores_the_profile() {
     let pending = json!({"previous":{"profile_file":"old","profile_digest":"d0"}});
     let row = json!({"profile_file":"new","profile_digest":"d1","refresh":pending});
-    for (booted, file) in [(false, "old"), (true, "new")] {
+    for (booted, refused, file, held) in [
+        (true, false, "new", false),
+        (false, true, "old", false),
+        (false, false, "new", true),
+    ] {
         let mut r = row.clone();
-        settle(&mut r, booted);
+        settle(&mut r, booted, refused);
         assert_eq!(r["profile_file"], file);
-        assert!(r.get("refresh").is_none());
+        assert_eq!(r.get("refresh").is_some(), held);
     }
 }

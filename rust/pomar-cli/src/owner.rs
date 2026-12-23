@@ -510,6 +510,7 @@ fn classified(d: &Path) -> Option<Value> {
             "ci-cancel",
             "retained-prepare",
             "seat-refresh",
+            "seat-refresh-apply",
             "agent-setup",
             "trial-prepare",
             "trial-ready",
