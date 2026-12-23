@@ -168,7 +168,7 @@ fn route(path: &str) -> Option<(String, bool)> {
     Some((format!("https://proxy.golang.org/{p}"), cache))
 }
 const MAX: u64 = 64 * 1024 * 1024;
-fn fetch(url: &str, file: &mut File) -> Result<u16> {
+fn fetch(url: &str, file: &mut File, strict: bool) -> Result<u16> {
     // Use the ring backend so the native build does not need an external generator.
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
@@ -176,7 +176,7 @@ fn fetch(url: &str, file: &mut File) -> Result<u16> {
         .proxy(None)
         .https_only(true)
         .http_status_as_error(false)
-        .max_redirects(4)
+        .max_redirects(if strict { 0 } else { 4 })
         .timeout_global(Some(Duration::from_secs(60)))
         .build()
         .into();
@@ -208,8 +208,8 @@ fn send_file(w: &mut UnixStream, mut f: File, head: bool) -> Result {
     }
     Ok(())
 }
-fn module(w: &mut UnixStream, path: &str, cache: &Path, head: bool) -> Result {
-    module_using(w, path, cache, head, fetch)
+fn module(w: &mut UnixStream, path: &str, cache: &Path, head: bool, strict: bool) -> Result {
+    module_using(w, path, cache, head, |url,file|fetch(url,file,strict))
 }
 fn module_using(
     w: &mut UnixStream,
@@ -272,7 +272,7 @@ fn read_header(
         }
     }
 }
-fn serve(mut w: UnixStream, egress: bool, allow: &[String], cache: &Path) -> Result {
+fn serve(mut w: UnixStream, egress: bool, strict: bool, allow: &[String], cache: &Path) -> Result {
     let started = Instant::now();
     let timeout = Duration::from_secs(5);
     w.set_write_timeout(Some(timeout))?;
@@ -307,7 +307,9 @@ fn serve(mut w: UnixStream, egress: bool, allow: &[String], cache: &Path) -> Res
     }
     match (egress, *method) {
         (true, "CONNECT") => tunnel(w, target, allow, early),
-        (false, "GET" | "HEAD") => module(&mut w, target, cache, *method == "HEAD"),
+        (false, "GET" | "HEAD") if strict && *target != "/sumdb/sum.golang.org/supported"
+            && !allow.iter().any(|h|h=="proxy.golang.org") => respond(&mut w,403,&[],false),
+        (false, "GET" | "HEAD") => module(&mut w, target, cache, *method == "HEAD",strict),
         _ => respond(&mut w, 403, &[], false),
     }
 }
@@ -319,7 +321,7 @@ impl Drop for Proxies {
         }
     }
 }
-pub fn start(d: &Path, allow: Vec<String>) -> Result<Proxies> {
+pub fn start(d: &Path, allow: Vec<String>, strict:bool) -> Result<Proxies> {
     let mut guard = Proxies(vec![]);
     for (name, egress) in [("go.sock", false), ("egress.sock", true)] {
         let path = d.join(name);
@@ -338,7 +340,7 @@ pub fn start(d: &Path, allow: Vec<String>) -> Result<Proxies> {
                 active.fetch_add(1, Ordering::AcqRel);
                 if thread::Builder::new()
                     .spawn(move || {
-                        let _ = serve(stream, egress, &h, &c);
+                        let _ = serve(stream, egress, strict, &h, &c);
                         a.fetch_sub(1, Ordering::AcqRel);
                     })
                     .is_err()
@@ -388,11 +390,11 @@ mod tests {
         for (e, req, code) in [
             (true, "CONNECT other.example:443", "403"),
             (false, "GET /sumdb/sum.golang.org/supported", "200"),
-            (false, "GET http://other.example/", "404"),
+            (false, "GET /example.org/test/@v/v1.0.0.zip", "403"),
         ] {
             let (mut a, b) = UnixStream::pair()?;
             write!(a, "{req} HTTP/1.1\r\nHost: local\r\n\r\n")?;
-            serve(b, e, &["approved.example".into()], Path::new("/unused"))?;
+            serve(b, e, true, &["approved.example".into()], Path::new("/unused"))?;
             let mut s = String::new();
             a.read_to_string(&mut s)?;
             assert!(s.starts_with(&format!("HTTP/1.1 {code} ")));
@@ -411,7 +413,7 @@ fn immutable_cache_and_head() -> Result {
     fs::write(&key, b"module fixture")?;
     for head in [false, true] {
         let (mut a, mut b) = UnixStream::pair()?;
-        module(&mut a, path, &d, head)?;
+        module(&mut a, path, &d, head,false)?;
         drop(a);
         let mut data = String::new();
         b.read_to_string(&mut data)?;

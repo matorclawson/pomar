@@ -90,7 +90,7 @@ fn private_denials() -> Result {
     ] {
         let (mut a, b) = UnixStream::pair()?;
         write!(a, "{req} HTTP/1.1\r\nX-Private: secret\r\n\r\n")?;
-        serve(b, true, &[], &d.join("goproxy-cache"))?;
+        serve(b, true, true, &[], &d.join("goproxy-cache"))?;
         let mut r = String::new();
         a.read_to_string(&mut r)?;
         assert!(r.starts_with("HTTP/1.1 403"));

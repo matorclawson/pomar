@@ -55,7 +55,7 @@ const POLICY: &str = "venue.json";
 pub struct Venue {
     pub root: PathBuf,
     lock: File,
-    policy: Value,
+    pub(super) policy: Value,
 }
 fn path_text(p: &Path) -> Result<&str> {
     p.to_str().ok_or_else(|| io::Error::other("invalid path"))
@@ -101,7 +101,7 @@ impl Venue {
     pub(crate) fn rpc_only(&self) -> bool {
         self.policy["rpc_only"] == true
     }
-    fn init(root: &Path, a: &Args) -> Result {
+    pub(super) fn init(root: &Path, a: &Args) -> Result {
         let mut host = hardware()?;
         if a.contains_key("cpus") || a.contains_key("memory-mib") {
             let n = |k| arg(a, k)?.parse::<i64>().map_err(io::Error::other);
@@ -132,10 +132,11 @@ impl Venue {
         // ignoring a new policy field on an otherwise valid v1 venue.
         let rpc_only = a.contains_key("rpc-only");
         let version = if rpc_only { 2 } else { 1 };
-        record(
-            &root.join(POLICY),
-            &json!({"version":version,"rpc_only":rpc_only,"cpus":host.cpu_slots,"memory":host.memory_bytes,"percent":disk.percent}),
-        )
+        let mut policy = json!({"version":version,"rpc_only":rpc_only,"cpus":host.cpu_slots,"memory":host.memory_bytes,"percent":disk.percent});
+        for key in ["idle_ttl","max_active_seats"] {
+            if let Some(n)=a.get(key) { policy[key]=json!(n.parse::<u64>().map_err(io::Error::other)?); }
+        }
+        record(&root.join(POLICY),&policy)
     }
     pub fn open(root: &Path) -> Result<Self> {
         let lock = lock_root(root)?;
@@ -213,7 +214,7 @@ impl Venue {
             let e = e?;
             let n = e.file_name();
             let n = n.to_string_lossy();
-            if n == ".control" {
+            if n == ".control" || n == ".profiles" {
                 owner::private(&e.path())?;
                 continue;
             }
@@ -426,7 +427,7 @@ fn disk(args: &[&str]) -> Result {
         .success();
     ensure(ok, "APFS disk operation failed")
 }
-fn volume(v: &Venue, action: &str, a: &Args) -> Result<Value> {
+pub(super) fn volume(v: &Venue, action: &str, a: &Args) -> Result<Value> {
     let id = arg(a, "id")?;
     let p = v.object("volume", id)?;
     let img = p.join("volume.sparseimage");
@@ -464,6 +465,7 @@ fn volume(v: &Venue, action: &str, a: &Args) -> Result<Value> {
             mounted.is_dir() && mounted.dev() != p.metadata()?.dev(),
             "no APFS mount",
         )?;
+        rec["class"] = json!(a.get("class").copied().unwrap_or("attempt"));
         rec["mount_dev"] = json!(mounted.dev());
         rec["image_ino"] = json!(img.symlink_metadata()?.ino());
         rec["mount"] = json!(mnt);

@@ -10,7 +10,7 @@ const SCHEMA: &str = "pomar.harness/v1";
 fn bad() -> io::Error {
     io::Error::other("invalid harness release or lock")
 }
-fn valid_version(v: &str) -> bool {
+pub(super) fn valid_version(v: &str) -> bool {
     v.len() <= 32
         && v.split('.').count() == 3
         && v.split('.')
@@ -70,7 +70,7 @@ fn integrity(release: &Value, raw: &Path, actual: &str) -> Result {
         ensure(release["sha256"] == actual, "vendor SHA-256 mismatch")
     }
 }
-fn verify(lock: &Path) -> Result<Value> {
+pub(super) fn verify(lock: &Path) -> Result<Value> {
     let parent = lock.parent().ok_or_else(bad)?;
     owner::private(parent)?;
     let doc = read(lock)?;

@@ -130,8 +130,11 @@ pomar daemon stop --grace-ms 10000
 ```
 
 Cancellation and execution timeout close the RPC connection and request a
-graceful stop of the pinned incarnation. Terminal turn status can precede VM
-teardown. Always verify the seat separately. After an ambiguous disconnect,
+graceful stop of the pinned incarnation. The daemon holds the seat busy until
+the stop attempt finishes. Check the terminal record for `teardown: stopped`
+or `teardown: uncertain`. The latter requires investigation. The turn duration
+excludes the stop wait (up to 90 seconds). A short client wait timeout only
+ends that subscription. Verify the seat and worker evidence separately. After an ambiguous disconnect,
 overflow, or interrupted daemon, the affected incarnation is fenced from new
 managed turns. Stop it, inspect its state, and wake a fresh incarnation.
 If uncertain, use the existing audited `seat recover NAME --incarnation INC`
@@ -172,7 +175,7 @@ uses `patch_hex`. The CLI writes the original bytes. Errors use an `error` field
 
 The event cursor is **exclusive**. Zero reads the available backlog.
 Managed lifecycle changes emit seat.up, seat.parked, seat.stopped,
-seat.recovered and turn.started, turn.completed, turn.failed, turn.cancelled
+seat.recovered, seat.uncertain and turn.started, turn.completed, turn.failed, turn.cancelled
 or turn.timed_out. Events carry metadata only. After a cursor expires, inspect
 current state before resubscribing. Out-of-band operations need a fresh status
 read.
