@@ -258,6 +258,10 @@ fn start(file: &str, args: &[&str]) -> Result {
         o.get("mounts").is_none_or(|m| m == &json!([])),
         "CI rejects directory shares",
     )?;
+    ensure(
+        o.get("diskSync").is_none(),
+        "CI rejects disk synchronization overrides",
+    )?;
     venue::clone_volume(&owner::input(Path::new(field(&o, "base")?))?, &root)?;
     let keep = [
         "cpus",
