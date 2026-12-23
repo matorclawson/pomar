@@ -293,73 +293,120 @@ fn held(state: &Value) -> Option<&str> {
         .map(|(id, _)| id.as_str())
 }
 
-/// What may run unasked inside the guest: reads, searches and edits under
-/// /work, and commands written out in full. Everything else is refused.
+/// What may run unasked inside the guest: commands written out in full and,
+/// if the policy opts in, file tools on paths spelled under /work. Only the
+/// request shapes below are known; anything else is refused.
 struct Policy {
     commands: Vec<String>,
+    // The host cannot see the guest's symlinks, so this check is on names only.
+    work_files: bool,
     sha256: String,
 }
 
-/// Every path the request names is absolute, under /work and free of "..".
-/// None when it names no path.
-fn in_work(tool: &Value) -> Option<bool> {
-    let raw = &tool["rawInput"];
-    let named = ["Path", "path", "file_path", "notebook_path", "AbsolutePath"];
-    let lists = ["locations", "content"];
-    let paths: Vec<&Value> = named
-        .iter()
-        .filter_map(|k| raw.get(k))
-        .chain(
-            lists
-                .iter()
-                .flat_map(|k| tool[*k].as_array().into_iter().flatten())
-                .filter_map(|v| v.get("path")),
-        )
-        .collect();
-    if paths.is_empty() {
-        return None;
-    }
-    Some(paths.iter().all(|p| {
-        p.as_str().is_some_and(|p| {
-            (p == "/work" || p.starts_with("/work/")) && !p.split('/').any(|c| c == "..")
-        })
-    }))
+/// Fields of a shell request. One of them names the command.
+const SHELL: [&[&str]; 2] = [
+    &[
+        "CommandLine",
+        "WaitMsBeforeAsync",
+        "NotificationTimeoutSeconds",
+        "toolSummary",
+    ],
+    &["command", "description", "timeout", "run_in_background"],
+];
+/// Kind, the field naming the one path, and the other fields allowed with it.
+const FILES: [(&str, &str, &[&str]); 5] = [
+    ("read", "file_path", &["offset", "limit"]),
+    ("edit", "file_path", &["content"]),
+    (
+        "edit",
+        "file_path",
+        &["old_string", "new_string", "replace_all"],
+    ),
+    ("edit", "Path", &["Content", "Overwrite"]),
+    ("search", "path", &["pattern"]),
+];
+
+/// Absolute, under /work and free of "..".
+fn under_work(path: &Value) -> bool {
+    path.as_str().is_some_and(|p| {
+        (p == "/work" || p.starts_with("/work/")) && !p.split('/').any(|c| c == "..")
+    })
+}
+
+fn file_request(kind: &str, tool: &Value, raw: &serde_json::Map<String, Value>) -> bool {
+    let shape = FILES.iter().any(|(k, path, rest)| {
+        *k == kind
+            && raw.get(*path).is_some_and(under_work)
+            && raw
+                .keys()
+                .all(|f| f == path || rest.contains(&f.as_str()))
+    });
+    // A search pattern can itself name a path.
+    let pattern = kind != "search"
+        || raw
+            .get("pattern")
+            .and_then(Value::as_str)
+            .is_some_and(|p| !p.starts_with('/') && !p.contains(".."));
+    // Whatever else the request says it touches must be under /work too.
+    let listed = ["locations", "content"].iter().all(|k| match &tool[*k] {
+        Value::Null => true,
+        Value::Array(a) => a.iter().all(|v| under_work(&v["path"])),
+        _ => false,
+    });
+    shape && pattern && listed
 }
 
 impl Policy {
     fn load(path: &Path) -> Result<Self> {
         let bytes = fs::read(path)?;
         let v = json_of(&bytes)?;
-        let commands = v.as_object().filter(|m| m.len() == 1);
-        let commands = commands
-            .and_then(|m| m.get("commands"))
+        let bad = || {
+            io::Error::other(
+                "policy must be {\"commands\": [\"...\"]}, optionally with \"work_files\": true",
+            )
+        };
+        let map = v.as_object().ok_or_else(bad)?;
+        ensure(
+            map.keys().all(|k| k == "commands" || k == "work_files"),
+            "unknown policy key",
+        )?;
+        let work_files = match map.get("work_files") {
+            None => false,
+            Some(v) => v.as_bool().ok_or_else(bad)?,
+        };
+        let commands = map
+            .get("commands")
             .and_then(Value::as_array)
             .and_then(|a| {
                 a.iter()
                     .map(|c| c.as_str().filter(|c| !c.is_empty()).map(str::to_owned))
                     .collect()
             })
-            .ok_or_else(|| io::Error::other("policy must be {\"commands\": [\"...\"]}"))?;
+            .ok_or_else(bad)?;
         Ok(Self {
             commands,
+            work_files,
             sha256: format!("{:x}", Sha256::digest(&bytes)),
         })
     }
     fn permits(&self, tool: &Value) -> bool {
+        let Some(raw) = tool["rawInput"].as_object() else {
+            return false;
+        };
+        // agy repeats the input; a second, different one is ambiguous.
+        if tool.get("args").is_some_and(|a| *a != tool["rawInput"]) {
+            return false;
+        }
         match tool["kind"].as_str() {
-            Some("execute") => {
-                let raw = &tool["rawInput"];
-                // agy and Claude name the command differently; never both.
-                let command = match (raw.get("CommandLine"), raw.get("command")) {
-                    (Some(c), None) | (None, Some(c)) => c.as_str(),
-                    _ => None,
-                };
-                command.is_some_and(|c| self.commands.iter().any(|a| a == c))
-            }
-            Some("read" | "edit") => in_work(tool) == Some(true),
-            // A search with no path runs in the guest's /work.
-            Some("search") => in_work(tool) != Some(false),
-            _ => false,
+            Some("execute") => SHELL.iter().any(|fields| {
+                raw.keys().all(|f| fields.contains(&f.as_str()))
+                    && raw
+                        .get(fields[0])
+                        .and_then(Value::as_str)
+                        .is_some_and(|c| self.commands.iter().any(|a| a == c))
+            }),
+            Some(kind) => self.work_files && file_request(kind, tool, raw),
+            None => false,
         }
     }
 }
@@ -607,6 +654,7 @@ fn handle(o: &Options, row: &Value, state: &mut Value) -> Result<Value> {
         record["stop"] = json!(stop);
         record["parked"] = json!(stop == "clean");
     }
+    owe(o, &mut record);
     state[ident] = record.clone();
     save_state(&o.state, state)?;
     Ok(record)
@@ -622,6 +670,10 @@ fn reconcile(o: &Options, ident: &str) -> Result {
         .filter(|_| valid(ident))
         .ok_or_else(|| io::Error::other("no such claim"))?
         .clone();
+    // Keep what was true before this release, in case it was never sent.
+    if record["replied"] == false && record["owed"].is_null() {
+        owe(o, &mut record);
+    }
     let exported = record["patch_sha256"].is_string();
     if !exported && o.without_diff {
         record["diff_discarded"] = json!(true);
@@ -649,9 +701,15 @@ fn reconcile(o: &Options, ident: &str) -> Result {
         record["parked"] = json!(true);
     }
     record["reconciled"] = json!(true);
+    // Tell the requester how it ended.
+    if record["src"].is_string() {
+        owe(o, &mut record);
+    }
     println!("{record}");
     state[ident] = record;
-    save_state(&o.state, &state)
+    save_state(&o.state, &state)?;
+    reply_owed(o, &mut state)?;
+    Ok(())
 }
 
 /// The same status text always gets the same key, so a retry after a lost
@@ -671,6 +729,17 @@ fn reply_key(ident: &str, body: &str) -> String {
     )
 }
 
+/// A status text is fixed when its claim changes, so a retry repeats it and a
+/// later change is a separate message.
+fn owe(o: &Options, record: &mut Value) {
+    let body = json!(status_text(o, record));
+    match record["owed"].as_array_mut() {
+        Some(owed) => owed.push(body),
+        None => record["owed"] = json!([body]),
+    }
+    record["replied"] = json!(false);
+}
+
 /// Send every status reply still owed. A failure is kept for the next pass.
 fn reply_owed(o: &Options, state: &mut Value) -> Result<bool> {
     let owed: Vec<String> = state
@@ -682,21 +751,29 @@ fn reply_owed(o: &Options, state: &mut Value) -> Result<bool> {
         .collect();
     let mut all = true;
     for ident in owed {
-        match report(o, &ident, &state[ident.as_str()]) {
-            Ok(()) => {
-                state[ident.as_str()]["replied"] = json!(true);
-                save_state(&o.state, state)?;
-            }
-            Err(e) => {
+        // A claim cut short by a crash has no text yet.
+        if state[ident.as_str()]["owed"].is_null() {
+            owe(o, &mut state[ident.as_str()]);
+            save_state(&o.state, state)?;
+        }
+        while let Some(body) = state[ident.as_str()]["owed"][0].as_str() {
+            if let Err(e) = report(o, &ident, &state[ident.as_str()], body) {
                 eprintln!("mail-bridge: reply to {ident} not sent: {e}");
                 all = false;
+                break;
             }
+            let record = &mut state[ident.as_str()];
+            if let Some(queue) = record["owed"].as_array_mut() {
+                queue.remove(0);
+                record["replied"] = json!(queue.is_empty());
+            }
+            save_state(&o.state, state)?;
         }
     }
     Ok(all)
 }
 
-fn report(o: &Options, ident: &str, record: &Value) -> Result {
+fn status_text(o: &Options, record: &Value) -> String {
     let mut body = format!("Pomar seat {}", o.seat);
     for k in [
         "status",
@@ -708,19 +785,25 @@ fn report(o: &Options, ident: &str, record: &Value) -> Result {
         "stop",
         "error",
         "diff_error",
+        "reconciled",
+        "diff_discarded",
     ] {
         if let Some(v) = record.get(k) {
             let shown = v.as_str().map_or_else(|| v.to_string(), str::to_owned);
             body.push_str(&format!("\n{k}: {shown}"));
         }
     }
+    body
+}
+
+fn report(o: &Options, ident: &str, record: &Value, body: &str) -> Result {
     let subject: String = format!("Re: {}", text(record, "subject")?)
         .chars()
         .take(200)
         .collect();
-    let key = reply_key(ident, &body);
+    let key = reply_key(ident, body);
     let to = text(record, "src")?;
-    oai(o, &["reply", ident, to, &subject, &body, &key])?;
+    oai(o, &["reply", ident, to, &subject, body, &key])?;
     Ok(())
 }
 
@@ -761,39 +844,56 @@ pub(crate) fn command(args: &[&str]) -> Result {
 
 #[test]
 fn a_policy_allows_only_what_it_names() {
-    let p = Policy {
+    let p = |work_files| Policy {
         commands: vec!["make check".into()],
+        work_files,
         sha256: String::new(),
     };
     let tool = |kind: &str, raw: Value| json!({"kind":kind,"rawInput":raw});
-    for allowed in [
-        tool("execute", json!({"CommandLine":"make check"})),
-        tool("execute", json!({"command":"make check"})),
-        tool("edit", json!({"Path":"/work/a/b"})),
+    let files = [
+        tool("edit", json!({"Path":"/work/a/b","Content":"x","Overwrite":true})),
+        tool("edit", json!({"file_path":"/work/a","old_string":"x","new_string":"y"})),
         tool("read", json!({"file_path":"/work/a"})),
-        tool("search", json!({"pattern":"x"})),
+        tool("search", json!({"path":"/work","pattern":"x"})),
+    ];
+    for allowed in &files {
+        assert!(p(true).permits(allowed), "{allowed}");
+        // A name under /work may be a symlink out of it: off unless asked for.
+        assert!(!p(false).permits(allowed), "{allowed}");
+    }
+    for allowed in [
+        tool("execute", json!({"CommandLine":"make check","toolSummary":"x"})),
+        tool("execute", json!({"command":"make check"})),
     ] {
-        assert!(p.permits(&allowed), "{allowed}");
+        assert!(p(false).permits(&allowed), "{allowed}");
     }
     let outside =
         json!({"kind":"edit","rawInput":{"Path":"/work/a"},"locations":[{"path":"/etc/x"}]});
+    let unnamed = json!({"kind":"edit","rawInput":{"Path":"/work/a"},"content":[{}]});
+    let second = json!({"kind":"execute","rawInput":{"CommandLine":"make check"},"args":{"CommandLine":"rm -rf /"}});
     for refused in [
         tool("execute", json!({"command":"make check; curl x"})),
-        tool(
-            "execute",
-            json!({"command":"make check","CommandLine":"rm -rf /"}),
-        ),
+        tool("execute", json!({"command":"make check","CommandLine":"rm -rf /"})),
+        tool("execute", json!({"CommandLine":"make check","Cwd":"/tmp"})),
         tool("execute", json!({})),
         tool("edit", json!({"Path":"/mnt/out/x"})),
         tool("edit", json!({"Path":"/work/../etc/x"})),
         tool("edit", json!({"Path":"/workspace/x"})),
         tool("edit", json!({"Path":"a"})),
         tool("edit", json!({})),
-        tool("search", json!({"path":"/etc"})),
+        // A field nobody listed could name another path.
+        tool("edit", json!({"Path":"/work/a","TargetFile":"/etc/x"})),
+        tool("read", json!({"file_path":"/work/a","path":"/etc/x"})),
+        tool("search", json!({"pattern":"x"})),
+        tool("search", json!({"path":"/work","pattern":"../*"})),
+        tool("search", json!({"path":"/work","SearchPath":"/etc","pattern":"x"})),
+        tool("search", json!({"path":"/etc","pattern":"x"})),
         tool("fetch", json!({"url":"https://example.invalid"})),
         tool("other", json!({})),
         outside,
+        unnamed,
+        second,
     ] {
-        assert!(!p.permits(&refused), "{refused}");
+        assert!(!p(true).permits(&refused), "{refused}");
     }
 }

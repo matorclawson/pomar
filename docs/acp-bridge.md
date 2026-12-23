@@ -172,19 +172,22 @@ lists the commands that may run, each written out in full:
 {"commands": ["make check", "python3 -B tools/check.py"]}
 ```
 
-With a policy the bridge allows, once each: those exact command strings; reads
-and edits whose every path is under `/work`; and searches there. It refuses
-network tools, paths elsewhere, anything with `..` and any other tool. Each
-record keeps the policy's SHA-256. A listed command can do whatever the guest
-can, and a symlink in `/work` can lead outside it, so use a contained guest with
-restricted egress, no host secrets and no writable host share: patch review
-cannot see writes to a share. A sender allowlist does not make message text
-trustworthy. The bridge publishes nothing: publish a patch only after reviewing
-`seat diff` on the host and running it through disposable offline CI.
+With a policy the bridge allows those exact command strings, once each. Adding
+`"work_files": true` also allows reads, edits and searches whose paths are
+spelled under `/work`. That is a check on names only: the host cannot see the
+guest's symlinks, so a symlink in `/work` leads wherever it points. Only the
+request shapes the bridge knows are allowed; an unknown field, a second
+differing input or any other tool is refused. Each record keeps the policy's
+SHA-256. A listed command can do whatever the guest can, so use a contained
+guest with restricted egress, no host secrets and no writable host share: patch
+review cannot see writes to a share. A sender allowlist does not make message
+text trustworthy. The bridge publishes nothing: publish a patch only after
+reviewing `seat diff` on the host and running it through disposable offline CI.
 
 A message is recorded before its turn starts and is never sent again, so an
 interrupted turn needs a new message. A status reply that fails to send stays
-owed in the state file and is retried on each pass; `--once` then exits nonzero. Only the newest inbox page is read. Run
+owed in the state file and is retried on each pass; `--once` then exits nonzero.
+Its text is fixed when recorded, and releasing a claim sends a second status. Only the newest inbox page is read. Run
 one bridge for a mailbox and never beside another reader of the same seat. The
 venue records each seat's state file under `.control`, locks it, and refuses any
 other, since the holds live in that file. If the file goes missing, the bridge

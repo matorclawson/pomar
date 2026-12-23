@@ -109,6 +109,9 @@ def check(extra, fault=None):
             released = json.loads((d / "state.json").read_text())["m1"]
             assert released["reconciled"] and released["patch_sha256"], released
             assert released["incarnation"] == "i-1", released
+            # The requester hears how the held claim ended.
+            sent = (d / "replies").read_text().splitlines()
+            assert len(sent) == 2 and "reconciled: true" in sent[1], sent
             assert (d / "out" / "m1.patch").read_text() == "patch\n"
             assert bridge().returncode == 0
             assert "prompt body of m2" in (d / "calls").read_text().splitlines()
@@ -182,6 +185,27 @@ def check_reply_retry():
         assert all(r["replied"] for r in json.loads((d / "state.json").read_text()).values())
 
 
+def check_correction_after_lost_reply():
+    with tempfile.TemporaryDirectory() as raw:
+        d = Path(raw).resolve()
+        bridge = stand_ins(d)
+        (d / "reply-fails").touch()
+        (d / "unclean").touch()
+        assert bridge().returncode == 1
+        first = json.loads((d / "state.json").read_text())["m1"]["owed"]
+        assert bridge("--reconcile", "m1").returncode == 0
+        record = json.loads((d / "state.json").read_text())["m1"]
+        assert record["owed"][0] == first[0] and len(record["owed"]) == 2, record
+        (d / "reply-fails").unlink()
+        (d / "unclean").unlink()
+        assert bridge().returncode == 0
+        replies = [json.loads(x) for x in (d / "replies").read_text().splitlines()]
+        held = [r for r in replies if r[0] == "m1"]
+        # The first text is unchanged, so its key still matches a delivered copy.
+        assert [r[3] for r in held] == record["owed"] and held[0][4] != held[1][4], held
+        assert "reconciled: true" in held[1][3], held
+
+
 def check_intake_is_explicit():
     with tempfile.TemporaryDirectory() as raw:
         d = Path(raw).resolve()
@@ -227,6 +251,7 @@ def main():
         assert state["m1"]["stop"] == stop and "stop: " + stop in replies[0], (state, replies)
     check_single_writer()
     check_reply_retry()
+    check_correction_after_lost_reply()
     check_intake_is_explicit()
     print("PASS mail bridge")
 
