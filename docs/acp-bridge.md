@@ -177,7 +177,10 @@ export or a failed or unclean stop, it refuses to run until you have inspected
 the seat and released the claim with the same options plus
 `--reconcile MESSAGE_ID`. If the claim has no exported diff, that command first
 wakes the seat, exports it and parks, and keeps the hold if any step fails. It
-does so only while the seat's incarnation is the one recorded for the claim.
+does so only while the seat's incarnation is the one recorded for the claim,
+which the daemon checks as it wakes the seat. Do not run `seat switch`,
+`rotate-cred` or other turns on the seat while a claim is held: the first two
+bypass the daemon, and turns on the same boot are not detected.
 If the seat has booted since, or none was recorded, the diff cannot be tied to
 the message: inspect it yourself, then add `--without-diff`.
 

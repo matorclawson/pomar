@@ -298,25 +298,19 @@ struct Outcome {
     denied: u64,
 }
 
-fn status(o: &Options) -> Result<Value> {
-    let socket = o.socket();
-    let args = ["seat", "status", &o.seat, "--socket", &socket];
-    json_of(&run(&o.pomar, &args, &o.venue)?)
-}
-
 /// Wake the seat if needed and name the incarnation everything else is fenced to.
-fn wake(o: &Options) -> Result<String> {
+/// With `from`, the daemon refuses unless that is still the seat's incarnation.
+fn wake(o: &Options, from: Option<&str>) -> Result<String> {
     let socket = o.socket();
-    let mut row = status(o)?;
-    if row["phase"] == "stopped" {
-        let mut args = vec![
-            "seat", "wake", &o.seat, "--mode", "rpc", "--socket", &socket,
-        ];
-        if let Some(cred) = &o.cred {
-            args.extend(["--cred", cred]);
-        }
-        row = json_of(&run(&o.pomar, &args, &o.venue)?)?;
+    let mut args = vec!["seat", "wake", &o.seat, "--mode", "rpc"];
+    if let Some(known) = from {
+        args.extend(["--incarnation", known]);
     }
+    if let Some(cred) = &o.cred {
+        args.extend(["--cred", cred]);
+    }
+    args.extend(["--socket", &socket]);
+    let row = json_of(&run(&o.pomar, &args, &o.venue)?)?;
     Ok(text(&row, "incarnation")?.to_owned())
 }
 
@@ -484,7 +478,7 @@ fn handle(o: &Options, row: &Value, state: &mut Value) -> Result<Value> {
         "body_sha256":format!("{:x}", Sha256::digest(body.as_bytes()))});
     state[ident] = record.clone();
     save_state(&o.state, state)?;
-    let incarnation = wake(o);
+    let incarnation = wake(o, None);
     // On record before dispatch: recovery is only for this boot's workspace.
     if let Ok(i) = &incarnation {
         record["incarnation"] = json!(i);
@@ -542,12 +536,16 @@ fn reconcile(o: &Options, ident: &str) -> Result {
     if !exported && o.without_diff {
         record["diff_discarded"] = json!(true);
     } else if !exported {
-        // A later boot may have run other work in this workspace.
-        ensure(
-            record["incarnation"].is_string() && status(o)?["incarnation"] == record["incarnation"],
-            "diff cannot be attributed to this message; inspect the seat, then add --without-diff",
-        )?;
-        let incarnation = wake(o)?;
+        // A later boot may have run other work in this workspace. One fenced
+        // call: checking first would leave room for a replacement.
+        let incarnation = record["incarnation"]
+            .as_str()
+            .and_then(|known| wake(o, Some(known)).ok())
+            .ok_or_else(|| {
+                io::Error::other(
+                    "diff cannot be attributed to this message; inspect the seat, then add --without-diff",
+                )
+            })?;
         record["incarnation"] = json!(incarnation);
         state[ident] = record.clone();
         save_state(&o.state, &state)?;

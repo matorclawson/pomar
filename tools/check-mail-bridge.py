@@ -51,11 +51,12 @@ else:
     assert "POMAR_SOCKET" not in os.environ and sys.argv[-2:] == ["--socket", d + "/pomar.sock"]
     op = sys.argv[2]
     row = {"id": "s", "phase": "stopped", "clean": True, "incarnation": "i-1"}
-    if op == "status":
-        if os.path.exists(d + "/rebooted"):
-            row["incarnation"] = "i-2"
-        print(json.dumps(row))
-    elif op == "wake":
+    if op == "wake":
+        # Like the daemon: a named predecessor must still be current.
+        if "--incarnation" in sys.argv:
+            current = "i-2" if os.path.exists(d + "/rebooted") else "i-1"
+            if sys.argv[sys.argv.index("--incarnation") + 1] != current:
+                sys.exit(1)
         print(json.dumps(dict(row, phase="running")))
     elif op == "diff":
         if os.path.exists(d + "/diff-fails"):
@@ -132,6 +133,9 @@ def check_single_writer():
         # Recovering the diff comes first: no export, no release.
         (d / "diff-fails").touch()
         assert bridge("--reconcile", "m1").returncode == 1
+        calls = (d / "calls").read_text().splitlines()
+        assert any(c.startswith("seat wake s --mode rpc --incarnation i-1 --socket ")
+                   for c in calls), calls
         assert bridge().returncode == 1
         (d / "diff-fails").unlink()
         # A seat booted since the claim cannot supply that claim's diff.
