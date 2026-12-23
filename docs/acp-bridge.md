@@ -154,9 +154,16 @@ and replies with the status. It does not apply, commit or push anything.
 
 ```sh
 pomar mail-bridge --mailbox NAME --seat SEAT --venue "$POMAR_VENUE" \
-  --cred CRED_ID --allow-sender architect --state ~/bridge/SEAT.json \
+  --cred CRED_ID --allow-sender architect --subject-prefix 'TASK:' \
+  --since LAST_SEQ --state ~/bridge/SEAT.json \
   --out ~/bridge/SEAT --once
 ```
+
+A message is a task only if its sender is allowed, its subject starts with
+`--subject-prefix` and its mailbox sequence is greater than `--since`. Both are
+required, so ordinary mail and mail already in the box are never run. Set
+`--since` to the newest `seq` in `oai --seat NAME inbox` when you first start,
+and keep it.
 
 Permission requests are denied unless `--auto-approve` is given, which allows
 each guest tool call once. Use it only for a disposable guest with restricted
