@@ -443,7 +443,7 @@ pub(super) fn rpc_socket(id: &str, inc: &str) -> Result<PathBuf> {
 }
 pub fn command(args: &[&str]) -> Result {
     if let ["session" | "seat", op, ..] = args {
-        if !matches!(*op, "profile" | "up" | "recover" | "status" | "rotate-cred" | "switch" | "rm" | "diff" | "stop" | "rpc") {
+        if !matches!(*op, "profile" | "up" | "recover" | "status" | "rotate-cred" | "switch" | "refresh" | "rm" | "diff" | "stop" | "rpc") {
             ensure(!open()?.rpc_only(), "RPC-only venue refuses terminal operations")?;
         }
     }
@@ -479,7 +479,7 @@ pub fn command(args: &[&str]) -> Result {
             v.remove(&format!("seat-{id}"))?;
             return Ok(());
         }
-        ["seat", op @ ("up" | "rotate-cred" | "switch"), id, flags @ ..] => {
+        ["seat", op @ ("up" | "rotate-cred" | "switch" | "refresh"), id, flags @ ..] => {
             println!("{}", change(id, op, flags)?);
             return Ok(());
         }
@@ -708,9 +708,13 @@ pub(super) fn change(id: &str, op: &str, mut args: &[&str]) -> Result<Value> {
     let mut new = None;
     let mut mode = None;
     let mut cred = None;
+    let mut landed = None;
     while let [k, val, rest @ ..] = args {
         match *k {
-            "--config" if op == "switch" && new.is_none() => new = Some(read(Path::new(val))?),
+            "--config" if matches!(op, "switch" | "refresh") && new.is_none() => {
+                new = Some(read(Path::new(val))?)
+            }
+            "--landed" if op == "refresh" && landed.is_none() => landed = Some(*val),
             "--mode" if mode.is_none() && matches!(*val, "rpc" | "pty") => mode = Some(*val),
             "--cred" if cred.is_none() => cred = Some(*val),
             _ => return Err(io::Error::other("invalid binding flags")),
@@ -720,6 +724,7 @@ pub(super) fn change(id: &str, op: &str, mut args: &[&str]) -> Result<Value> {
     ensure(
         args.is_empty()
             && (op != "switch" || new.is_some())
+            && (op != "refresh" || (new.is_some() && landed.is_some()))
             && (op != "rotate-cred" || cred.is_some()),
         "missing binding",
     )?;
@@ -732,6 +737,14 @@ pub(super) fn change(id: &str, op: &str, mut args: &[&str]) -> Result<Value> {
         mode = Some("rpc");
     }
     let old = profile(&dir, &before)?;
+    // Held across the diff and the stop so no turn can write in between.
+    let mut _writer = None;
+    if op == "refresh" {
+        ensure(before["phase"] == "running", "wake the seat before refresh")?;
+        let o = new.as_mut().ok_or_else(|| io::Error::other("missing binding"))?;
+        refreshed(&old, o)?;
+        o["refreshSource"] = json!(true);
+    }
     if let Some(o) = new {
         validate(&o)?;
         for k in [
@@ -746,7 +759,10 @@ pub(super) fn change(id: &str, op: &str, mut args: &[&str]) -> Result<Value> {
             "imageRef",
             "imageDigest",
         ] {
-            ensure(o[k] == old[k], "incompatible seat base or source")?
+            ensure(
+                o[k] == old[k] || (op == "refresh" && matches!(k, "sourceSHA" | "sourceBundle")),
+                "incompatible seat base or source",
+            )?
         }
         let mut copy = o.clone();
         copy.as_object_mut().unwrap().remove("baseSealSHA256");
@@ -758,8 +774,10 @@ pub(super) fn change(id: &str, op: &str, mut args: &[&str]) -> Result<Value> {
         binding["profile_file"] = json!(file);
         binding["profile_digest"] = json!(owner::digest(&mut owner::input(&dir.join(&file))?)?);
         binding["agent"] = o["agent"].clone();
-        binding["credential"] = Value::Null;
-        binding["credential_digest"] = Value::Null;
+        if op != "refresh" {
+            binding["credential"] = Value::Null;
+            binding["credential_digest"] = Value::Null;
+        }
     }
     binding["mode"] = json!(mode.or_else(|| before["mode"].as_str()).unwrap_or("pty"));
     if let Some(c) = cred {
@@ -771,6 +789,13 @@ pub(super) fn change(id: &str, op: &str, mut args: &[&str]) -> Result<Value> {
     drop(v);
     if before["phase"] == "running" {
         let d = runtime(&dir, &before)?;
+        if let Some(expected) = landed {
+            _writer = Some(rpc_writer(&d)?);
+            ensure(
+                format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(diff(&d)?)) == expected,
+                "seat diff differs from the landed patch; nothing changed",
+            )?;
+        }
         before = stop(id, &before, &d)?;
     }
     if op != "up" && before.get("incarnation").is_some() {
@@ -783,6 +808,23 @@ pub(super) fn change(id: &str, op: &str, mut args: &[&str]) -> Result<Value> {
         )?;
     }
     up(id, &before, binding)
+}
+// A refresh may move the source and nothing else.
+fn refreshed(old: &Value, new: &Value) -> Result {
+    let strip = |v: &Value| {
+        let mut v = v.clone();
+        if let Some(m) = v.as_object_mut() {
+            for k in ["sourceSHA", "sourceBundle", "refreshSource"] {
+                m.remove(k);
+            }
+        }
+        v
+    };
+    ensure(
+        strip(old) == strip(new),
+        "refresh may change only sourceSHA and sourceBundle",
+    )?;
+    ensure(old["sourceSHA"] != new["sourceSHA"], "seat already at this source")
 }
 // Serialize both legacy RPC clients and managed turns on this incarnation.
 pub(super) fn rpc_writer(d: &Path) -> Result<File> {
@@ -897,4 +939,16 @@ pub(super) fn recover(id: &str, inc: &str) -> Result<Value> {
     recovery::publish(&v, &mut row, &runtime, audit)?;
     stopped(&mut row, false);
     recovery::finish(&v, row)
+}
+
+#[test]
+fn refresh_moves_only_the_source() {
+    let old = json!({"agent":"agy","sourceSHA":"a","sourceBundle":"x","cpus":2});
+    let mut new = old.clone();
+    assert!(refreshed(&old, &new).is_err());
+    new["sourceSHA"] = json!("b");
+    new["sourceBundle"] = json!("y");
+    assert!(refreshed(&old, &new).is_ok());
+    new["cpus"] = json!(4);
+    assert!(refreshed(&old, &new).is_err());
 }

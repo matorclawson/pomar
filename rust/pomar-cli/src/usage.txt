@@ -99,3 +99,6 @@ Offline integration snippets (initialized private venue, stdout or new private f
 pomar integrate openclaw|hermes --seat NAME --venue DIR [--cred ID] [--pomar-bin PATH] [--out FILE]
 pomar integrate nanoclaw --seat NAME --venue DIR --state-dir DIR [--agent agy|claude|codex] [--cred ID] [--out FILE]
 Replace the NanoClaw input pins before plan/apply. See docs/nanoclaw.md.
+
+Move a running seat to a newer source once its diff has landed (discards those changes)
+pomar seat refresh NAME --config FILE --landed PATCH_SHA256

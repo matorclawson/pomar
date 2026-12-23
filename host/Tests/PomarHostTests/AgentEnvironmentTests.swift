@@ -356,3 +356,15 @@ import Foundation
     o.diskSync = "none"
     #expect(!AgentEnvironment.validVM(o, trial: false, retained: true))
 }
+
+@Test func refreshResetsAsTheJobUserOnce() {
+    let sha = String(repeating: "c", count: 40)
+    let script = AgentEnvironment.refreshCommand(sourceSHA: sha)
+    #expect(script.contains("setpriv --reuid=1000 --regid=1000 --clear-groups"))
+    #expect(script.contains("reset -q --hard " + sha))
+    #expect(script.contains("refreshed-source"))
+    #expect(!script.contains("clean -qfdx"))
+    var o = agentOptions()
+    o.refreshSource = true
+    #expect(!AgentEnvironment.validVM(o, trial: false))
+}

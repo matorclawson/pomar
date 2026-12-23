@@ -26,6 +26,8 @@ public enum AgentEnvironment {
     }
     public struct Options: Codable, Sendable {
         public var mounts: [DirectoryMount]? = nil
+        /// Set by `seat refresh`: move the retained checkout to sourceSHA once.
+        public var refreshSource: Bool? = nil
         /// "full" makes a guest flush reach media (F_FULLFSYNC) on the rootfs disk; nil keeps fsync.
         public var diskSync: String? = nil
         public var requireRetainedDisk: Bool? = nil
@@ -167,6 +169,7 @@ public enum AgentEnvironment {
 
     static func validVM(_ o: Options, trial: Bool, retained: Bool = false) -> Bool {
         guard retained || (o.mounts ?? []).isEmpty else { return false }
+        guard o.refreshSource == nil || (retained && o.refreshSource == true) else { return false }
         guard o.diskSync == nil || (retained && o.diskSync == "full") else { return false }
         let diskDir = retained ? (o.directory as NSString).deletingLastPathComponent : o.directory
         if retained && (trial || o.requireRetainedDisk != true || o.directory != diskDir + "/" + o.incarnation) { return false }
@@ -279,6 +282,28 @@ public enum AgentEnvironment {
         rm -f /pomar/guestd /pomar/launch /pomar/source.bundle /pomar/codex-package.tar.gz
         rm -rf /pomar/outputs/.pomar-stage
         """
+    // The host refuses a refresh unless the seat's diff is the one already
+    // landed, so local changes are discarded here. Git runs as the job user:
+    // the repository and its configuration are agent-controlled. Ignored files
+    // are not part of a seat diff and are kept. The marker makes it run once.
+    static func refreshCommand(sourceSHA: String) -> String {
+        let git = "git -C /work -c core.hooksPath=/dev/null -c core.fsmonitor=false"
+        let steps = "set -eu; "
+            + git + " fetch -q --tags /var/tmp/pomar-refresh.bundle 'refs/heads/*:refs/remotes/origin/*'; "
+            + git + " reset -q --hard " + sourceSHA + "; "
+            + git + " clean -qfd; "
+            + git + " -c advice.detachedHead=false checkout -q --detach " + sourceSHA + "; "
+            + "test \"$(" + git + " rev-parse HEAD)\" = " + sourceSHA
+        return """
+            set -eu
+            marker=/var/lib/pomar-agent/refreshed-source
+            if [ "$(cat $marker 2>/dev/null)" = \(sourceSHA) ]; then exit 0; fi
+            install -m 0444 /pomar/source.bundle /var/tmp/pomar-refresh.bundle
+            setpriv --reuid=1000 --regid=1000 --clear-groups env HOME=/pomar/job sh -c '\(steps.replacingOccurrences(of: "'", with: "'\\''"))'
+            rm -f /var/tmp/pomar-refresh.bundle
+            echo \(sourceSHA) > $marker
+            """
+    }
     static func installOnce(_ install: String) -> String {
         "set -eu; if [ ! -f /var/lib/pomar-agent/seat-installed ]; then\n" + install
             + "\ntouch /var/lib/pomar-agent/seat-installed; fi; test -d /work; test -d /pomar/job"
@@ -390,6 +415,9 @@ public enum AgentEnvironment {
                 try await container.copyIn(from: URL(fileURLWithPath: o.sourceBundle), to: URL(fileURLWithPath: "/pomar/source.bundle"), mode: 0o600)
                 let install = setupCommand(sourceSHA: o.sourceSHA, agent: o.agent ?? "codex")[2]
                 try await trial.command(container, "agent-setup", trial.disposable ? install : Self.installVendor(install, agent: o.agent ?? "codex", digest: o.codexArchiveSHA256), timeout: 180)
+                if o.refreshSource == true {
+                    try await trial.command(container, "seat-refresh", Self.refreshCommand(sourceSHA: o.sourceSHA), timeout: 180)
+                }
                 times["guest_setup"] = RustTrial.now() - setupStart
                 let readyStart = RustTrial.now()
                 let broker = try await trial.start(container)

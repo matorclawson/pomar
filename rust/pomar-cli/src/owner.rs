@@ -397,7 +397,7 @@ pub(crate) fn validate_profile(o: &Value) -> Result {
     ];
     // Older owners reject this extra field rather than enabling unrestricted
     // module fetches when handed a declaratively provisioned profile.
-    for key in ["mounts", "cdp", "diskSync"] {
+    for key in ["mounts", "cdp", "diskSync", "refreshSource"] {
         if o.get(key).is_some() {
             keys.push(key);
         }
@@ -416,6 +416,10 @@ pub(crate) fn validate_profile(o: &Value) -> Result {
     ensure(
         o.get("diskSync").is_none_or(|m| m == "full"),
         "diskSync must be full",
+    )?;
+    ensure(
+        o.get("refreshSource").is_none_or(|m| m == true),
+        "refreshSource must be true",
     )?;
     Ok(())
 }
@@ -509,6 +513,7 @@ fn classified(d: &Path) -> Option<Value> {
             "ci-setup",
             "ci-cancel",
             "retained-prepare",
+            "seat-refresh",
             "agent-setup",
             "trial-prepare",
             "trial-ready",
