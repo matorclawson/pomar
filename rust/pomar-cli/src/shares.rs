@@ -40,12 +40,42 @@ fn clean(path: &Path) -> Result {
     Ok(())
 }
 
-fn scan(dir: &Path, device: u64, git: bool, depth: usize, left: &mut usize) -> Result {
+fn group_path(p: &Path) -> Result {
+    clean(p)?;
+    for c in p.components() {
+        let part = c.as_os_str().to_string_lossy().to_lowercase();
+        ensure(
+            part != ".env" && !part.starts_with(".env.") && part != ".git",
+            "sensitive group state path",
+        )?;
+    }
+    Ok(())
+}
+
+// Offline preflight only. The full policy still runs at plan, apply and launch.
+pub(super) fn group_state(p: &Path, venue: &Path) -> Result {
+    owner::private(p)?;
+    group_path(p)?;
+    ensure(!owner::overlap(p, venue), "state overlaps venue")?;
+    let home = PathBuf::from(std::env::var_os("HOME").ok_or_else(bad)?).canonicalize()?;
+    ensure(!home.starts_with(p), "refusing home as state")?;
+    production(p, &home, std::env::var_os("ZEO_ROOT").as_deref())?;
+    scan(p, p.metadata()?.dev(), false, 0, &mut 100000usize, group_path)
+}
+
+fn scan(
+    dir: &Path,
+    device: u64,
+    git: bool,
+    depth: usize,
+    left: &mut usize,
+    check: fn(&Path) -> Result,
+) -> Result {
     ensure(depth <= 64, "share tree too deep")?;
     for item in dir.read_dir()? {
         *left = left.checked_sub(1).ok_or_else(bad)?;
         let p = item?.path();
-        clean(&p)?;
+        check(&p)?;
         let m = p.symlink_metadata()?;
         ensure(
             m.dev() == device && (m.is_dir() || m.is_file() && m.nlink() == 1),
@@ -58,7 +88,7 @@ fn scan(dir: &Path, device: u64, git: bool, depth: usize, left: &mut usize) -> R
             )?
         }
         if m.is_dir() {
-            scan(&p, device, git, depth + 1, left)?
+            scan(&p, device, git, depth + 1, left, check)?
         }
     }
     Ok(())
@@ -178,7 +208,7 @@ fn eligible(p: &Path, home: &Path, venue: &Path, seed: &Path, git: bool) -> Resu
         m.is_dir() && m.uid() == pomar_local::effective_uid() && m.mode() & 0o022 == 0,
         "unsafe directory ownership or mode",
     )?;
-    scan(p, m.dev(), git, 0, &mut 100000usize)?;
+    scan(p, m.dev(), git, 0, &mut 100000usize, clean)?;
     let after = p.symlink_metadata()?;
     ensure(
         after.dev() == m.dev()

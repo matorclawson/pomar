@@ -6,6 +6,10 @@ for p in cmd internal oracle go.mod go.sum tools/go-slice2.patch; do
 done
 bad=$(find . \( -name .git -o -name target -o -name .build \) -prune -o \( -name '*.go' -o -name go.mod -o -name go.sum \) -print)
 test -z "$bad"
+test -s integrations/nanoclaw/add-pomar/SKILL.md
+test -s integrations/nanoclaw/add-pomar/pomar.yaml.in
+test -s LICENSE
+test -s NOTICE
 test -s rust/pomar-cli/src/owner.rs
 test -s host/Sources/PomarHostCore/TrialDiagnostic.swift
 echo 'a20935575ab352e12963c97ca6ee5bcf0940e28fd9fe8d26de8b71011d2af051  testdata/artifact-stream-v1.txt' | shasum -a 256 -c -

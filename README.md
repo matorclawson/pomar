@@ -1,5 +1,7 @@
 # Pomar Slice 19 — cutover review candidate
 
+See [NanoClaw runner skill and offline configuration generation](docs/nanoclaw.md) for `pomar integrate openclaw|hermes|nanoclaw` and optional release staging.
+
 See [reviewed native checks and egress diagnostics](docs/host-verify.md).
 
 See [Linux ARM64 harness acquisition](docs/harnesses.md) for explicit host-side updates and pinned offline profiles.

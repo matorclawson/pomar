@@ -25,6 +25,9 @@ cargo +1.91.1 build --locked --release -p pomar-cli --manifest-path rust/Cargo.t
 swift build --package-path host --force-resolved-versions -c release --jobs 2
 bin=$(swift build --package-path host --force-resolved-versions -c release --show-bin-path)
 mkdir "$out"
+cp LICENSE NOTICE "$out/"
+source tools/stage-release.sh
+check_attribution "$out"
 cp rust/target/release/pomar "$out/pomar"
 cp "$bin/pomar-host" "$out/pomar-host"
 cp artifacts/pomar-guestd-aarch64 "$out/guestd"

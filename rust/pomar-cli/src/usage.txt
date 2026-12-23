@@ -94,3 +94,8 @@ Declarative provisioning (offline, no VM start)
 ACP provider (newline JSON-RPC over stdio, requires pomar serve and an RPC-only venue)
 pomar acp-bridge --seat NAME [--venue DIR] [--socket PATH] [--auto-wake] [--cred ID] [--work-policy verify-clean|allow-dirty] [--turn-timeout-ms MS] [--park-on-exit]
 See docs/acp-bridge.md for OpenClaw and Hermes. Default work policy is verify-clean.
+
+Offline integration snippets (initialized private venue, stdout or new private file)
+pomar integrate openclaw|hermes --seat NAME --venue DIR [--cred ID] [--pomar-bin PATH] [--out FILE]
+pomar integrate nanoclaw --seat NAME --venue DIR --state-dir DIR [--agent agy|claude|codex] [--cred ID] [--out FILE]
+Replace the NanoClaw input pins before plan/apply. See docs/nanoclaw.md.
