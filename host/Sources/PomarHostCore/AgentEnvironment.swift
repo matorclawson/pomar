@@ -341,6 +341,9 @@ public enum AgentEnvironment {
             "echo '\(from) \(to) \(landed)' > \(state)/refresh-approved; sync",
             // Taken once, under the old ignore rules, before anything changes.
             "if [ ! -f \(list) ]; then \(git) ls-files -o --exclude-standard -z > \(list).part; mv \(list).part \(list); sync; fi",
+            // A boot lost inside a git command leaves its lock. No agent process
+            // has started on this one, so no lock here has a live owner.
+            "\(asJob) find \(root)/work/.git -type f -name '*.lock' -delete",
             "rm -f \(bundle); install -m 0444 \(root)/pomar/source.bundle \(bundle)",
             "\(git) fetch -q --tags \(bundle) 'refs/heads/*:refs/remotes/origin/*'",
             "\(git) reset -q --hard \(to)",

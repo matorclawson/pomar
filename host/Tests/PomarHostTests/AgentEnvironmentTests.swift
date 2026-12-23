@@ -412,6 +412,25 @@ private func refreshGuest(oldIgnore: String = "", newTracks: String = "") throws
     }
 }
 
+@Test func refreshFinishesAfterGitIsKilledMidReset() throws {
+    let g = try refreshGuest()
+    defer { try? FileManager.default.removeItem(atPath: g.root) }
+    // The smudge filter kills the git that is rewriting the tree, once.
+    let hook = """
+        cd \(g.root)/work && echo 'a filter=cut' > .git/info/attributes &&
+        git config filter.cut.smudge 'if [ ! -e ../cut ]; then touch ../cut; kill -9 $PPID; fi; cat'
+        """
+    #expect(try shell(hook) == 0)
+    let check = AgentEnvironment.refreshCheck(from: g.from, to: g.to, landed: g.landed, launcherSHA256: g.launcher, root: g.root, asJob: "env")
+    let apply = AgentEnvironment.refreshApply(from: g.from, to: g.to, landed: g.landed, root: g.root, asJob: "env").joined(separator: "\n")
+    #expect(try shell(check) == 0)
+    #expect(try shell(apply) != 0)
+    #expect(try shell("[ -e \(g.root)/work/.git/index.lock ]") == 0, "the cut left git's lock")
+    #expect(try shell(check) == 0, "retry check")
+    #expect(try shell(apply) == 0, "retry apply")
+    #expect(try shell("cd \(g.root)/work && [ $(git rev-parse HEAD) = \(g.to) ] && [ -z \"$(git status --porcelain)\" ]") == 0)
+}
+
 @Test func refreshCheckRefusesUnlandedWorkAndChangesNothing() throws {
     for change in ["echo late > c", "git -c user.name=t -c user.email=t@example.invalid commit -qam mine"] {
         let g = try refreshGuest()
