@@ -351,11 +351,12 @@ impl Bridge {
                             .position(|(key, _)| key == &v["id"])
                             .ok_or_else(bad)?;
                         let (_, s) = pending.remove(pos);
-                        let receipt = self.call(
-                            "turn.reply",
-                            json!({"turn_id":t,"payload":v,"expect_seq":s}),
+                        // The JSON-RPC id names the request; updates may have followed it.
+                        let receipt = self.call("turn.reply", json!({"turn_id":t,"payload":v}))?;
+                        ensure(
+                            receipt["turn_id"] == t && receipt["seq"].as_u64() > Some(s),
+                            BAD,
                         )?;
-                        ensure(receipt["turn_id"] == t && receipt["seq"] == s + 1, BAD)?;
                     } else if v.get("method").is_some() && id(&v["id"]) {
                         emit(&error(&v["id"], -32002, "another request is active"))?;
                     }
@@ -413,9 +414,9 @@ impl Bridge {
                             let denied = error(key, -32601, "host capability disabled");
                             let ack = self.call(
                                 "turn.reply",
-                                json!({"turn_id":t,"payload":denied,"expect_seq":seq}),
+                                json!({"turn_id":t,"payload":denied}),
                             )?;
-                            ensure(ack["turn_id"] == t && ack["seq"] == seq + 1, BAD)?;
+                            ensure(ack["turn_id"] == t && ack["seq"].as_u64() > Some(seq), BAD)?;
                             continue;
                         }
                         pending.push((key.clone(), seq));
