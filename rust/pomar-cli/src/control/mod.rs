@@ -31,6 +31,7 @@ struct State {
     waking: BTreeSet<String>,
     starting: BTreeMap<String, Value>,
     last: BTreeMap<String, Instant>,
+    replies: BTreeMap<String, std::sync::mpsc::SyncSender<wire::Reply>>,
     cancels: BTreeMap<String, Arc<AtomicBool>>,
     blocked: BTreeMap<String, String>,
 }
@@ -446,6 +447,8 @@ impl Hub {
                 let _ = fs::remove_file(path);
             }
             s.starting.remove(name);
+            let (tx, rx) = std::sync::mpsc::sync_channel(1);
+            s.replies.insert(id.clone(), tx);
             s.cancels.insert(id.clone(), cancel.clone());
             drop(s);
             let hub = self.clone();
@@ -454,26 +457,14 @@ impl Hub {
             let turn = id.clone();
             let spawn = thread::Builder::new().spawn(move || {
                 let start = Instant::now();
-                let mut seq = 0u64;
-                let mut total = 0;
+                let mut log = wire::Journal::new(&turn, &mut journal);
                 let outcome = (|| {
                     let path = persistent::rpc_socket(&name, &inc)?;
                     let sock = hub.dial(&path)?;
                     let deadline = start + Duration::from_millis(ms);
-                    wire::exchange(sock, &input, end, deadline, &cancel, |dir, data| {
-                        let frame = json!({
-                            "turn_id":turn, "event":"turn.delta", "seq":seq+1,
-                            "direction":dir,"data":data
-                        });
-                        let mut line = serde_json::to_vec(&frame)?;
-                        line.push(b'\n');
-                        total += line.len();
-                        ensure(total <= wire::LIMIT, "journal limit")?;
-                        journal.write_all(&line)?;
-                        seq += 1;
-                        Ok(())
-                    })
+                    wire::exchange(sock, &input, end, deadline, &cancel, rx, &mut log)
                 })();
+                let seq = log.seq;
                 let ambiguous =
                     outcome.is_err() || matches!(outcome, Ok("cancelled" | "timed_out"));
                 let status = if journal.sync_all().is_ok() {
@@ -515,6 +506,7 @@ impl Hub {
         ambiguous: bool,
     ) {
         let mut s = self.state.lock().unwrap();
+        s.replies.remove(id);
         let cancelled = s
             .cancels
             .remove(id)
@@ -675,6 +667,22 @@ impl Hub {
             "seat.up" | "seat.wake" | "seat.park" | "seat.hibernate" | "seat.stop"
             | "seat.recover" | "seat.diff" => self.lifecycle(method, p, false)?,
             "turn.start" => self.start(p)?,
+            "turn.reply" => {
+                let id = id()?;
+                let (reply, receipt) = wire::Reply::parse(p)?;
+                {
+                    let s = self.state.lock().unwrap();
+                    ensure(active(s.find(id)?), "turn not running")?;
+                    s.replies.get(id).ok_or_else(|| io::Error::other("turn not running"))?
+                        .try_send(reply).map_err(|e| match e {
+                            std::sync::mpsc::TrySendError::Full(_) => io::Error::other("reply pending"),
+                            std::sync::mpsc::TrySendError::Disconnected(_) => io::Error::other("turn not running"),
+                        })?;
+                }
+                // Never wait with the hub locked. Only the stream owner can confirm a write.
+                let seq = receipt.recv().map_err(|_| io::Error::other("turn ended before reply confirmation"))??;
+                json!({"turn_id":id,"seq":seq})
+            }
             "turn.list" => Value::Array(
                 self.state
                     .lock()

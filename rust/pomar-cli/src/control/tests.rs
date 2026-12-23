@@ -17,19 +17,21 @@ fn simulate(input: &[u8], params: Value, replies: &[u8]) -> Result<(&'static str
         }
         Ok(())
     });
-    let mut directions = vec![];
+    let mut journal = Vec::new();
     let done = wire::exchange(
         local,
         &frames,
         end,
         Instant::now() + Duration::from_secs(2),
         &AtomicBool::new(false),
-        |dir, _| {
-            directions.push(dir.into());
-            Ok(())
-        },
+        std::sync::mpsc::sync_channel(1).1,
+        &mut wire::Journal::new("test", &mut journal),
     );
     server.join().unwrap()?;
+    let directions = wire::frames(&journal)?
+        .iter()
+        .map(|v| v["direction"].as_str().unwrap().to_owned())
+        .collect();
     Ok((done?, directions))
 }
 #[test]
@@ -90,7 +92,8 @@ fn quiet_peer_deadline_and_cancel() -> Result {
             wire::End::Id(json!(1)),
             Instant::now() + Duration::from_millis(25),
             &AtomicBool::new(cancel),
-            |_, _| Ok(()),
+            std::sync::mpsc::sync_channel(1).1,
+            &mut wire::Journal::new("test", &mut io::sink()),
         )?;
         assert_eq!(result, if cancel { "cancelled" } else { "timed_out" });
     }
@@ -228,6 +231,41 @@ fn control_roundtrip() -> Result {
     );
     let mut events = request(&h, "events.subscribe", json!({"seat":"test","since":1}))?;
     assert_eq!(next(&mut events)?["event"], "turn.completed");
+    // Exercise the actual control route with a subscriber and a single
+    // vendor stream. A callback reuses the original request ID.
+    let (a, peer) = UnixStream::pair()?;
+    peer.set_read_timeout(Some(Duration::from_secs(3)))?;
+    let mut peer = BufReader::new(peer);
+    *h.test_rpc.lock().unwrap() = Some(a);
+    let task = call(
+        &h,
+        "turn.start",
+        json!({"seat":"test","payload":{"id":"1","method":"ask"}}),
+    )?;
+    let query = json!({"turn_id":task["turn_id"]});
+    let mut stream = request(&h, "turn.subscribe", query.clone())?;
+    assert_eq!(next(&mut peer)?["method"], "ask");
+    assert_eq!(next(&mut stream)?["direction"], "out");
+    write_line(
+        peer.get_mut(),
+        &json!({"jsonrpc":"2.0","id":"1","method":"session/request_permission"}),
+    )?;
+    let callback = next(&mut stream)?;
+    assert_eq!(callback["seq"], 2);
+    let response = json!({"jsonrpc":"2.0","id":"1","result":{"decision":"decline"}});
+    let reply = json!({"turn_id":task["turn_id"],"expect_seq":callback["seq"],"payload":response});
+    assert_eq!(call(&h, "turn.reply", reply.clone())?["seq"], 3);
+    assert_eq!(next(&mut peer)?, response);
+    assert_eq!(next(&mut stream)?["data"], response);
+    assert_eq!(
+        call(&h, "turn.reply", reply.clone())?["error"],
+        "stale turn sequence"
+    );
+    assert!(persistent::rpc_writer(&d).is_err());
+    write_line(peer.get_mut(), &json!({"id":"1","result":"done"}))?;
+    assert_eq!(next(&mut stream)?["seq"], 4);
+    assert_eq!(next(&mut stream)?["event"], "turn.completed");
+    assert_eq!(call(&h, "turn.reply", reply)?["error"], "turn not running");
     let (a, _peer) = UnixStream::pair()?;
     *h.test_rpc.lock().unwrap() = Some(a);
     let second = call(&h, "turn.start", json!({"seat":"test","payload":{}}))?;
@@ -304,5 +342,235 @@ fn private_endpoint_and_event_bound() -> Result {
     }
     assert_eq!(state.events.len(), MAX_EVENTS);
     assert_eq!(state.events.front().unwrap()["seq"], 6);
+    Ok(())
+}
+
+#[test]
+fn callback_same_id_two_watchers() -> Result {
+    let (local, vendor) = UnixStream::pair()?;
+    vendor.set_read_timeout(Some(Duration::from_secs(3)))?;
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let (published, ready) = std::sync::mpsc::channel();
+    struct Sink(Vec<u8>, std::sync::mpsc::Sender<()>);
+    impl Write for Sink {
+        fn write(&mut self, b: &[u8]) -> Result<usize> {
+            self.0.extend_from_slice(b);
+            self.1.send(()).unwrap();
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> Result {
+            Ok(())
+        }
+    }
+    let worker = thread::spawn(move || -> Result<_> {
+        let mut sink = Sink(Vec::new(), published);
+        let status = wire::exchange(
+            local,
+            &[json!({"method":"ask","id":"1"})],
+            wire::End::Id(json!("1")),
+            Instant::now() + Duration::from_secs(3),
+            &AtomicBool::new(false),
+            rx,
+            &mut wire::Journal::new("t", &mut sink),
+        )?;
+        Ok((status, wire::frames(&sink.0)?))
+    });
+    let mut peer = BufReader::new(vendor);
+    assert_eq!(next(&mut peer)?["method"], "ask");
+    write_line(
+        peer.get_mut(),
+        &json!({"jsonrpc":"2.0","method":"session/request_permission","id":"1"}),
+    )?;
+    // Wait for the owner to journal the callback without relying on a sleep.
+    let response = json!({"jsonrpc":"2.0","id":"1","result":{"decision":"decline"}});
+    let send = || -> Result<_> {
+        let (reply, ack) =
+            wire::Reply::parse(&json!({"expect_seq":2,"payload":[response,{"type":"extra"}]}))?;
+        tx.send(reply).map_err(|_| io::Error::other("closed"))?;
+        Ok(ack)
+    };
+    for _ in 0..2 {
+        ready.recv_timeout(Duration::from_secs(2)).unwrap();
+    }
+    let a = send()?;
+    let b = send()?;
+    let x = a.recv_timeout(Duration::from_secs(2)).unwrap();
+    let y = b.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert_eq!(x?, 4);
+    assert_eq!(y.unwrap_err().to_string(), "stale turn sequence");
+    assert_eq!(next(&mut peer)?, response);
+    assert_eq!(next(&mut peer)?["type"], "extra");
+    write_line(peer.get_mut(), &json!({"id":"1","result":"done"}))?;
+    let (status, frames) = worker.join().unwrap()?;
+    assert_eq!(status, "completed");
+    assert_eq!(frames.len(), 5);
+    for (i, dir) in ["out", "in", "out", "out", "in"].iter().enumerate() {
+        assert_eq!(frames[i]["direction"], *dir);
+        assert_eq!(frames[i]["seq"], i + 1);
+    }
+    Ok(())
+}
+
+#[test]
+fn reply_limits_and_blocked_deadline() -> Result {
+    for p in [
+        json!({"payload":[]}),
+        json!({"payload":[1]}),
+        json!({"payload":vec![json!({});17]}),
+        json!({"payload":{},"expect_seq":-1}),
+        json!({"payload":{"x":"a".repeat(rpc_call::MAX_LINE)}}),
+    ] {
+        assert!(wire::Reply::parse(&p).is_err());
+    }
+    let (a, _peer) = UnixStream::pair()?;
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let (batch, ack) =
+        wire::Reply::parse(&json!({"payload":vec![json!({"x":"x".repeat(60000)});16]}))?;
+    tx.send(batch).unwrap();
+    let mut sink = io::sink();
+    let mut log = wire::Journal::new("t", &mut sink);
+    let result = wire::exchange(
+        a,
+        &[json!({})],
+        wire::End::Id(json!(1)),
+        Instant::now() + Duration::from_millis(120),
+        &AtomicBool::new(false),
+        rx,
+        &mut log,
+    )?;
+    assert_eq!(result, "timed_out");
+    assert!(ack.recv().is_err());
+    Ok(())
+}
+
+#[test]
+fn unsent_reply_loses_race_to_terminal_result() -> Result {
+    unsent_reply_race(false)
+}
+
+#[test]
+fn unsent_reply_reservation_does_not_block_terminal_frame() -> Result {
+    unsent_reply_race(true)
+}
+
+fn unsent_reply_race(at_budget_edge: bool) -> Result {
+    let (local, vendor) = UnixStream::pair()?;
+    let filler = local.try_clone()?;
+    filler.set_nonblocking(true)?;
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let (published, ready) = std::sync::mpsc::channel();
+    struct Sink(UnixStream, std::sync::mpsc::Sender<()>, bool);
+    impl Write for Sink {
+        fn write(&mut self, b: &[u8]) -> Result<usize> {
+            if !self.2 {
+                // After the initial frame, fill the send buffer so the reply
+                // is admitted but cannot write a byte.
+                self.2 = true;
+                while (&self.0).write(&[0u8; 4096]).is_ok() {}
+            }
+            self.1.send(()).unwrap();
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> Result {
+            Ok(())
+        }
+    }
+    let worker = thread::spawn(move || -> Result<_> {
+        let mut sink = Sink(filler, published, false);
+        let mut log = wire::Journal::new("t", &mut sink);
+        if at_budget_edge {
+            // The note fits exactly beside the reservation; the terminal
+            // frame fits alone but not beside it.
+            let ask = json!({"method":"ask","id":"1"});
+            let note = json!({"type":"note"});
+            let reply = json!({"type":"extra","pad":"x".repeat(4000)});
+            let (l1, l2) = (log.line_len(1, "out", &ask), log.line_len(2, "in", &note));
+            log.preload(wire::LIMIT - l1 - l2 - log.cost_of(&reply));
+        }
+        wire::exchange(
+            local,
+            &[json!({"method":"ask","id":"1"})],
+            wire::End::Id(json!("1")),
+            Instant::now() + Duration::from_secs(5),
+            &AtomicBool::new(false),
+            rx,
+            &mut log,
+        )
+    });
+    ready.recv_timeout(Duration::from_secs(2)).unwrap();
+    let (reply, ack) =
+        wire::Reply::parse(&json!({"payload":{"type":"extra","pad":"x".repeat(4000)}}))?;
+    tx.send(reply).unwrap();
+    let mut vendor = vendor;
+    // A journaled frame after the send proves a later iteration admitted it.
+    write_line(&mut vendor, &json!({"type":"note"}))?;
+    ready.recv_timeout(Duration::from_secs(2)).unwrap();
+    write_line(&mut vendor, &json!({"id":"1","result":"done"}))?;
+    assert_eq!(worker.join().unwrap()?, "completed");
+    let failure = ack.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert_eq!(failure.unwrap_err().to_string(), "turn already ended");
+    Ok(())
+}
+
+#[test]
+fn partly_written_reply_fails_turn_but_journals_terminal_frame() -> Result {
+    partly_written_reply(false)
+}
+
+#[test]
+fn partly_written_reply_reservation_does_not_drop_terminal_frame() -> Result {
+    partly_written_reply(true)
+}
+
+fn partly_written_reply(at_budget_edge: bool) -> Result {
+    let (local, vendor) = UnixStream::pair()?;
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let (published, ready) = std::sync::mpsc::channel();
+    struct Sink(Vec<u8>, std::sync::mpsc::Sender<()>);
+    impl Write for Sink {
+        fn write(&mut self, b: &[u8]) -> Result<usize> {
+            self.0.extend_from_slice(b);
+            self.1.send(()).unwrap();
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> Result {
+            Ok(())
+        }
+    }
+    let worker = thread::spawn(move || -> Result<_> {
+        let mut sink = Sink(Vec::new(), published);
+        let mut log = wire::Journal::new("t", &mut sink);
+        if at_budget_edge {
+            // The reply's reservation fills the journal: the terminal frame
+            // fits only once the abandoned reply gives it back.
+            let (l1, l2) = (
+                log.line_len(1, "out", &json!({"method":"ask","id":"1"})),
+                log.line_len(2, "in", &json!({"type":"note"})),
+            );
+            log.preload(wire::LIMIT - l1 - l2 - log.cost_of(&json!({"pad":"x".repeat(200000)})));
+        }
+        let result = wire::exchange(
+            local,
+            &[json!({"method":"ask","id":"1"})],
+            wire::End::Id(json!("1")),
+            Instant::now() + Duration::from_secs(5),
+            &AtomicBool::new(false),
+            rx,
+            &mut log,
+        );
+        Ok((result, wire::frames(&sink.0)?))
+    });
+    ready.recv_timeout(Duration::from_secs(2)).unwrap();
+    // The peer never reads, so the first frame of this reply stays partial.
+    let (reply, ack) = wire::Reply::parse(&json!({"payload":{"pad":"x".repeat(200000)}}))?;
+    tx.send(reply).unwrap();
+    let mut vendor = vendor;
+    write_line(&mut vendor, &json!({"type":"note"}))?;
+    ready.recv_timeout(Duration::from_secs(2)).unwrap();
+    write_line(&mut vendor, &json!({"id":"1","result":"done"}))?;
+    let (result, frames) = worker.join().unwrap()?;
+    assert_eq!(result.unwrap_err().to_string(), "early terminal frame");
+    assert_eq!(frames.last().unwrap()["data"]["result"], "done");
+    assert!(ack.recv_timeout(Duration::from_secs(2)).is_err());
     Ok(())
 }

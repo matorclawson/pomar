@@ -67,6 +67,10 @@ pub(crate) fn cli(args: &[&str]) -> Result<bool> {
                 "input expect-id until-field timeout-ms incarnation idempotency-key auto-wake",
             )
         }
+        ["turn", "reply", id, r @ ..] => {
+            p["turn_id"] = json!(id);
+            ("turn.reply".into(), r, "input expect-seq")
+        }
         ["turn", "list", r @ ..] => ("turn.list".into(), r, "active seat"),
         ["turn", op @ ("stream" | "wait" | "cancel" | "status"), id, r @ ..] => {
             p["turn_id"] = json!(id);
@@ -111,7 +115,7 @@ pub(crate) fn cli(args: &[&str]) -> Result<bool> {
         };
         p[k] = match raw {
             "grace-ms" | "idle-ttl" | "max-active-seats" | "max-turn-ms" | "from-seq"
-            | "timeout-ms" | "since" => json!(val.parse::<u64>().map_err(io::Error::other)?),
+            | "timeout-ms" | "expect-seq" | "since" => json!(val.parse::<u64>().map_err(io::Error::other)?),
             "expect-id" => serde_json::from_str(val)?,
             _ => json!(val),
         };
@@ -121,7 +125,7 @@ pub(crate) fn cli(args: &[&str]) -> Result<bool> {
         serve(&path, &p)?;
         return Ok(true);
     }
-    if method == "turn.start" {
+    if matches!(method.as_str(), "turn.start" | "turn.reply") {
         let mut b = Vec::new();
         let limit = (wire::INPUT + 1) as u64;
         match p["input"].as_str().unwrap_or("-") {
@@ -129,7 +133,9 @@ pub(crate) fn cli(args: &[&str]) -> Result<bool> {
             f => File::open(f)?.take(limit).read_to_end(&mut b)?,
         };
         p.as_object_mut().unwrap().remove("input");
-        p["payload"] = json!(wire::frames(&b)?);
+        let frames = wire::frames(&b)?;
+        ensure(method != "turn.reply" || frames.len() <= 16, "reply frame limit")?;
+        p["payload"] = json!(frames);
     }
     endpoint(&path)?;
     let mut conn =
