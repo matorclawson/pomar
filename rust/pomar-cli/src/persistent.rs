@@ -874,10 +874,17 @@ pub(super) fn change(id: &str, op: &str, mut args: &[&str]) -> Result<Value> {
     // against work done since.
     let v = open()?;
     let mut now = v.item("seat", id)?;
-    if forget_refresh(&mut now).is_some() {
+    if complete(&mut now, &row) {
         v.put(&now)?;
     }
     Ok(row)
+}
+// The lock was free since the boot, so a newer refresh may own the row by now.
+// Only the boot that just finished may drop its own request.
+fn complete(now: &mut Value, booted: &Value) -> bool {
+    identity(booted, now)
+        && now.get("refresh") == booted.get("refresh")
+        && forget_refresh(now).is_some()
 }
 // A refresh may move the source and nothing else.
 fn refreshed(old: &Value, new: &Value) -> Result {
@@ -1021,6 +1028,23 @@ fn refresh_moves_only_the_source() {
     assert!(refreshed(&old, &new).is_ok());
     new["cpus"] = json!(4);
     assert!(refreshed(&old, &new).is_err());
+}
+
+#[test]
+fn a_late_caller_leaves_a_newer_refresh_pending() {
+    let booted = json!({"session":"s","environment":"seat-a","incarnation":"i-1",
+        "refresh":{"from":"a","landed":"x"}});
+    let mut same = booted.clone();
+    assert!(complete(&mut same, &booted));
+    assert!(same.get("refresh").is_none());
+    for (incarnation, from) in [("i-2", "b"), ("i-2", "a"), ("i-1", "b")] {
+        let mut newer = booted.clone();
+        newer["incarnation"] = json!(incarnation);
+        newer["refresh"]["from"] = json!(from);
+        let before = newer.clone();
+        assert!(!complete(&mut newer, &booted));
+        assert_eq!(newer, before);
+    }
 }
 
 #[test]
