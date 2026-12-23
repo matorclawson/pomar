@@ -474,7 +474,7 @@ fn handle(o: &Options, row: &Value, state: &mut Value) -> Result<Value> {
     let ident = text(row, "id")?;
     let message = json_of(&oai(o, &["read", ident])?)?;
     let body = text(&message, "body")?;
-    let mut record = json!({"src":row["src"],"status":"claimed",
+    let mut record = json!({"src":row["src"],"subject":row["subject"],"status":"claimed","replied":false,
         "body_sha256":format!("{:x}", Sha256::digest(body.as_bytes()))});
     state[ident] = record.clone();
     save_state(&o.state, state)?;
@@ -561,7 +561,49 @@ fn reconcile(o: &Options, ident: &str) -> Result {
     save_state(&o.state, &state)
 }
 
-fn report(o: &Options, row: &Value, record: &Value) -> Result {
+/// The same status text always gets the same key, so a retry after a lost
+/// confirmation does not send it twice.
+fn reply_key(ident: &str, body: &str) -> String {
+    let h = format!(
+        "{:x}",
+        Sha256::digest(format!("{ident}\n{body}").as_bytes())
+    );
+    format!(
+        "{}-{}-4{}-8{}-{}",
+        &h[..8],
+        &h[8..12],
+        &h[13..16],
+        &h[17..20],
+        &h[20..32]
+    )
+}
+
+/// Send every status reply still owed. A failure is kept for the next pass.
+fn reply_owed(o: &Options, state: &mut Value) -> Result<bool> {
+    let owed: Vec<String> = state
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(id, r)| valid(id) && r["replied"] == false)
+        .map(|(id, _)| id.clone())
+        .collect();
+    let mut all = true;
+    for ident in owed {
+        match report(o, &ident, &state[ident.as_str()]) {
+            Ok(()) => {
+                state[ident.as_str()]["replied"] = json!(true);
+                save_state(&o.state, state)?;
+            }
+            Err(e) => {
+                eprintln!("mail-bridge: reply to {ident} not sent: {e}");
+                all = false;
+            }
+        }
+    }
+    Ok(all)
+}
+
+fn report(o: &Options, ident: &str, record: &Value) -> Result {
     let mut body = format!("Pomar seat {}", o.seat);
     for k in [
         "status",
@@ -579,20 +621,13 @@ fn report(o: &Options, row: &Value, record: &Value) -> Result {
             body.push_str(&format!("\n{k}: {shown}"));
         }
     }
-    let subject: String = format!("Re: {}", text(row, "subject")?)
+    let subject: String = format!("Re: {}", text(record, "subject")?)
         .chars()
         .take(200)
         .collect();
-    oai(
-        o,
-        &[
-            "reply",
-            text(row, "id")?,
-            text(row, "src")?,
-            &subject,
-            &body,
-        ],
-    )?;
+    let key = reply_key(ident, &body);
+    let to = text(record, "src")?;
+    oai(o, &["reply", ident, to, &subject, &body, &key])?;
     Ok(())
 }
 
@@ -608,6 +643,8 @@ pub(crate) fn command(args: &[&str]) -> Result {
     }
     loop {
         let mut state = load_state(&o.state)?;
+        // Before the hold check: a held claim's status is owed too.
+        let mut replied = reply_owed(&o, &mut state)?;
         if let Some(id) = held(&state) {
             return Err(io::Error::other(format!(
                 "seat held by unresolved message {id}; inspect the seat, then --reconcile {id}"
@@ -618,13 +655,12 @@ pub(crate) fn command(args: &[&str]) -> Result {
             let mut line = record.clone();
             line["id"] = row["id"].clone();
             println!("{line}");
-            let replied = report(&o, &row, &record);
+            replied = reply_owed(&o, &mut state)?;
             // A seat in an unknown state must not receive more input.
             ensure(held(&state).is_none(), "seat held, bridge stopped")?;
-            replied?;
         }
         if o.once {
-            return Ok(());
+            return ensure(replied, "status reply not sent");
         }
         thread::sleep(Duration::from_secs(o.interval));
     }

@@ -164,7 +164,8 @@ egress, no host secrets and no writable host share: patch review cannot see
 writes to a share. Keep a retained seat on host approvals. A sender allowlist does not make message text trustworthy.
 
 A message is recorded before its turn starts and is never sent again, so an
-interrupted turn needs a new message. Only the newest inbox page is read. Run
+interrupted turn needs a new message. A status reply that fails to send stays
+owed in the state file and is retried on each pass; `--once` then exits nonzero. Only the newest inbox page is read. Run
 one bridge for a mailbox and never beside another reader of the same seat. The
 venue records each seat's state file under `.control`, locks it, and refuses any
 other, since the holds live in that file. If the file goes missing, the bridge

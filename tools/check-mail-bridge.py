@@ -23,6 +23,8 @@ if cmd == "inbox":
 elif cmd == "read":
     print(json.dumps({"body": "body of " + sys.argv[4]}))
 elif cmd == "reply":
+    if os.path.exists(d + "/reply-fails"):
+        sys.exit(1)
     open(d + "/replies", "a").write(json.dumps(sys.argv[4:]) + "\n")
 '''
 
@@ -158,6 +160,26 @@ def check_single_writer():
         assert elsewhere.returncode == 1 and b"tied to the state file" in elsewhere.stderr
 
 
+def check_reply_retry():
+    with tempfile.TemporaryDirectory() as raw:
+        d = Path(raw).resolve()
+        bridge = stand_ins(d)
+        (d / "reply-fails").touch()
+        assert bridge().returncode == 1
+        state = json.loads((d / "state.json").read_text())
+        # A lost reply does not stop intake; it stays owed.
+        assert sorted(state) == ["m1", "m2"] and not any(r["replied"] for r in state.values()), state
+        calls = (d / "calls").read_text()
+        (d / "reply-fails").unlink()
+        assert bridge().returncode == 0 and bridge().returncode == 0
+        assert (d / "calls").read_text() == calls, "a retry ran a turn"
+        replies = [json.loads(x) for x in (d / "replies").read_text().splitlines()]
+        assert [r[0] for r in replies] == ["m1", "m2"], replies
+        assert replies[0][2] == "Re: task one" and len(replies[0][4]) == 36, replies
+        assert replies[0][4] != replies[1][4]
+        assert all(r["replied"] for r in json.loads((d / "state.json").read_text()).values())
+
+
 def main():
     code, state, calls, replies = check([])
     assert code == 0 and sorted(state) == ["m1", "m2"], state
@@ -178,6 +200,7 @@ def main():
         # A clean stop without the diff still holds the seat.
         assert state["m1"]["parked"] == (fault == "diff-fails"), state
     check_single_writer()
+    check_reply_retry()
     print("PASS mail bridge")
 
 
