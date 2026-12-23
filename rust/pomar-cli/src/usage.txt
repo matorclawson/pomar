@@ -90,3 +90,7 @@ Declarative provisioning (offline, no VM start)
   pomar plan -f pomar.yaml [--json]
   pomar apply -f pomar.yaml [--json]
   See docs/manifest.md for pinned inputs, network tiers and stopped-seat switches.
+
+ACP provider (newline JSON-RPC over stdio, requires pomar serve and an RPC-only venue)
+pomar acp-bridge --seat NAME [--venue DIR] [--socket PATH] [--auto-wake] [--cred ID] [--work-policy verify-clean|allow-dirty] [--turn-timeout-ms MS] [--park-on-exit]
+See docs/acp-bridge.md for OpenClaw and Hermes. Default work policy is verify-clean.

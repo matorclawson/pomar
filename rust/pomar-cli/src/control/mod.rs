@@ -16,6 +16,7 @@ use std::{
     },
     thread,
 };
+pub(crate) mod acp;
 mod client;
 mod wire;
 pub(crate) use client::cli;

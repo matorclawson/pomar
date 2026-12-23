@@ -1,0 +1,552 @@
+//! A single ACP client attached to a single retained RPC incarnation.
+//! Only the daemon owns the guest stream. Neither prompts nor callbacks go to stderr.
+use super::*;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
+const MAX: usize = rpc_call::MAX_LINE;
+const DIRTY: &str = "workspace has uncommitted changes; inspect diff or recreate seat";
+const STOPPED: &str = "seat stopped; start it or enable --auto-wake";
+const RESTART: &str = "seat requires restart";
+const UNCONFIRMED: &str = "turn start unconfirmed; the turn may still be running";
+const CANCEL: &str = "cancellation unconfirmed; inspect seat status";
+const BAD: &str = "invalid ACP or daemon frame";
+fn bad() -> io::Error {
+    io::Error::other(BAD)
+}
+
+#[derive(Default)]
+struct Options {
+    seat: String,
+    cred: Option<String>,
+    wake: bool,
+    park: bool,
+    dirty: bool,
+    timeout: Option<u64>,
+}
+fn parse(mut args: &[&str]) -> Result<(Options, PathBuf)> {
+    let mut opts = Options::default();
+    let mut seen = BTreeSet::new();
+    let (mut venue, mut socket) = (None, None);
+    while let Some((&key, tail)) = args.split_first() {
+        ensure(seen.insert(key), "duplicate bridge option")?;
+        args = tail;
+        match key {
+            "--auto-wake" => opts.wake = true,
+            "--park-on-exit" => opts.park = true,
+            _ => {
+                let (&val, rest) = args.split_first().ok_or_else(bad)?;
+                args = rest;
+                match key {
+                    "--seat" => {
+                        persistent::name(val)?;
+                        opts.seat = val.into()
+                    }
+                    "--socket" => socket = Some(PathBuf::from(val)),
+                    "--venue" => venue = Some(PathBuf::from(val)),
+                    "--cred" if valid(val) => opts.cred = Some(val.into()),
+                    "--work-policy" if matches!(val, "verify-clean" | "allow-dirty") => {
+                        opts.dirty = val == "allow-dirty"
+                    }
+                    "--turn-timeout-ms" => {
+                        opts.timeout = Some(
+                            val.parse()
+                                .ok()
+                                .filter(|n| (1..=86400000).contains(n))
+                                .ok_or_else(bad)?,
+                        )
+                    }
+                    _ => return Err(io::Error::other("invalid bridge option")),
+                }
+            }
+        }
+    }
+    ensure(!opts.seat.is_empty(), "--seat NAME required")?;
+    let path = socket
+        .or_else(|| venue.map(|v| v.join("pomar.sock")))
+        .or_else(|| env::var_os("POMAR_SOCKET").map(PathBuf::from))
+        .or_else(|| env::var_os("POMAR_VENUE").map(|v| PathBuf::from(v).join("pomar.sock")))
+        .ok_or_else(|| io::Error::other("set --socket or --venue"))?;
+    Ok((opts, path))
+}
+
+fn frame(input: &mut impl BufRead, cap: usize) -> Result<Option<Value>> {
+    let mut b = vec![];
+    if input.take((cap + 1) as u64).read_until(b'\n', &mut b)? == 0 {
+        return Ok(None);
+    }
+    ensure(b.len() <= cap && b.ends_with(b"\n"), BAD)?;
+    let v: Value = serde_json::from_slice(&b).map_err(|_| bad())?;
+    ensure(v.is_object(), BAD)?;
+    Ok(Some(v))
+}
+fn id(v: &Value) -> bool {
+    v.is_i64() || v.is_u64() || v.is_string()
+}
+fn response(v: &Value) -> bool {
+    v.get("method").is_none()
+        && id(&v["id"])
+        && (v.get("result").is_some() ^ v.get("error").is_some())
+}
+fn error(i: &Value, code: i32, message: &str) -> Value {
+    json!({"jsonrpc":"2.0","id":i,"error":{"code":code,"message":message}})
+}
+fn cancelled(v: &Value, request: &Value) -> bool {
+    match v["method"].as_str() {
+        Some("session/cancel") => {
+            request["method"] == "session/prompt"
+                && v["params"]["sessionId"] == request["params"]["sessionId"]
+        }
+        Some("$/cancelRequest") => v["params"]["id"] == request["id"],
+        _ => false,
+    }
+}
+fn constrain(v: &mut Value) -> Result {
+    let method = field(v, "method")?.to_owned();
+    if method == "initialize" && v["params"].is_object() {
+        // Host file and terminal callbacks would bypass the VM's share policy.
+        if let Some(m) = v["params"]["clientCapabilities"].as_object_mut() {
+            m.remove("fs");
+            m.remove("terminal");
+        }
+    }
+    if matches!(
+        method.as_str(),
+        "session/new" | "session/load" | "session/resume" | "session/fork"
+    ) {
+        ensure(v.get("params").is_none_or(Value::is_object), BAD)?;
+        ensure(
+            v["params"]
+                .get("mcpServers")
+                .is_none_or(|a| a.as_array().is_some_and(Vec::is_empty)),
+            "external MCP servers unavailable",
+        )?;
+        v["params"]["cwd"] = json!("/work");
+    }
+    Ok(())
+}
+
+type Dial = Arc<dyn Fn() -> Result<UnixStream> + Send + Sync>;
+struct Bridge {
+    opts: Options,
+    dial: Dial,
+    inc: Option<String>,
+    checked: bool,
+    // Set when a turn.start outcome could not be confirmed. A fresh request
+    // could repeat a turn the daemon already accepted, so refuse them all.
+    unconfirmed: bool,
+}
+enum Event {
+    Input(Result<Option<Value>>),
+    Journal(Result<Value>),
+}
+fn pump(mut input: impl BufRead, tx: SyncSender<Event>) {
+    loop {
+        let x = frame(&mut input, MAX);
+        let end = !matches!(x, Ok(Some(_)));
+        if tx.send(Event::Input(x)).is_err() || end {
+            return;
+        }
+    }
+}
+
+impl Bridge {
+    fn open(&self, method: &str, params: Value, timeout: u64) -> Result<BufReader<UnixStream>> {
+        let mut sock = (self.dial)()?;
+        sock.set_write_timeout(Some(Duration::from_secs(5)))?;
+        sock.set_read_timeout(Some(Duration::from_secs(timeout)))?;
+        write_line(&mut sock, &json!({"method":method,"params":params}))?;
+        Ok(BufReader::new(sock))
+    }
+    fn call(&self, method: &str, params: Value) -> Result<Value> {
+        let secs = match method {
+            "seat.wake" => 315,
+            "seat.diff" => 55,
+            "turn.cancel" | "seat.park" => 105,
+            _ => 10,
+        };
+        let mut reader = self.open(method, params, secs)?;
+        let v = frame(
+            &mut reader,
+            if method == "seat.diff" {
+                17 << 20
+            } else {
+                4 << 20
+            },
+        )?
+        .ok_or_else(bad)?;
+        ensure(v.get("error").is_none(), "daemon rejected request")?;
+        Ok(v)
+    }
+    fn pin(&self) -> Value {
+        let mut p = json!({"name":self.opts.seat});
+        if let Some(i) = &self.inc {
+            p["incarnation"] = json!(i)
+        }
+        p
+    }
+    fn admit(&mut self, method: &str) -> Result {
+        if self.inc.is_none() {
+            ensure(
+                self.call("venue.status", json!({}))?["rpc_only"] == true,
+                "RPC-only venue required",
+            )?;
+        }
+        let mut row = self.call("seat.status", self.pin())?;
+        ensure(row["requires_restart"] != true, RESTART)?;
+        if row["phase"] == "stopped" {
+            ensure(self.opts.wake && self.inc.is_none(), STOPPED)?;
+            let mut p = self.pin();
+            p["mode"] = json!("rpc");
+            if let Some(c) = &self.opts.cred {
+                p["cred"] = json!(c)
+            }
+            let woke = self.call("seat.wake", p)?;
+            self.inc = Some(field(&woke, "incarnation")?.into());
+            row = self.call("seat.status", self.pin())?;
+        }
+        ensure(row["requires_restart"] != true, RESTART)?;
+        ensure(
+            row["id"] == self.opts.seat
+                && row["phase"] == "running"
+                && row["mode"] == "rpc"
+                && self
+                    .opts
+                    .cred
+                    .as_ref()
+                    .is_none_or(|c| row["credential"] == *c)
+                && self.inc.as_ref().is_none_or(|i| row["incarnation"] == *i),
+            "running pinned RPC seat required",
+        )?;
+        self.inc = Some(field(&row, "incarnation")?.into());
+        if !self.opts.dirty
+            && (!self.checked
+                || matches!(
+                    method,
+                    "initialize"
+                        | "session/new"
+                        | "session/load"
+                        | "session/fork"
+                        | "session/resume"
+                ))
+        {
+            self.checked = false;
+            let diff = self.call("seat.diff", self.pin())?;
+            ensure(diff["patch_hex"] == "", DIRTY)?;
+            self.checked = true;
+        }
+        Ok(())
+    }
+    fn start(&mut self, v: &Value) -> Result<String> {
+        ensure(!self.unconfirmed, UNCONFIRMED)?;
+        let method = field(v, "method")?;
+        self.admit(method)?;
+        ensure(!owner::stopping(), "bridge stopping")?;
+        let mut p =
+            json!({"seat":self.opts.seat,"incarnation":self.inc,"expect_id":v["id"],"payload":v});
+        if method == "session/prompt" {
+            if let Some(ms) = self.opts.timeout {
+                p["timeout_ms"] = json!(ms)
+            }
+        } else {
+            let limit = self.call("daemon.status", json!({}))?["max_turn_ms"]
+                .as_u64()
+                .ok_or_else(bad)?;
+            p["timeout_ms"] = json!(limit.min(60000));
+        }
+        // The daemon starts the turn before it answers. Name the request so a lost
+        // or late acknowledgement can be reconciled: the same key returns the
+        // original turn instead of starting another.
+        p["idempotency_key"] = json!(persistent::random("acp")?);
+        let mut last = None;
+        for _ in 0..3 {
+            match self.call("turn.start", p.clone()) {
+                Ok(t) => {
+                    ensure(
+                        t["incarnation"] == self.inc.as_deref().unwrap()
+                            && t["seat"] == self.opts.seat,
+                        BAD,
+                    )?;
+                    return Ok(field(&t, "turn_id")?.into());
+                }
+                // A deliberate rejection started nothing.
+                Err(e) if e.to_string() == "daemon rejected request" => return Err(e),
+                Err(e) => last = Some(e),
+            }
+        }
+        let _ = last;
+        self.unconfirmed = true;
+        Err(io::Error::other(UNCONFIRMED))
+    }
+    fn subscribe(&self, turn: &str, tx: SyncSender<Event>) -> Result {
+        let mut r = self.open(
+            "turn.subscribe",
+            json!({"turn_id":turn,"from_seq":1}),
+            86600,
+        )?;
+        thread::Builder::new().spawn(move || loop {
+            let x = frame(&mut r, MAX * 2).and_then(|v| v.ok_or_else(bad));
+            let last = !matches!(&x,Ok(v) if v["event"]=="turn.delta");
+            if tx.send(Event::Journal(x)).is_err() || last {
+                return;
+            }
+        })?;
+        Ok(())
+    }
+    fn cancel(&self, t: &str) -> Result {
+        let v = self
+            .call("turn.cancel", json!({"turn_id":t}))
+            .map_err(|_| io::Error::other(CANCEL))?;
+        ensure(
+            v["turn_id"] == t
+                && v["incarnation"] == self.inc.as_deref().unwrap()
+                && v["teardown"] == "stopped"
+                && matches!(v["status"].as_str(), Some("cancelled" | "timed_out")),
+            CANCEL,
+        )
+    }
+}
+
+type Emit<'a> = dyn FnMut(&Value) -> Result + 'a;
+fn next(rx: &Receiver<Event>) -> Result<Event> {
+    loop {
+        if owner::stopping() {
+            return Ok(Event::Input(Ok(None)));
+        }
+        match rx.recv_timeout(Duration::from_millis(40)) {
+            Ok(e) => return Ok(e),
+            Err(RecvTimeoutError::Timeout) => continue,
+            _ => return Err(bad()),
+        }
+    }
+}
+enum End {
+    Terminal(Value),
+    Cancel(bool),
+}
+impl Bridge {
+    fn stream(
+        &self,
+        t: &str,
+        q: &Value,
+        rx: &Receiver<Event>,
+        tx: &SyncSender<Event>,
+        emit: &mut Emit,
+    ) -> Result<End> {
+        self.subscribe(t, tx.clone())?;
+        let mut pending: Vec<(Value, u64)> = vec![];
+        let mut done = None;
+        let mut seq = 0u64;
+        loop {
+            match next(rx)? {
+                Event::Input(x) => {
+                    let Some(v) = x? else {
+                        return Ok(End::Cancel(false));
+                    };
+                    ensure(v["jsonrpc"] == "2.0", BAD)?;
+                    if cancelled(&v, q) {
+                        return Ok(End::Cancel(true));
+                    }
+                    if response(&v) {
+                        let pos = pending
+                            .iter()
+                            .position(|(key, _)| key == &v["id"])
+                            .ok_or_else(bad)?;
+                        let (_, s) = pending.remove(pos);
+                        let receipt = self.call(
+                            "turn.reply",
+                            json!({"turn_id":t,"payload":v,"expect_seq":s}),
+                        )?;
+                        ensure(receipt["turn_id"] == t && receipt["seq"] == s + 1, BAD)?;
+                    } else if v.get("method").is_some() && id(&v["id"]) {
+                        emit(&error(&v["id"], -32002, "another request is active"))?;
+                    }
+                }
+                Event::Journal(event) => {
+                    let e = event?;
+                    seq += 1;
+                    ensure(e["turn_id"] == t && e["seq"] == seq, BAD)?;
+                    if e["event"] != "turn.delta" {
+                        ensure(
+                            e["incarnation"] == self.inc.as_deref().unwrap()
+                                && e["seat"] == self.opts.seat,
+                            BAD,
+                        )?;
+                        let terminal = match e["event"].as_str() {
+                            Some("turn.completed" | "turn.failed") => {
+                                done.unwrap_or_else(|| error(&q["id"], -32001, "guest turn failed"))
+                            }
+                            Some("turn.cancelled" | "turn.timed_out") => {
+                                if e["teardown"] == "stopped" {
+                                    error(
+                                        &q["id"],
+                                        -32003,
+                                        "turn cancelled or timed out, seat stopped",
+                                    )
+                                } else {
+                                    error(&q["id"], -32004, CANCEL)
+                                }
+                            }
+                            _ => return Err(bad()),
+                        };
+                        return Ok(End::Terminal(terminal));
+                    }
+                    if e["direction"] == "out" {
+                        continue;
+                    }
+                    let v = &e["data"];
+                    ensure(
+                        e["direction"] == "in" && v["jsonrpc"] == "2.0" && done.is_none(),
+                        BAD,
+                    )?;
+                    if response(v) {
+                        ensure(v["id"] == q["id"] && pending.is_empty(), BAD)?;
+                        // Wait for the terminal record before letting the client start another turn.
+                        done = Some(v.clone());
+                        continue;
+                    }
+                    let method = field(v, "method")?;
+                    if let Some(key) = v.get("id") {
+                        ensure(
+                            id(key) && pending.len() < 16 && !pending.iter().any(|(k, _)| k == key),
+                            BAD,
+                        )?;
+                        if method.starts_with("fs/") || method.starts_with("terminal/") {
+                            let denied = error(key, -32601, "host capability disabled");
+                            let ack = self.call(
+                                "turn.reply",
+                                json!({"turn_id":t,"payload":denied,"expect_seq":seq}),
+                            )?;
+                            ensure(ack["turn_id"] == t && ack["seq"] == seq + 1, BAD)?;
+                            continue;
+                        }
+                        pending.push((key.clone(), seq));
+                    }
+                    emit(v)?;
+                }
+            }
+        }
+    }
+    fn run(&mut self, rx: Receiver<Event>, tx: SyncSender<Event>, emit: &mut Emit) -> Result {
+        loop {
+            let Event::Input(event) = next(&rx)? else {
+                return Err(bad());
+            };
+            let mut q = match event {
+                Ok(Some(q)) => q,
+                Ok(None) => {
+                    if self.opts.park && self.inc.is_some() {
+                        let row = self.call("seat.park", self.pin())?;
+                        ensure(
+                            row["phase"] == "stopped"
+                                && row["clean"] == true
+                                && row["incarnation"] == self.inc.as_deref().unwrap(),
+                            "park unconfirmed",
+                        )?;
+                    }
+                    return Ok(());
+                }
+                Err(_) => {
+                    emit(&error(&Value::Null, -32700, "invalid or oversized input"))?;
+                    return Err(bad());
+                }
+            };
+            if q["jsonrpc"] != "2.0"
+                || !q["method"].is_string()
+                || q.get("id").is_some_and(|k| !id(k))
+            {
+                emit(&error(&Value::Null, -32600, "invalid JSON-RPC request"))?;
+                continue;
+            }
+            if q.get("id").is_none() {
+                continue;
+            }
+            let key = q["id"].clone();
+            if constrain(&mut q).is_err() {
+                emit(&error(&key, -32602, "unsupported session parameters"))?;
+                continue;
+            }
+            let t = match self.start(&q) {
+                Ok(t) => t,
+                Err(e) => {
+                    let s = e.to_string();
+                    let message = match s.as_str() {
+                        DIRTY
+                        | STOPPED
+                        | RESTART
+                        | UNCONFIRMED
+                        | "RPC-only venue required"
+                        | "running pinned RPC seat required" => &s,
+                        _ => "cannot start pinned turn; check daemon and seat",
+                    };
+                    emit(&error(&key, -32001, message))?;
+                    continue;
+                }
+            };
+            match self.stream(&t, &q, &rx, &tx, emit) {
+                Ok(End::Terminal(v)) => emit(&v)?,
+                end => {
+                    // All active exits (including broken pipes and invalid replies)
+                    // cancel only the turn we own. Never stop a successor by name.
+                    if self.cancel(&t).is_err() {
+                        let _ = emit(&error(&key, -32004, CANCEL));
+                        return Err(io::Error::other(CANCEL));
+                    }
+                    match end {
+                        Ok(End::Cancel(true)) if q["method"] == "session/prompt" => emit(
+                            &json!({"jsonrpc":"2.0","id":key,"result":{"stopReason":"cancelled"}}),
+                        )?,
+                        Ok(End::Cancel(true)) => emit(&error(&key, -32800, "request cancelled"))?,
+                        Err(_) => {
+                            emit(&error(&key, -32005, "ACP stream failed; turn cancelled"))?;
+                            return Err(bad());
+                        }
+                        _ => (),
+                    }
+                    return Ok(());
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn command(args: &[&str]) -> Result {
+    let (opts, path) = parse(args)?;
+    owner::signals();
+    let dial = Arc::new(move || {
+        endpoint(&path)?;
+        pomar_local::dial(&path, pomar_local::effective_uid()).map_err(io::Error::other)
+    });
+    let mut bridge = Bridge {
+        opts,
+        dial,
+        inc: None,
+        checked: false,
+        unconfirmed: false,
+    };
+    let (tx, rx) = mpsc::sync_channel(8);
+    let input = tx.clone();
+    thread::Builder::new().spawn(move || pump(io::stdin().lock(), input))?;
+    // Bound downstream backpressure so a stalled client cannot keep a turn alive.
+    let (out, reader) = mpsc::sync_channel::<Value>(1);
+    let (ack, flushed) = mpsc::sync_channel(1);
+    thread::Builder::new().spawn(move || {
+        for v in reader {
+            let mut stdout = io::stdout().lock();
+            if write_line(&mut stdout, &v)
+                .and_then(|_| stdout.flush())
+                .is_err()
+                || ack.send(()).is_err()
+            {
+                break;
+            }
+        }
+    })?;
+    bridge.run(rx, tx, &mut |v| {
+        out.try_send(v.clone()).map_err(|_| bad())?;
+        flushed
+            .recv_timeout(Duration::from_secs(5))
+            .map_err(|_| bad())
+    })
+}
+
+#[cfg(test)]
+mod tests;
