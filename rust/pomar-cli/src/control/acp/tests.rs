@@ -427,26 +427,40 @@ fn claude_recorded_turns() -> Result {
     Ok(())
 }
 
+// The ACP id the bridge gave the permission request in this frame.
+fn asked(c: &mut claude::Claude, frame: &Value) -> Result<String> {
+    match c.inbound(frame, &json!(2))?.pop() {
+        Some(claude::Out::Ask(key, _)) => Ok(key),
+        _ => Err(bad()),
+    }
+}
+
 #[test]
 fn claude_permission_answers() -> Result {
     let ask = &recorded("allow")[1];
     let id = ask["request_id"].clone();
     for (option, behavior) in [("allow", "allow"), ("reject", "deny"), ("other", "deny")] {
         let mut c = claude_session()?;
-        c.inbound(ask, &json!(2))?;
-        let v = json!({"id":id,"result":{"outcome":{"outcome":"selected","optionId":option}}});
+        let key = asked(&mut c, ask)?;
+        let v = json!({"id":key,"result":{"outcome":{"outcome":"selected","optionId":option}}});
         let sent = c.answer(&v)?.ok_or_else(bad)?;
+        assert_eq!(sent["response"]["request_id"], id);
         assert_eq!(sent["response"]["response"]["behavior"], behavior);
         // An answer is good once.
-        assert!(c.answer(&v).is_err());
+        assert!(c.answer(&v)?.is_none());
     }
     let mut c = claude_session()?;
-    c.inbound(ask, &json!(2))?;
+    let key = asked(&mut c, ask)?;
     c.inbound(
         &json!({"type":"control_cancel_request","request_id":id}),
         &json!(2),
     )?;
-    assert!(c.answer(&json!({"id":id,"result":{}}))?.is_none());
+    assert!(c.answer(&json!({"id":key,"result":{}}))?.is_none());
+    // Ids never issued are not late answers.
+    assert!(c.answer(&json!({"id":id,"result":{}})).is_err());
+    assert!(c
+        .answer(&json!({"id":"pomar-permission-9","result":{}}))
+        .is_err());
     Ok(())
 }
 
@@ -557,27 +571,6 @@ fn claude_prompt_needs_a_session() -> Result {
 }
 
 #[test]
-fn claude_late_permission_answer_is_ignored() -> Result {
-    let ask = &recorded("allow")[1];
-    let late = json!({"jsonrpc":"2.0","id":ask["request_id"],"result":{}});
-    let done = json!({"type":"result","subtype":"success","is_error":false});
-    // Answered during the next turn, and between turns.
-    for between in [false, true] {
-        let mut c = claude_session()?;
-        c.inbound(ask, &json!(2))?;
-        c.inbound(&done, &json!(2))?;
-        if between {
-            assert!(c.late(&late));
-            assert!(!c.late(&late), "only once");
-        } else {
-            assert!(c.answer(&late)?.is_none());
-        }
-        assert_eq!(names(&c.inbound(&done, &json!(3))?), ["end_turn"]);
-    }
-    Ok(())
-}
-
-#[test]
 fn claude_turn_limit_fails_on_both_surfaces() -> Result {
     let limit = json!({"type":"result","subtype":"error_max_turns","is_error":true,"stop_reason":"tool_use"});
     let end = super::super::wire::End::parse(&json!({"until_field":"type=result"}), &[])?;
@@ -588,5 +581,109 @@ fn claude_turn_limit_fails_on_both_surfaces() -> Result {
         panic!("no answer");
     };
     assert_eq!(answer["error"]["message"], "guest turn limit reached");
+    Ok(())
+}
+
+#[test]
+fn claude_late_answer_leaves_the_next_prompt_alone() -> Result {
+    // Both turns carry the same guest request id, as if Claude reused it.
+    let ask = recorded("allow")[1].clone();
+    let done =
+        json!({"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn"});
+    let turns = Arc::new(Mutex::new(0));
+    let replies = Arc::new(Mutex::new(vec![]));
+    let (answered, wait) = mpsc::sync_channel::<()>(1);
+    let wait = Arc::new(Mutex::new(wait));
+    let log = replies.clone();
+    let dial: Dial = Arc::new(move || {
+        let (a, b) = UnixStream::pair()?;
+        let (ask, done, turns) = (ask.clone(), done.clone(), turns.clone());
+        let (log, answered, wait) = (log.clone(), answered.clone(), wait.clone());
+        thread::spawn(move || -> Result {
+            let mut reader = BufReader::new(b);
+            let q = frame(&mut reader, MAX * 2)?.unwrap();
+            let out = reader.get_mut();
+            match q["method"].as_str().unwrap() {
+                "venue.status" => write_line(out, &json!({"rpc_only":true})),
+                "seat.status" => write_line(
+                    out,
+                    &json!({"id":"test","phase":"running","mode":"rpc","agent":"claude","incarnation":"i-1"}),
+                ),
+                "turn.start" => {
+                    let mut n = turns.lock().unwrap();
+                    *n += 1;
+                    write_line(
+                        out,
+                        &json!({"turn_id":format!("t-{n}"),"seat":"test","incarnation":"i-1"}),
+                    )
+                }
+                "turn.reply" => {
+                    log.lock().unwrap().push(q["params"].clone());
+                    write_line(out, &json!({"turn_id":"t-2","seq":3}))?;
+                    answered.send(()).map_err(|_| bad())
+                }
+                "turn.subscribe" => {
+                    let turn = q["params"]["turn_id"].clone();
+                    let delta = |seq: u64, data: &Value| json!({"turn_id":turn,"event":"turn.delta","seq":seq,"direction":"in","data":data});
+                    write_line(out, &delta(1, &ask))?;
+                    if turn == "t-2" {
+                        wait.lock().unwrap().recv().map_err(|_| bad())?;
+                    }
+                    write_line(out, &delta(2, &done))?;
+                    write_line(
+                        out,
+                        &json!({"turn_id":turn,"event":"turn.completed","seq":3,"incarnation":"i-1","seat":"test"}),
+                    )
+                }
+                _ => Err(bad()),
+            }
+        });
+        Ok(a)
+    });
+    let mut bridge = Bridge {
+        opts: Options {
+            seat: "test".into(),
+            dirty: true,
+            ..Default::default()
+        },
+        dial,
+        inc: None,
+        checked: false,
+        unconfirmed: false,
+        claude: None,
+    };
+    let (tx, rx) = mpsc::sync_channel(8);
+    let client = tx.clone();
+    let send = move |v: Value| client.send(Event::Input(Ok(Some(v)))).map_err(|_| bad());
+    send(json!({"jsonrpc":"2.0","id":1,"method":"session/new","params":{"mcpServers":[]}}))?;
+    let close = tx.clone();
+    let (mut session, mut asked, mut got) = (Value::Null, vec![], vec![]);
+    let prompt = |id: u64, s: &Value| json!({"jsonrpc":"2.0","id":id,"method":"session/prompt","params":{"sessionId":s,"prompt":[{"type":"text","text":"go"}]}});
+    let allow = |id: &Value| json!({"jsonrpc":"2.0","id":id,"result":{"outcome":{"outcome":"selected","optionId":"allow"}}});
+    bridge.run(rx, tx, &mut |v| {
+        got.push(v.clone());
+        if v["id"] == 1 {
+            session = v["result"]["sessionId"].clone();
+            send(prompt(2, &session))?;
+        } else if v["method"] == "session/request_permission" {
+            asked.push(v["id"].clone());
+            // The first is left unanswered until its turn is over.
+            if asked.len() == 2 {
+                send(allow(&v["id"]))?;
+            }
+        } else if v["id"] == 2 {
+            send(allow(&asked[0]))?;
+            send(prompt(3, &session))?;
+        } else if v["id"] == 3 {
+            close.send(Event::Input(Ok(None))).map_err(|_| bad())?;
+        }
+        Ok(())
+    })?;
+    assert_ne!(asked[0], asked[1]);
+    assert!(got.iter().all(|v| v.get("error").is_none()), "{got:?}");
+    assert_eq!(got.last().unwrap()["result"]["stopReason"], "end_turn");
+    let replies = replies.lock().unwrap();
+    assert_eq!(replies.len(), 1);
+    assert_eq!(replies[0]["turn_id"], "t-2");
     Ok(())
 }

@@ -499,7 +499,7 @@ impl Bridge {
                 }
             };
             // A permission answered after its turn ended.
-            if response(&q) && self.claude.as_mut().is_some_and(|c| c.late(&q)) {
+            if response(&q) && self.claude.as_ref().is_some_and(|c| c.late(&q)) {
                 continue;
             }
             if q["jsonrpc"] != "2.0"
