@@ -315,13 +315,17 @@ public enum AgentEnvironment {
             bundle=\(root)/var/tmp/pomar-refresh.bundle lists=$(mktemp -d)
             rm -f $bundle; install -m 0444 \(root)/pomar/source.bundle $bundle
             git="\(asJob) git -C \(root)/work -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.quotePath=false"
-            $git fetch -q --tags $bundle 'refs/heads/*:refs/remotes/origin/*'
-            $git ls-tree -r --name-only \(to) > $lists/target
+            # The new source is read in a scratch repository, not the retained one.
+            look=$(\(asJob) mktemp -d)
+            \(asJob) git init -q --bare $look
+            \(asJob) git -C $look fetch -q $bundle 'refs/heads/*:refs/heads/*'
+            \(asJob) git -C $look -c core.quotePath=false ls-tree -r --name-only \(to) > $lists/target
             $git ls-files -o -i --exclude-standard > $lists/ignored
             awk 'FNR == 1 { f++ }
                 f == 1 { t[$0] = 1; n = split($0, a, "/"); p = ""; for (i = 1; i < n; i++) { p = p (i > 1 ? "/" : "") a[i]; d[p] = 1 } next }
                 { s = $0; sub("/$", "", s); if ((s in t) || (s in d)) exit 1
                   n = split(s, a, "/"); p = ""; for (i = 1; i < n; i++) { p = p (i > 1 ? "/" : "") a[i]; if (p in t) exit 1 } }' $lists/target $lists/ignored
+            \(asJob) rm -rf $look
             rm -rf $lists $bundle
             """
     }

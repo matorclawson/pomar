@@ -423,6 +423,15 @@ private func refreshGuest(oldIgnore: String = "", newTracks: String = "") throws
     }
 }
 
+@Test func refreshCheckLeavesTheRetainedRepositoryAsItWas() throws {
+    let g = try refreshGuest()
+    defer { try? FileManager.default.removeItem(atPath: g.root) }
+    let state = "cd \(g.root)/work && { git for-each-ref; git count-objects -v; git rev-parse HEAD; ls .git; }"
+    #expect(try shell(state + " > \(g.root)/before") == 0)
+    #expect(try shell(AgentEnvironment.refreshCheck(from: g.from, to: g.to, landed: g.landed, launcherSHA256: g.launcher, root: g.root, asJob: "env")) == 0)
+    #expect(try shell(state + " > \(g.root)/after && cmp \(g.root)/before \(g.root)/after") == 0)
+}
+
 @Test func refreshKeepsFilesTheOldCheckoutIgnored() throws {
     // The new source drops the rule; the ignored file must still survive.
     let g = try refreshGuest(oldIgnore: "cache/")
