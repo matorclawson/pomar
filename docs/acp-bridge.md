@@ -147,13 +147,13 @@ one-shot acpx and Hermes turns on a disposable VM and verify teardown after each
 
 ## Deliver mail as turns
 
-`tools/mail-bridge.py` runs on the host, one instance per seat. It reads the
+`pomar mail-bridge` runs on the host, one instance per seat. It reads the
 seat's own OpenAgentInbox mailbox, sends each message from an allowed sender
 as one turn, exports `pomar seat diff` to a private directory, parks the seat
 and replies with the status. It does not apply, commit or push anything.
 
 ```sh
-python3 tools/mail-bridge.py --mailbox NAME --seat SEAT --venue "$POMAR_VENUE" \
+pomar mail-bridge --mailbox NAME --seat SEAT --venue "$POMAR_VENUE" \
   --cred CRED_ID --allow-sender architect --state ~/bridge/SEAT.json \
   --out ~/bridge/SEAT --once
 ```
@@ -166,3 +166,6 @@ gate. A sender allowlist does not make message text trustworthy.
 A message is recorded before its turn starts and is never sent again, so an
 interrupted turn needs a new message. Only the newest inbox page is read. Run
 one bridge for a mailbox, and never beside another reader of the same seat.
+
+Check it offline against stand-in programs with
+`python3 -B tools/check-mail-bridge.py "$KIT/pomar"`.

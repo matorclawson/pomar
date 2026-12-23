@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline check of tools/mail-bridge.py against stand-in oai and pomar programs."""
+"""Offline check of `pomar mail-bridge KIT/pomar` against stand-in oai and pomar programs."""
 import json
 import os
 import subprocess
@@ -7,7 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-BRIDGE = Path(__file__).with_name("mail-bridge.py")
+BRIDGE = str(Path(sys.argv[1]).resolve(strict=True))
 
 OAI = r'''#!/usr/bin/env python3
 import json, os, sys
@@ -62,7 +62,7 @@ def check(extra, park_fails=False):
             (d / name).chmod(0o700)
         if park_fails:
             (d / "park-fails").touch()
-        argv = [sys.executable, "-B", str(BRIDGE), "--mailbox", "me", "--seat", "s",
+        argv = [BRIDGE, "mail-bridge", "--mailbox", "me", "--seat", "s",
                 "--venue", str(d), "--oai", str(d / "oai"), "--pomar", str(d / "pomar"),
                 "--allow-sender", "boss", "--subject-prefix", "task", "--state", str(d / "state.json"),
                 "--out", str(d / "out"), "--once", *extra]
