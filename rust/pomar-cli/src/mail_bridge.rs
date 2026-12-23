@@ -494,6 +494,10 @@ fn handle(o: &Options, row: &Value, state: &mut Value) -> Result<Value> {
     let body = text(&message, "body")?;
     let mut record = json!({"src":row["src"],"status":"claimed",
         "body_sha256":format!("{:x}", Sha256::digest(body.as_bytes()))});
+    // Its patch may hold earlier turns' changes, failed ones included.
+    if o.allow_dirty {
+        record["cumulative_patch"] = json!(true);
+    }
     state[ident] = record.clone();
     save_state(&o.state, state)?;
     let incarnation = wake(o, None);
@@ -587,6 +591,7 @@ fn report(o: &Options, row: &Value, record: &Value) -> Result {
         "allowed",
         "denied",
         "patch_sha256",
+        "cumulative_patch",
         "parked",
         "error",
         "diff_error",
