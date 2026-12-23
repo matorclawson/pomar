@@ -339,7 +339,9 @@ fn own(id: &str, inc: &str) -> Result {
     let mut now = v.item("seat", id)?;
     ensure(identity(&r, &now), "owner fenced")?;
     if safe {
-        let booted = status(&d, &now).is_ok_and(|s| booted(&s));
+        // Written only once setup has finished; the VM status of a failed
+        // setup reads the same as a later failure.
+        let booted = d.join("rust-trial.json").exists();
         settle(&mut now, booted);
         stopped(&mut now, result.is_ok())
     } else {
@@ -347,11 +349,6 @@ fn own(id: &str, inc: &str) -> Result {
     }
     v.put(&now)?;
     result
-}
-fn booted(status: &Value) -> bool {
-    status["phase"]
-        .as_str()
-        .is_some_and(|p| !p.starts_with("boot-"))
 }
 // A pending refresh is spent by one boot. If that boot failed, the seat goes
 // back to the profile it had.
@@ -1001,8 +998,5 @@ fn a_failed_refresh_boot_restores_the_profile() {
         settle(&mut r, booted);
         assert_eq!(r["profile_file"], file);
         assert!(r.get("refresh").is_none());
-    }
-    for (phase, up) in [("boot-failed-stopped", false), ("boot-not-created", false), ("stopped", true)] {
-        assert_eq!(booted(&json!({"phase":phase})), up);
     }
 }
