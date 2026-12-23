@@ -4,6 +4,8 @@
 //! leaves the guest only as `seat diff`; nothing is applied or published here.
 //! A message is claimed in the state file before its turn is submitted and is
 //! never submitted again, so a crash loses a turn instead of repeating it.
+//! Until a claim ends with its diff exported and a confirmed clean stop, or an
+//! operator releases it, the seat takes no further input, across restarts.
 use super::*;
 use sha2::{Digest, Sha256};
 use std::{
@@ -27,6 +29,8 @@ struct Options {
     oai: String,
     senders: Vec<String>,
     prefix: String,
+    // Messages at or before this mailbox sequence are never tasks.
+    since: Option<u64>,
     state: PathBuf,
     out: PathBuf,
     turn_timeout: u64,
@@ -34,6 +38,8 @@ struct Options {
     auto_approve: bool,
     allow_dirty: bool,
     once: bool,
+    reconcile: Option<String>,
+    without_diff: bool,
 }
 
 fn parse(args: &[&str]) -> Result<Options> {
@@ -50,6 +56,7 @@ fn parse(args: &[&str]) -> Result<Options> {
             "--auto-approve" => o.auto_approve = true,
             "--once" => o.once = true,
             "--allow-dirty" => o.allow_dirty = true,
+            "--without-diff" => o.without_diff = true,
             _ => {
                 let v = it
                     .next()
@@ -64,6 +71,11 @@ fn parse(args: &[&str]) -> Result<Options> {
                     "--oai" => o.oai = v,
                     "--allow-sender" => o.senders.push(v),
                     "--subject-prefix" => o.prefix = v,
+                    "--since" => {
+                        let n = v.parse();
+                        o.since = Some(n.map_err(|_| io::Error::other("invalid --since"))?)
+                    }
+                    "--reconcile" => o.reconcile = Some(v),
                     "--state" => o.state = v.into(),
                     "--out" => o.out = v.into(),
                     "--turn-timeout" | "--interval" => {
@@ -86,13 +98,28 @@ fn parse(args: &[&str]) -> Result<Options> {
     ensure(
         valid(&o.seat)
             && !o.mailbox.is_empty()
+            && (!o.without_diff || o.reconcile.is_some())
             && !o.venue.is_empty()
             && !o.senders.is_empty()
             && !o.state.as_os_str().is_empty()
             && !o.out.as_os_str().is_empty(),
         "mail-bridge needs --mailbox --seat --venue --allow-sender --state --out",
     )?;
+    // Intake has no default: an allowed sender's ordinary mail is not a task.
+    ensure(
+        o.reconcile.is_some() || (!o.prefix.trim().is_empty() && o.since.is_some()),
+        "mail-bridge needs --subject-prefix TEXT and --since SEQ",
+    )?;
     Ok(o)
+}
+
+impl Options {
+    fn socket(&self) -> String {
+        Path::new(&self.venue)
+            .join("pomar.sock")
+            .to_string_lossy()
+            .into_owned()
+    }
 }
 
 /// Stop only the child this process started.
@@ -115,6 +142,7 @@ fn run(program: &str, args: &[&str], venue: &str) -> Result<Vec<u8>> {
     let mut child = Command::new(program)
         .args(args)
         .env("POMAR_VENUE", venue)
+        .env_remove("POMAR_SOCKET")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -163,6 +191,7 @@ fn pending(o: &Options, done: &Value) -> Result<Vec<Value>> {
         .iter()
         .filter(|r| {
             o.senders.iter().any(|s| r["src"] == s.as_str())
+                && r["seq"].as_u64() > o.since
                 && r["subject"].as_str().is_some_and(|s| s.starts_with(&o.prefix))
                 // The id names a patch file.
                 && r["id"].as_str().is_some_and(|id| valid(id) && done.get(id).is_none())
@@ -185,7 +214,84 @@ fn save_state(path: &Path, state: &Value) -> Result {
         .open(&tmp)?;
     serde_json::to_writer_pretty(&mut f, state)?;
     f.sync_all()?;
-    fs::rename(&tmp, path)
+    fs::rename(&tmp, path)?;
+    let dir = path.parent().filter(|p| !p.as_os_str().is_empty());
+    File::open(dir.unwrap_or_else(|| Path::new(".")))?.sync_all()
+}
+
+fn load_state(path: &Path) -> Result<Value> {
+    // own_seat created it; absence now means the claims were lost.
+    let state = json_of(&fs::read(path)?)?;
+    ensure(state.is_object(), "invalid mail-bridge state")?;
+    Ok(state)
+}
+
+/// Held for the life of the process: one writer for this state file.
+fn lock(path: &Path) -> Result<File> {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".lock");
+    let f = File::options()
+        .create(true)
+        .append(true)
+        .mode(0o600)
+        .open(PathBuf::from(name))?;
+    f.try_lock()
+        .map_err(|_| io::Error::other("another mail-bridge holds this state"))?;
+    Ok(f)
+}
+
+/// The holds live in the state file, so a seat is tied to one per venue.
+fn own_seat(o: &Options) -> Result<File> {
+    let control = Path::new(&o.venue).join(".control");
+    let mut f = File::options()
+        .create(true)
+        .read(true)
+        .append(true)
+        .mode(0o600)
+        .open(control.join(format!("mail-bridge-{}", o.seat)))?;
+    f.try_lock()
+        .map_err(|_| io::Error::other("another mail-bridge holds this seat"))?;
+    let dir = o.state.parent().filter(|p| !p.as_os_str().is_empty());
+    let name = o
+        .state
+        .file_name()
+        .ok_or_else(|| io::Error::other("invalid state path"))?;
+    let state = dir
+        .unwrap_or_else(|| Path::new("."))
+        .canonicalize()?
+        .join(name)
+        .to_string_lossy()
+        .into_owned();
+    let mut known = String::new();
+    f.read_to_string(&mut known)?;
+    if known.is_empty() {
+        // The file exists before the venue points at it.
+        if !o.state.try_exists()? {
+            save_state(&o.state, &json!({}))?;
+        }
+        f.write_all(state.as_bytes())?;
+        f.sync_all()?;
+    } else if known != state {
+        return Err(io::Error::other(format!(
+            "seat is tied to the state file {known}"
+        )));
+    } else if !o.state.try_exists()? {
+        return Err(io::Error::other(format!(
+            "state file {known} is missing; restore it before this seat takes input"
+        )));
+    }
+    Ok(f)
+}
+
+/// A claim without both its diff and a confirmed clean stop, not yet released.
+fn held(state: &Value) -> Option<&str> {
+    state
+        .as_object()?
+        .iter()
+        .find(|(_, r)| {
+            (r["parked"] != true || !r["patch_sha256"].is_string()) && r["reconciled"] != true
+        })
+        .map(|(id, _)| id.as_str())
 }
 
 /// A one-time option only: the bridge never grants a standing permission.
@@ -194,9 +300,10 @@ fn choose(options: &Value, allow: bool) -> Value {
     options
         .as_array()
         .and_then(|a| a.iter().find(|x| x["kind"] == kind))
-        .map_or(json!({"outcome":"cancelled"}), |x| {
-            json!({"outcome":"selected","optionId":x["optionId"]})
-        })
+        .map_or(
+            json!({"outcome":"cancelled"}),
+            |x| json!({"outcome":"selected","optionId":x["optionId"]}),
+        )
 }
 
 struct Outcome {
@@ -205,15 +312,33 @@ struct Outcome {
     denied: u64,
 }
 
-fn turn(o: &Options, body: &str) -> Result<Outcome> {
+/// Wake the seat if needed and name the incarnation everything else is fenced to.
+/// With `from`, the daemon refuses unless that is still the seat's incarnation.
+fn wake(o: &Options, from: Option<&str>) -> Result<String> {
+    let socket = o.socket();
+    let mut args = vec!["seat", "wake", &o.seat, "--mode", "rpc"];
+    if let Some(known) = from {
+        args.extend(["--incarnation", known]);
+    }
+    if let Some(cred) = &o.cred {
+        args.extend(["--cred", cred]);
+    }
+    args.extend(["--socket", &socket]);
+    let row = json_of(&run(&o.pomar, &args, &o.venue)?)?;
+    Ok(text(&row, "incarnation")?.to_owned())
+}
+
+fn turn(o: &Options, body: &str, incarnation: &str) -> Result<Outcome> {
     let timeout_ms = (o.turn_timeout * 1000).to_string();
+    let socket = o.socket();
     let mut args = vec![
         "acp-bridge",
         "--seat",
         &o.seat,
-        "--venue",
-        &o.venue,
-        "--auto-wake",
+        "--socket",
+        &socket,
+        "--incarnation",
+        incarnation,
         "--turn-timeout-ms",
         &timeout_ms,
     ];
@@ -227,6 +352,7 @@ fn turn(o: &Options, body: &str) -> Result<Outcome> {
     let mut child = Command::new(&o.pomar)
         .args(args)
         .env("POMAR_VENUE", &o.venue)
+        .env_remove("POMAR_SOCKET")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -299,7 +425,12 @@ fn converse(o: &Options, body: &str, child: &mut Child) -> Result<Outcome> {
         json!({"protocolVersion":1,"clientCapabilities":{}}),
         400,
     )?;
-    let session = call(1, "session/new", json!({"cwd":"/work","mcpServers":[]}), 120)?;
+    let session = call(
+        1,
+        "session/new",
+        json!({"cwd":"/work","mcpServers":[]}),
+        120,
+    )?;
     let result = call(
         2,
         "session/prompt",
@@ -307,25 +438,53 @@ fn converse(o: &Options, body: &str, child: &mut Child) -> Result<Outcome> {
         o.turn_timeout + 30,
     )?;
     Ok(Outcome {
-        stop_reason: result["stopReason"]
-            .as_str()
-            .unwrap_or("unknown")
-            .into(),
+        stop_reason: result["stopReason"].as_str().unwrap_or("unknown").into(),
         allowed,
         denied,
     })
 }
 
-fn export(o: &Options, ident: &str) -> Result<(PathBuf, String)> {
-    let patch = run(&o.pomar, &["seat", "diff", &o.seat], &o.venue)?;
+fn lifecycle(o: &Options, op: &str, incarnation: &str) -> Result<Vec<u8>> {
+    let socket = o.socket();
+    let args = [
+        "seat",
+        op,
+        &o.seat,
+        "--incarnation",
+        incarnation,
+        "--socket",
+        &socket,
+    ];
+    run(&o.pomar, &args, &o.venue)
+}
+
+/// Exit status alone does not show a clean stop: the daemon returns the row.
+fn park(o: &Options, incarnation: &str) -> Result {
+    let row = json_of(&lifecycle(o, "park", incarnation)?)?;
+    ensure(
+        row["id"] == o.seat.as_str()
+            && row["phase"] == "stopped"
+            && row["clean"] == true
+            && row["incarnation"] == incarnation,
+        "unclean or unconfirmed stop",
+    )
+}
+
+fn export(o: &Options, ident: &str, incarnation: &str) -> Result<(PathBuf, String)> {
+    let patch = lifecycle(o, "diff", incarnation)?;
     let path = o.out.join(format!("{ident}.patch"));
+    // Rename into place: a retry must not trip over a partial file.
+    let part = o.out.join(format!("{ident}.patch.new"));
     let mut f = File::options()
-        .create_new(true)
+        .create(true)
+        .truncate(true)
         .write(true)
         .mode(0o600)
-        .open(&path)?;
+        .open(&part)?;
     f.write_all(&patch)?;
     f.sync_all()?;
+    fs::rename(&part, &path)?;
+    File::open(&o.out)?.sync_all()?;
     Ok((path, format!("{:x}", Sha256::digest(&patch))))
 }
 
@@ -337,7 +496,18 @@ fn handle(o: &Options, row: &Value, state: &mut Value) -> Result<Value> {
         "body_sha256":format!("{:x}", Sha256::digest(body.as_bytes()))});
     state[ident] = record.clone();
     save_state(&o.state, state)?;
-    match turn(o, body) {
+    let incarnation = wake(o, None);
+    // On record before dispatch: recovery is only for this boot's workspace.
+    if let Ok(i) = &incarnation {
+        record["incarnation"] = json!(i);
+        state[ident] = record.clone();
+        save_state(&o.state, state)?;
+    }
+    let outcome = match &incarnation {
+        Ok(i) => turn(o, body, i),
+        Err(e) => Err(io::Error::other(format!("wake: {e}"))),
+    };
+    match outcome {
         Ok(t) => {
             record["status"] = json!("done");
             record["stop_reason"] = json!(t.stop_reason);
@@ -349,24 +519,64 @@ fn handle(o: &Options, row: &Value, state: &mut Value) -> Result<Value> {
             record["error"] = json!(e.to_string());
         }
     }
-    // Export and park even after a failed turn: the workspace may have changed.
-    match export(o, ident) {
-        Ok((path, hash)) => {
-            record["patch"] = json!(path);
-            record["patch_sha256"] = json!(hash);
+    record["parked"] = json!(false);
+    // Without the incarnation there is nothing safe to read or stop.
+    if let Ok(i) = &incarnation {
+        // Export and park even after a failed turn: the workspace may have changed.
+        match export(o, ident, i) {
+            Ok((path, hash)) => {
+                record["patch"] = json!(path);
+                record["patch_sha256"] = json!(hash);
+            }
+            Err(e) => record["diff_error"] = json!(e.to_string()),
         }
-        Err(e) => record["diff_error"] = json!(e.to_string()),
-    }
-    match run(&o.pomar, &["seat", "park", &o.seat], &o.venue) {
-        Ok(_) => record["parked"] = json!(true),
-        Err(e) => {
-            record["parked"] = json!(false);
-            record["park_error"] = json!(e.to_string());
+        match park(o, i) {
+            Ok(()) => record["parked"] = json!(true),
+            Err(e) => record["park_error"] = json!(e.to_string()),
         }
     }
     state[ident] = record.clone();
     save_state(&o.state, state)?;
     Ok(record)
+}
+
+/// Release a held claim. A diff that was never exported is recovered first, and
+/// only while the seat has not booted since the claim; otherwise the operator
+/// must give it up with --without-diff.
+fn reconcile(o: &Options, ident: &str) -> Result {
+    let mut state = load_state(&o.state)?;
+    let mut record = state
+        .get(ident)
+        .filter(|_| valid(ident))
+        .ok_or_else(|| io::Error::other("no such claim"))?
+        .clone();
+    let exported = record["patch_sha256"].is_string();
+    if !exported && o.without_diff {
+        record["diff_discarded"] = json!(true);
+    } else if !exported {
+        // A later boot may have run other work in this workspace. One fenced
+        // call: checking first would leave room for a replacement.
+        let incarnation = record["incarnation"]
+            .as_str()
+            .and_then(|known| wake(o, Some(known)).ok())
+            .ok_or_else(|| {
+                io::Error::other(
+                    "diff cannot be attributed to this message; inspect the seat, then add --without-diff",
+                )
+            })?;
+        record["incarnation"] = json!(incarnation);
+        state[ident] = record.clone();
+        save_state(&o.state, &state)?;
+        let (path, hash) = export(o, ident, &incarnation)?;
+        park(o, &incarnation)?;
+        record["patch"] = json!(path);
+        record["patch_sha256"] = json!(hash);
+        record["parked"] = json!(true);
+    }
+    record["reconciled"] = json!(true);
+    println!("{record}");
+    state[ident] = record;
+    save_state(&o.state, &state)
 }
 
 fn report(o: &Options, row: &Value, record: &Value) -> Result {
@@ -393,7 +603,13 @@ fn report(o: &Options, row: &Value, record: &Value) -> Result {
         .collect();
     oai(
         o,
-        &["reply", text(row, "id")?, text(row, "src")?, &subject, &body],
+        &[
+            "reply",
+            text(row, "id")?,
+            text(row, "src")?,
+            &subject,
+            &body,
+        ],
     )?;
     Ok(())
 }
@@ -403,13 +619,18 @@ pub(crate) fn command(args: &[&str]) -> Result {
     if !o.out.is_dir() {
         owner::mkdir(&o.out)?;
     }
+    let _writer = lock(&o.state)?;
+    let _seat = own_seat(&o)?;
+    if let Some(id) = &o.reconcile {
+        return reconcile(&o, id);
+    }
     loop {
-        let mut state = match fs::read(&o.state) {
-            Ok(bytes) => json_of(&bytes)?,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => json!({}),
-            Err(e) => return Err(e),
-        };
-        ensure(state.is_object(), "invalid mail-bridge state")?;
+        let mut state = load_state(&o.state)?;
+        if let Some(id) = held(&state) {
+            return Err(io::Error::other(format!(
+                "seat held by unresolved message {id}; inspect the seat, then --reconcile {id}"
+            )));
+        }
         for row in pending(&o, &state)? {
             let record = handle(&o, &row, &mut state)?;
             let mut line = record.clone();
@@ -417,7 +638,7 @@ pub(crate) fn command(args: &[&str]) -> Result {
             println!("{line}");
             let replied = report(&o, &row, &record);
             // A seat in an unknown state must not receive more input.
-            ensure(record["parked"] == true, "seat not parked, bridge stopped")?;
+            ensure(held(&state).is_none(), "seat held, bridge stopped")?;
             replied?;
         }
         if o.once {

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Offline check of `pomar mail-bridge KIT/pomar` against stand-in oai and pomar programs."""
+import fcntl
 import json
 import os
 import subprocess
@@ -48,35 +49,132 @@ if sys.argv[1] == "acp-bridge":
             print(json.dumps({"id": 2, "result": {"stopReason": "end_turn"}}), flush=True)
 else:
     log(" ".join(sys.argv[1:]))
-    if sys.argv[2] == "diff":
+    assert "POMAR_SOCKET" not in os.environ and sys.argv[-2:] == ["--socket", d + "/pomar.sock"]
+    op = sys.argv[2]
+    row = {"id": "s", "phase": "stopped", "clean": True, "incarnation": "i-1"}
+    if op == "wake":
+        # Like the daemon: a named predecessor must still be current.
+        if "--incarnation" in sys.argv:
+            current = "i-2" if os.path.exists(d + "/rebooted") else "i-1"
+            if sys.argv[sys.argv.index("--incarnation") + 1] != current:
+                sys.exit(1)
+        print(json.dumps(dict(row, phase="running")))
+    elif op == "diff":
+        if os.path.exists(d + "/diff-fails"):
+            sys.exit(1)
         print("patch")
-    if sys.argv[2] == "park" and os.path.exists(d + "/park-fails"):
+    elif os.path.exists(d + "/park-fails"):
         sys.exit(1)
+    else:
+        if os.path.exists(d + "/unclean"):
+            row["clean"] = False
+        print(json.dumps(row))
 '''
 
 
-def check(extra, park_fails=False):
+def stand_ins(d):
+    for name, text in (("oai", OAI), ("pomar", POMAR)):
+        (d / name).write_text(text)
+        (d / name).chmod(0o700)
+    (d / ".control").mkdir(mode=0o700)
+    argv = [BRIDGE, "mail-bridge", "--mailbox", "me", "--seat", "s",
+            "--venue", str(d), "--oai", str(d / "oai"), "--pomar", str(d / "pomar"),
+            "--allow-sender", "boss", "--subject-prefix", "task", "--since", "0", "--state", str(d / "state.json"),
+            "--out", str(d / "out"), "--once"]
+    # An inherited socket must not redirect any call to another venue.
+    env = dict(os.environ, FAKE=str(d), POMAR_SOCKET="/nonexistent/pomar.sock")
+    return lambda *extra: subprocess.run(argv + list(extra), env=env, capture_output=True, timeout=120)
+
+
+def check(extra, fault=None):
     with tempfile.TemporaryDirectory() as raw:
         d = Path(raw).resolve()
-        for name, text in (("oai", OAI), ("pomar", POMAR)):
-            (d / name).write_text(text)
-            (d / name).chmod(0o700)
-        if park_fails:
-            (d / "park-fails").touch()
-        argv = [BRIDGE, "mail-bridge", "--mailbox", "me", "--seat", "s",
-                "--venue", str(d), "--oai", str(d / "oai"), "--pomar", str(d / "pomar"),
-                "--allow-sender", "boss", "--subject-prefix", "task", "--state", str(d / "state.json"),
-                "--out", str(d / "out"), "--once", *extra]
-        env = dict(os.environ, FAKE=str(d))
-        first = subprocess.run(argv, env=env, capture_output=True, timeout=120)
+        bridge = stand_ins(d)
+        if fault:
+            (d / fault).touch()
+        first = bridge(*extra)
         state = json.loads((d / "state.json").read_text())
         calls = (d / "calls").read_text().splitlines()
-        if not park_fails:
-            subprocess.run(argv, env=env, check=True, capture_output=True, timeout=120)
-            assert (d / "calls").read_text().splitlines() == calls, "a message ran twice"
         replies = (d / "replies").read_text().splitlines()
+        if fault:
+            # The hold outlives the process and the fault, until released.
+            (d / fault).unlink()
+            again = bridge()
+            assert again.returncode == 1 and b"seat held" in again.stderr, again.stderr
+            assert (d / "calls").read_text().splitlines() == calls, "held seat took input"
+            assert bridge("--reconcile", "m1").returncode == 0
+            released = json.loads((d / "state.json").read_text())["m1"]
+            assert released["reconciled"] and released["patch_sha256"], released
+            assert released["incarnation"] == "i-1", released
+            assert (d / "out" / "m1.patch").read_text() == "patch\n"
+            assert bridge().returncode == 0
+            assert "prompt body of m2" in (d / "calls").read_text().splitlines()
+        else:
+            assert bridge(*extra).returncode == 0
+            assert (d / "calls").read_text().splitlines() == calls, "a message ran twice"
         assert (d / "state.json").stat().st_mode & 0o077 == 0
         return first.returncode, state, calls, replies
+
+
+def check_single_writer():
+    with tempfile.TemporaryDirectory() as raw:
+        d = Path(raw).resolve()
+        bridge = stand_ins(d)
+        with open(d / "state.json.lock", "a") as other:
+            fcntl.flock(other, fcntl.LOCK_EX)
+            second = bridge()
+        assert second.returncode == 1 and b"holds this state" in second.stderr, second.stderr
+        assert not (d / "calls").exists()
+        # A claim left by a crash holds the seat.
+        claim = {"status": "claimed", "incarnation": "i-1"}
+        (d / "state.json").write_text(json.dumps({"m1": claim}))
+        restart = bridge()
+        assert restart.returncode == 1 and b"seat held" in restart.stderr, restart.stderr
+        assert not (d / "calls").exists()
+        # Recovering the diff comes first: no export, no release.
+        (d / "diff-fails").touch()
+        assert bridge("--reconcile", "m1").returncode == 1
+        calls = (d / "calls").read_text().splitlines()
+        assert any(c.startswith("seat wake s --mode rpc --incarnation i-1 --socket ")
+                   for c in calls), calls
+        assert bridge().returncode == 1
+        (d / "diff-fails").unlink()
+        # A seat booted since the claim cannot supply that claim's diff.
+        (d / "rebooted").touch()
+        late = bridge("--reconcile", "m1")
+        assert late.returncode == 1 and b"cannot be attributed" in late.stderr, late.stderr
+        assert bridge().returncode == 1
+        assert bridge("--reconcile", "m1", "--without-diff").returncode == 0
+        released = json.loads((d / "state.json").read_text())["m1"]
+        assert released["diff_discarded"] and "patch" not in released, released
+        (d / "rebooted").unlink()
+        # Lost claims must not read as no claims.
+        (d / "state.json").rename(d / "kept.json")
+        lost = bridge()
+        assert lost.returncode == 1 and b"is missing" in lost.stderr, lost.stderr
+        assert not (d / "state.json").exists()
+        (d / "kept.json").rename(d / "state.json")
+        # Another state file would not know about this one's holds.
+        elsewhere = bridge("--state", str(d / "other.json"))
+        assert elsewhere.returncode == 1 and b"tied to the state file" in elsewhere.stderr
+
+
+def check_intake_is_explicit():
+    with tempfile.TemporaryDirectory() as raw:
+        d = Path(raw).resolve()
+        stand_ins(d)
+        base = [BRIDGE, "mail-bridge", "--mailbox", "me", "--seat", "s", "--venue", str(d),
+                "--oai", str(d / "oai"), "--pomar", str(d / "pomar"), "--allow-sender", "boss",
+                "--state", str(d / "state.json"), "--out", str(d / "out"), "--once"]
+        env = dict(os.environ, FAKE=str(d))
+        for extra in ([], ["--subject-prefix", "task"], ["--since", "0"],
+                      ["--subject-prefix", " ", "--since", "0"]):
+            r = subprocess.run(base + extra, env=env, capture_output=True, timeout=120)
+            assert r.returncode == 1 and not (d / "calls").exists(), (extra, r.stderr)
+        r = subprocess.run(base + ["--subject-prefix", "task", "--since", "1"], env=env,
+                           capture_output=True, timeout=120)
+        assert r.returncode == 0, r.stderr
+        assert sorted(json.loads((d / "state.json").read_text())) == ["m2"]
 
 
 def main():
@@ -85,6 +183,8 @@ def main():
     assert [c for c in calls if c.startswith("prompt")] == ["prompt body of m1", "prompt body of m2"]
     assert [c for c in calls if c.startswith("permission")] == ["permission no"] * 2
     assert state["m1"]["denied"] == 1 and state["m1"]["allowed"] == 0 and state["m1"]["parked"]
+    assert any(c.startswith("seat park s --incarnation i-1 ") for c in calls), calls
+    assert any(c.startswith("seat diff s --incarnation i-1 ") for c in calls), calls
     assert len(replies) == 2
 
     code, state, calls, _ = check(["--auto-approve"])
@@ -96,9 +196,13 @@ def main():
     _, _, calls, _ = check(["--allow-dirty"])
     assert [c for c in calls if c.startswith("policy")] == ["policy allow-dirty"] * 2
 
-    code, state, calls, replies = check([], park_fails=True)
-    assert code == 1 and list(state) == ["m1"] and not state["m1"]["parked"], state
-    assert len(replies) == 1
+    for fault in ("park-fails", "unclean", "diff-fails"):
+        code, state, calls, replies = check([], fault)
+        assert code == 1 and list(state) == ["m1"] and len(replies) == 1, state
+        # A clean stop without the diff still holds the seat.
+        assert state["m1"]["parked"] == (fault == "diff-fails"), state
+    check_single_writer()
+    check_intake_is_explicit()
     print("PASS mail bridge")
 
 
