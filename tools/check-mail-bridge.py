@@ -33,6 +33,7 @@ import json, os, sys
 d = os.environ["FAKE"]
 def log(x): open(d + "/calls", "a").write(x + "\n")
 if sys.argv[1] == "acp-bridge":
+    log("policy " + (sys.argv[sys.argv.index("--work-policy") + 1] if "--work-policy" in sys.argv else "default"))
     for line in sys.stdin:
         f = json.loads(line)
         if f.get("method") == "initialize":
@@ -49,7 +50,10 @@ if sys.argv[1] == "acp-bridge":
                 {"kind": "reject_once", "optionId": "no"}]}}), flush=True)
             answer = json.loads(sys.stdin.readline())
             log("permission " + answer["result"]["outcome"]["optionId"])
-            print(json.dumps({"id": 2, "result": {"stopReason": "end_turn"}}), flush=True)
+            if os.path.exists(d + "/first-turn-fails") and f["params"]["prompt"][0]["text"].endswith(" m1"):
+                print(json.dumps({"id": 2, "error": {"message": "boom"}}), flush=True)
+            else:
+                print(json.dumps({"id": 2, "result": {"stopReason": "end_turn"}}), flush=True)
 else:
     log(" ".join(sys.argv[1:]))
     assert "POMAR_SOCKET" not in os.environ and sys.argv[-2:] == ["--socket", d + "/pomar.sock"]
@@ -242,6 +246,23 @@ def main():
         assert state["m1"]["allowed"] == 1 and state["m2"]["denied"] == 1
         assert len(state["m1"]["policy_sha256"]) == 64
 
+    assert [c for c in calls if c.startswith("policy")] == ["policy default"] * 2
+
+    _, _, calls, _ = check(["--allow-dirty"])
+    assert [c for c in calls if c.startswith("policy")] == ["policy allow-dirty"] * 2
+
+    # A failed turn that exports and parks does not stop intake, so the next
+    # patch may carry its changes. Every such record and status says so.
+    with tempfile.TemporaryDirectory() as raw:
+        d = Path(raw).resolve()
+        bridge = stand_ins(d)
+        (d / "first-turn-fails").touch()
+        assert bridge("--allow-dirty").returncode == 0
+        state = json.loads((d / "state.json").read_text())
+        assert [state[m]["status"] for m in ("m1", "m2")] == ["failed", "done"], state
+        assert all(r["cumulative_patch"] for r in state.values()), state
+        replies = (d / "replies").read_text().splitlines()
+        assert len(replies) == 2 and all("cumulative_patch: true" in r for r in replies), replies
     for fault in ("park-fails", "unclean", "diff-fails"):
         code, state, calls, replies = check([], fault)
         assert code == 1 and list(state) == ["m1"] and len(replies) == 1, state

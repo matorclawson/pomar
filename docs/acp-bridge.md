@@ -211,3 +211,14 @@ the message: inspect it yourself, then add `--without-diff`.
 
 Check it offline against stand-in programs with
 `python3 -B tools/check-mail-bridge.py "$KIT/pomar"`.
+
+A turn that leaves changes in the workspace makes the next one fail under the
+default work policy. `--allow-dirty` continues on those changes; each patch is
+then cumulative against the seat's original base, so apply the newest one only.
+It does not move the seat to a newer base.
+
+A failed turn, or one with refused permissions, does not stop intake if its
+diff is exported and the seat parks cleanly. Its partial changes stay in the
+workspace and appear in later patches, including a successful task's. Such
+records and status replies carry `cumulative_patch: true`. Review the whole
+patch as the work of every turn since the base, not of the latest task alone.

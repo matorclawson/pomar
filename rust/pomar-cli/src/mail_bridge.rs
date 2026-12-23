@@ -37,6 +37,7 @@ struct Options {
     interval: u64,
     // Without a policy every permission request is refused.
     policy: Option<Policy>,
+    allow_dirty: bool,
     once: bool,
     reconcile: Option<String>,
     without_diff: bool,
@@ -54,6 +55,7 @@ fn parse(args: &[&str]) -> Result<Options> {
     while let Some(&flag) = it.next() {
         match flag {
             "--once" => o.once = true,
+            "--allow-dirty" => o.allow_dirty = true,
             "--without-diff" => o.without_diff = true,
             _ => {
                 let v = it
@@ -462,6 +464,10 @@ fn turn(o: &Options, body: &str, incarnation: &str) -> Result<Outcome> {
     if let Some(cred) = &o.cred {
         args.extend(["--cred", cred]);
     }
+    // The default refuses a workspace with changes that were never landed.
+    if o.allow_dirty {
+        args.extend(["--work-policy", "allow-dirty"]);
+    }
     let mut child = Command::new(&o.pomar)
         .args(args)
         .env("POMAR_VENUE", &o.venue)
@@ -613,6 +619,10 @@ fn handle(o: &Options, row: &Value, state: &mut Value) -> Result<Value> {
         "body_sha256":format!("{:x}", Sha256::digest(body.as_bytes()))});
     if let Some(p) = &o.policy {
         record["policy_sha256"] = json!(p.sha256);
+    }
+    // Its patch may hold earlier turns' changes, failed ones included.
+    if o.allow_dirty {
+        record["cumulative_patch"] = json!(true);
     }
     state[ident] = record.clone();
     save_state(&o.state, state)?;
@@ -781,6 +791,7 @@ fn status_text(o: &Options, record: &Value) -> String {
         "allowed",
         "denied",
         "patch_sha256",
+        "cumulative_patch",
         "parked",
         "stop",
         "error",
