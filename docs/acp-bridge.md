@@ -167,7 +167,8 @@ A message is recorded before its turn starts and is never sent again, so an
 interrupted turn needs a new message. Only the newest inbox page is read. Run
 one bridge for a mailbox and never beside another reader of the same seat. The
 venue records each seat's state file under `.control`, locks it, and refuses any
-other, since the holds live in that file.
+other, since the holds live in that file. If the file goes missing, the bridge
+stops until it is restored.
 
 The bridge wakes the seat, then fences the turn, the diff and the park to that
 incarnation on the venue's own socket. It takes more input only once the diff is
@@ -175,7 +176,10 @@ exported and the park reports the seat stopped and clean. After a crash, a faile
 export or a failed or unclean stop, it refuses to run until you have inspected
 the seat and released the claim with the same options plus
 `--reconcile MESSAGE_ID`. If the claim has no exported diff, that command first
-wakes the seat, exports it and parks, and keeps the hold if any step fails.
+wakes the seat, exports it and parks, and keeps the hold if any step fails. It
+does so only while the seat's incarnation is the one recorded for the claim.
+If the seat has booted since, or none was recorded, the diff cannot be tied to
+the message: inspect it yourself, then add `--without-diff`.
 
 Check it offline against stand-in programs with
 `python3 -B tools/check-mail-bridge.py "$KIT/pomar"`.

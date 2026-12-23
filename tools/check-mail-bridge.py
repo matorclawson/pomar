@@ -52,6 +52,8 @@ else:
     op = sys.argv[2]
     row = {"id": "s", "phase": "stopped", "clean": True, "incarnation": "i-1"}
     if op == "status":
+        if os.path.exists(d + "/rebooted"):
+            row["incarnation"] = "i-2"
         print(json.dumps(row))
     elif op == "wake":
         print(json.dumps(dict(row, phase="running")))
@@ -101,6 +103,7 @@ def check(extra, fault=None):
             assert bridge("--reconcile", "m1").returncode == 0
             released = json.loads((d / "state.json").read_text())["m1"]
             assert released["reconciled"] and released["patch_sha256"], released
+            assert released["incarnation"] == "i-1", released
             assert (d / "out" / "m1.patch").read_text() == "patch\n"
             assert bridge().returncode == 0
             assert "prompt body of m2" in (d / "calls").read_text().splitlines()
@@ -121,7 +124,8 @@ def check_single_writer():
         assert second.returncode == 1 and b"holds this state" in second.stderr, second.stderr
         assert not (d / "calls").exists()
         # A claim left by a crash holds the seat.
-        (d / "state.json").write_text(json.dumps({"m1": {"status": "claimed"}}))
+        claim = {"status": "claimed", "incarnation": "i-1"}
+        (d / "state.json").write_text(json.dumps({"m1": claim}))
         restart = bridge()
         assert restart.returncode == 1 and b"seat held" in restart.stderr, restart.stderr
         assert not (d / "calls").exists()
@@ -130,7 +134,21 @@ def check_single_writer():
         assert bridge("--reconcile", "m1").returncode == 1
         assert bridge().returncode == 1
         (d / "diff-fails").unlink()
-        assert bridge("--reconcile", "m1").returncode == 0
+        # A seat booted since the claim cannot supply that claim's diff.
+        (d / "rebooted").touch()
+        late = bridge("--reconcile", "m1")
+        assert late.returncode == 1 and b"cannot be attributed" in late.stderr, late.stderr
+        assert bridge().returncode == 1
+        assert bridge("--reconcile", "m1", "--without-diff").returncode == 0
+        released = json.loads((d / "state.json").read_text())["m1"]
+        assert released["diff_discarded"] and "patch" not in released, released
+        (d / "rebooted").unlink()
+        # Lost claims must not read as no claims.
+        (d / "state.json").rename(d / "kept.json")
+        lost = bridge()
+        assert lost.returncode == 1 and b"is missing" in lost.stderr, lost.stderr
+        assert not (d / "state.json").exists()
+        (d / "kept.json").rename(d / "state.json")
         # Another state file would not know about this one's holds.
         elsewhere = bridge("--state", str(d / "other.json"))
         assert elsewhere.returncode == 1 and b"tied to the state file" in elsewhere.stderr

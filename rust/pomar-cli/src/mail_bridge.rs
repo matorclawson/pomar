@@ -36,6 +36,7 @@ struct Options {
     auto_approve: bool,
     once: bool,
     reconcile: Option<String>,
+    without_diff: bool,
 }
 
 fn parse(args: &[&str]) -> Result<Options> {
@@ -51,6 +52,7 @@ fn parse(args: &[&str]) -> Result<Options> {
         match flag {
             "--auto-approve" => o.auto_approve = true,
             "--once" => o.once = true,
+            "--without-diff" => o.without_diff = true,
             _ => {
                 let v = it
                     .next()
@@ -88,6 +90,7 @@ fn parse(args: &[&str]) -> Result<Options> {
     ensure(
         valid(&o.seat)
             && !o.mailbox.is_empty()
+            && (!o.without_diff || o.reconcile.is_some())
             && !o.venue.is_empty()
             && !o.senders.is_empty()
             && !o.state.as_os_str().is_empty()
@@ -203,11 +206,8 @@ fn save_state(path: &Path, state: &Value) -> Result {
 }
 
 fn load_state(path: &Path) -> Result<Value> {
-    let state = match fs::read(path) {
-        Ok(bytes) => json_of(&bytes)?,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => json!({}),
-        Err(e) => return Err(e),
-    };
+    // own_seat created it; absence now means the claims were lost.
+    let state = json_of(&fs::read(path)?)?;
     ensure(state.is_object(), "invalid mail-bridge state")?;
     Ok(state)
 }
@@ -251,11 +251,19 @@ fn own_seat(o: &Options) -> Result<File> {
     let mut known = String::new();
     f.read_to_string(&mut known)?;
     if known.is_empty() {
+        // The file exists before the venue points at it.
+        if !o.state.try_exists()? {
+            save_state(&o.state, &json!({}))?;
+        }
         f.write_all(state.as_bytes())?;
         f.sync_all()?;
     } else if known != state {
         return Err(io::Error::other(format!(
             "seat is tied to the state file {known}"
+        )));
+    } else if !o.state.try_exists()? {
+        return Err(io::Error::other(format!(
+            "state file {known} is missing; restore it before this seat takes input"
         )));
     }
     Ok(f)
@@ -290,11 +298,16 @@ struct Outcome {
     denied: u64,
 }
 
+fn status(o: &Options) -> Result<Value> {
+    let socket = o.socket();
+    let args = ["seat", "status", &o.seat, "--socket", &socket];
+    json_of(&run(&o.pomar, &args, &o.venue)?)
+}
+
 /// Wake the seat if needed and name the incarnation everything else is fenced to.
 fn wake(o: &Options) -> Result<String> {
     let socket = o.socket();
-    let status = ["seat", "status", &o.seat, "--socket", &socket];
-    let mut row = json_of(&run(&o.pomar, &status, &o.venue)?)?;
+    let mut row = status(o)?;
     if row["phase"] == "stopped" {
         let mut args = vec![
             "seat", "wake", &o.seat, "--mode", "rpc", "--socket", &socket,
@@ -472,6 +485,12 @@ fn handle(o: &Options, row: &Value, state: &mut Value) -> Result<Value> {
     state[ident] = record.clone();
     save_state(&o.state, state)?;
     let incarnation = wake(o);
+    // On record before dispatch: recovery is only for this boot's workspace.
+    if let Ok(i) = &incarnation {
+        record["incarnation"] = json!(i);
+        state[ident] = record.clone();
+        save_state(&o.state, state)?;
+    }
     let outcome = match &incarnation {
         Ok(i) => turn(o, body, i),
         Err(e) => Err(io::Error::other(format!("wake: {e}"))),
@@ -491,7 +510,6 @@ fn handle(o: &Options, row: &Value, state: &mut Value) -> Result<Value> {
     record["parked"] = json!(false);
     // Without the incarnation there is nothing safe to read or stop.
     if let Ok(i) = &incarnation {
-        record["incarnation"] = json!(i);
         // Export and park even after a failed turn: the workspace may have changed.
         match export(o, ident, i) {
             Ok((path, hash)) => {
@@ -510,8 +528,9 @@ fn handle(o: &Options, row: &Value, state: &mut Value) -> Result<Value> {
     Ok(record)
 }
 
-/// Release a held claim. A diff that was never exported is recovered first,
-/// fenced like a turn; the claim stays held unless that and the stop succeed.
+/// Release a held claim. A diff that was never exported is recovered first, and
+/// only while the seat has not booted since the claim; otherwise the operator
+/// must give it up with --without-diff.
 fn reconcile(o: &Options, ident: &str) -> Result {
     let mut state = load_state(&o.state)?;
     let mut record = state
@@ -519,13 +538,23 @@ fn reconcile(o: &Options, ident: &str) -> Result {
         .filter(|_| valid(ident))
         .ok_or_else(|| io::Error::other("no such claim"))?
         .clone();
-    if !record["patch_sha256"].is_string() {
+    let exported = record["patch_sha256"].is_string();
+    if !exported && o.without_diff {
+        record["diff_discarded"] = json!(true);
+    } else if !exported {
+        // A later boot may have run other work in this workspace.
+        ensure(
+            record["incarnation"].is_string() && status(o)?["incarnation"] == record["incarnation"],
+            "diff cannot be attributed to this message; inspect the seat, then add --without-diff",
+        )?;
         let incarnation = wake(o)?;
+        record["incarnation"] = json!(incarnation);
+        state[ident] = record.clone();
+        save_state(&o.state, &state)?;
         let (path, hash) = export(o, ident, &incarnation)?;
         park(o, &incarnation)?;
         record["patch"] = json!(path);
         record["patch_sha256"] = json!(hash);
-        record["incarnation"] = json!(incarnation);
         record["parked"] = json!(true);
     }
     record["reconciled"] = json!(true);
