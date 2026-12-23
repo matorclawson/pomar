@@ -293,6 +293,9 @@ fn main() -> io::Result<()> {
                     "--output-format",
                     "stream-json",
                     "--verbose",
+                    // Without this the CLI refuses tools instead of asking.
+                    "--permission-prompt-tool",
+                    "stdio",
                 ]);
             }
         }

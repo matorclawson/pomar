@@ -165,7 +165,7 @@ impl End {
         }
         Ok(Self::Field("type".into(), "result".into()))
     }
-    fn terminal(&self, v: &Value) -> Option<&'static str> {
+    pub(super) fn terminal(&self, v: &Value) -> Option<&'static str> {
         if v.get("method").is_some() && v.get("id").is_some() {
             return None;
         }
