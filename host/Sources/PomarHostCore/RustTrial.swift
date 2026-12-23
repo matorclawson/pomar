@@ -437,10 +437,12 @@ extension AgentEnvironment {
 
         static let health = """
             cd /run/pomar
-            echo pomar-step=health >&2
+            echo pomar-step=health-socket >&2
             test -S \(agentSocket) && test ! -L \(agentSocket) || exit 1
             test "$(stat -c '%u:%g:%a' \(agentSocket))" = 0:0:600 || exit 1
+            echo pomar-step=health-proxy >&2
             test -f go.ready && test -f egress.ready || exit 1
+            echo pomar-step=health-supervisor >&2
             pid=$(cat live) || exit 1
             test "$(readlink /proc/$pid/exe)" = /pomar/guestd || exit 1
             kill -0 "$pid"

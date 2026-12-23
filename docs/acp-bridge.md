@@ -165,13 +165,29 @@ required, so ordinary mail and mail already in the box are never run. Set
 `--since` to the newest `seq` in `oai --seat NAME inbox` when you first start,
 and keep it.
 
-Permission requests are denied unless `--auto-approve` is given, which allows
-each guest tool call once. Use it only for a disposable guest with restricted
-egress, no host secrets and no writable host share: patch review cannot see
-writes to a share. Keep a retained seat on host approvals. A sender allowlist does not make message text trustworthy.
+Permission requests are refused unless `--policy FILE` allows them. The file
+lists the commands that may run, each written out in full:
+
+```json
+{"commands": ["make check", "python3 -B tools/check.py"]}
+```
+
+With a policy the bridge allows those exact command strings, once each. Adding
+`"work_files": true` also allows reads, edits and searches whose paths are
+spelled under `/work`. That is a check on names only: the host cannot see the
+guest's symlinks, so a symlink in `/work` leads wherever it points. Only the
+request shapes the bridge knows are allowed; an unknown field, a second
+differing input or any other tool is refused. Each record keeps the policy's
+SHA-256. A listed command can do whatever the guest can, so use a contained
+guest with restricted egress, no host secrets and no writable host share: patch
+review cannot see writes to a share. A sender allowlist does not make message
+text trustworthy. The bridge publishes nothing: publish a patch only after
+reviewing `seat diff` on the host and running it through disposable offline CI.
 
 A message is recorded before its turn starts and is never sent again, so an
-interrupted turn needs a new message. Only the newest inbox page is read. Run
+interrupted turn needs a new message. A status reply that fails to send stays
+owed in the state file and is retried on each pass; `--once` then exits nonzero.
+Its text is fixed when recorded, and releasing a claim sends a second status. Only the newest inbox page is read. Run
 one bridge for a mailbox and never beside another reader of the same seat. The
 venue records each seat's state file under `.control`, locks it, and refuses any
 other, since the holds live in that file. If the file goes missing, the bridge
@@ -182,7 +198,9 @@ incarnation on the venue's own socket. It takes more input only once the diff is
 exported and the park reports the seat stopped and clean. After a crash, a failed
 export or a failed or unclean stop, it refuses to run until you have inspected
 the seat and released the claim with the same options plus
-`--reconcile MESSAGE_ID`. If the claim has no exported diff, that command first
+`--reconcile MESSAGE_ID`. Each record and status reply carries `stop`: `clean`,
+`unclean` (stopped, but not cleanly) or `unconfirmed`; only `clean` counts as
+parked. If the claim has no exported diff, that command first
 wakes the seat, exports it and parks, and keeps the hold if any step fails. It
 does so only while the seat's incarnation is the one recorded for the claim,
 which the daemon checks as it wakes the seat. Do not run `seat switch`,

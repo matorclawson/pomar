@@ -140,6 +140,9 @@ def main():
                                             require(receive()["params"]["index"] == n)
                                         peer.sendall(packet(id="ask", method="session/request_permission"))
                                         require(receive()["id"] == "ask")
+                                        # The journal moves on while the client decides.
+                                        peer.sendall(packet(method="session/update", params={"index": 3}))
+                                        require(receive()["params"]["index"] == 3)
                                         answer = packet(id="ask", result={"outcome": {"outcome": "cancelled"}})
                                         child.stdin.write(answer)
                                         require(json.loads(reader.readline()) == json.loads(answer))
