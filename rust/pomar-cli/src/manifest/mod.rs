@@ -220,7 +220,7 @@ impl Config {
             if alpha {
                 normalize(&mut x)?
             } else {
-                keys(&x,"name mounts cdp agent credential cpus memory_bytes source_bundle source_sha network_tier extra_hosts mode")?
+                keys(&x,"name mounts cdp disk_sync agent credential cpus memory_bytes source_bundle source_sha network_tier extra_hosts mode")?
             }
             ensure(optional(&x, "name", &id)? == id, "seat name mismatch")?;
             let agent = field(&x, "agent")?;
@@ -301,6 +301,14 @@ impl Config {
             }
             if let Some(c) = x.get("cdp") {
                 o["cdp"] = cdp::check(c)?;
+            }
+            // "fsync" is the default and leaves the profile digest unchanged.
+            if let Some(sync) = x.get("disk_sync") {
+                match sync.as_str() {
+                    Some("full") => o["diskSync"] = json!("full"),
+                    Some("fsync") => {}
+                    _ => return Err(io::Error::other("disk_sync must be fsync or full")),
+                }
             }
             // The seat reader refuses a profile over 64 KiB, so bound the whole
             // profile after mounts and cdp are inserted.
@@ -519,7 +527,7 @@ impl Config {
                 "seat.create"
             };
             blocked |= busy;
-            actions.push(json!({"action":op,"resource":"seat","id":id,"profile_digest":digest,"blocked":busy,"allowed_hosts":seat.profile["allowedHosts"],"mounts":seat.profile.get("mounts").cloned().unwrap_or(json!([])),"cdp_configured":seat.profile.get("cdp").is_some()}));
+            actions.push(json!({"action":op,"resource":"seat","id":id,"profile_digest":digest,"blocked":busy,"allowed_hosts":seat.profile["allowedHosts"],"mounts":seat.profile.get("mounts").cloned().unwrap_or(json!([])),"cdp_configured":seat.profile.get("cdp").is_some(),"disk_sync":seat.profile.get("diskSync").cloned().unwrap_or(json!("fsync"))}));
         }
         let changes = actions.iter().filter(|x| x["action"] != "noop").count();
         if apply && changes != 0 {

@@ -26,6 +26,8 @@ public enum AgentEnvironment {
     }
     public struct Options: Codable, Sendable {
         public var mounts: [DirectoryMount]? = nil
+        /// "full" makes a guest flush reach media (F_FULLFSYNC) on the rootfs disk; nil keeps fsync.
+        public var diskSync: String? = nil
         public var requireRetainedDisk: Bool? = nil
         public var seatLaunch: SeatLaunch? = nil
         public var environment: String
@@ -165,6 +167,7 @@ public enum AgentEnvironment {
 
     static func validVM(_ o: Options, trial: Bool, retained: Bool = false) -> Bool {
         guard retained || (o.mounts ?? []).isEmpty else { return false }
+        guard o.diskSync == nil || (retained && o.diskSync == "full") else { return false }
         let diskDir = retained ? (o.directory as NSString).deletingLastPathComponent : o.directory
         if retained && (trial || o.requireRetainedDisk != true || o.directory != diskDir + "/" + o.incarnation) { return false }
         let id: (String) -> Bool = { s in
@@ -325,7 +328,7 @@ public enum AgentEnvironment {
                 withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
             let vmStart = RustTrial.now()
             let container = try await manager.create("agent-" + o.environment + "-" + o.incarnation,
-                image: image, rootfs: Rootfs.mount(o.rootfs), networking: false) { config in
+                image: image, rootfs: Rootfs.mount(o.rootfs, fullSync: o.diskSync == "full"), networking: false) { config in
                     config.cpus = o.cpus; config.memoryInBytes = o.memoryBytes
                     config.process.arguments = ["/bin/sh", "-c", "while :; do sleep 3600; done"]
                     config.process.stdout = try Helper.FileWriter(path: o.directory + "/vm.log")

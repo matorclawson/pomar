@@ -1,3 +1,4 @@
+import Containerization
 import Foundation
 import Testing
 @testable import PomarHostCore
@@ -328,4 +329,30 @@ import Foundation
     #expect(command.contains("PATH=/opt/pomar-agy/bin:/opt/pomar-agy:"))
     #expect(!command.contains("/opt/pomar-codex"))
     #expect(!command.contains("/opt/pomar-claude"))
+}
+
+@Test func rootfsFullSyncIsExplicitAndNeverReachesTheGuestMount() {
+    func runtime(_ mount: Containerization.Mount) -> [String]? {
+        if case .virtioblk(let options) = mount.runtimeOptions { return options }
+        return nil
+    }
+    #expect(runtime(Rootfs.mount("/d/workspace.ext4")) == [])
+    let full = Rootfs.mount("/d/workspace.ext4", fullSync: true)
+    #expect(runtime(full) == ["vzDiskImageSynchronizationMode=full"])
+    #expect(full.options == [])
+}
+
+@Test func fullSyncBelongsOnlyToRetainedSeats() {
+    var o = agentOptions()
+    #expect(AgentEnvironment.validVM(o, trial: false))
+    o.diskSync = "full"
+    #expect(!AgentEnvironment.validVM(o, trial: false))
+    o.requireRetainedDisk = true
+    o.directory = "/tmp/agent-demo/actor-one"
+    o.controlSocket = o.directory + "/agent.sock"
+    o.egressSocket = o.directory + "/egress.sock"
+    o.goProxySocket = o.directory + "/go.sock"
+    #expect(AgentEnvironment.validVM(o, trial: false, retained: true))
+    o.diskSync = "none"
+    #expect(!AgentEnvironment.validVM(o, trial: false, retained: true))
 }

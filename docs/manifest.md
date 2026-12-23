@@ -85,6 +85,16 @@ failure. Preserve uncertain or partially created resources for investigation.
 Use the same release for the owner and daemon. See [serve](serve.md) for
 starting the service, waking a seat and checking teardown.
 
+## Disk synchronization
+
+A retained seat may set `disk_sync: full`. The default, `fsync`, attaches the
+root disk so that a guest flush becomes a host `fsync`. On macOS that can leave
+data in the drive cache. `full` requests the full barrier for the root disk,
+at a cost in flush latency. It covers only that disk (including `/work`), not
+directory shares, and does not change what a mounted folder guarantees. The
+plan reports the value. Disposable jobs and CI refuse it. Latency is not proof
+of power-loss durability.
+
 ## Network policy
 
 - restricted defaults to api.anthropic.com for Claude, api.openai.com and

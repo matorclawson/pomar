@@ -397,7 +397,7 @@ pub(crate) fn validate_profile(o: &Value) -> Result {
     ];
     // Older owners reject this extra field rather than enabling unrestricted
     // module fetches when handed a declaratively provisioned profile.
-    for key in ["mounts", "cdp"] {
+    for key in ["mounts", "cdp", "diskSync"] {
         if o.get(key).is_some() {
             keys.push(key);
         }
@@ -412,6 +412,10 @@ pub(crate) fn validate_profile(o: &Value) -> Result {
         o.as_object()
             .is_some_and(|m| m.len() == keys.len() && keys.iter().all(|k| m.contains_key(*k))),
         "unexpected or missing profile fields",
+    )?;
+    ensure(
+        o.get("diskSync").is_none_or(|m| m == "full"),
+        "diskSync must be full",
     )?;
     Ok(())
 }
@@ -884,4 +888,16 @@ fn parent_mode_is_not_child_mode() -> Result {
         assert!(trusted_parent(&temp).is_err());
     }
     fs::remove_dir_all(temp)
+}
+
+#[test]
+fn disk_sync_is_optional_and_only_full() {
+    let mut o = json!({"agent":"agy","agentVersion":"1.6.0","store":"s","base":"b","baseSHA256":"h","kernel":"k","initRef":"i","initDigest":"d","imageRef":"r","imageDigest":"d","codexArchive":"a","codexArchiveSHA256":"h","sourceBundle":"s","sourceSHA":"s","cpus":1,"memoryBytes":1,"allowedHosts":[]});
+    assert!(validate_profile(&o).is_ok());
+    o["diskSync"] = json!("full");
+    assert!(validate_profile(&o).is_ok());
+    for bad in [json!("fsync"), json!("none"), json!(true), json!(null)] {
+        o["diskSync"] = bad;
+        assert!(validate_profile(&o).is_err());
+    }
 }
