@@ -46,7 +46,7 @@ if sys.argv[1] == "acp-bridge":
                 {"kind": "reject_once", "optionId": "no"}]}}), flush=True)
             answer = json.loads(sys.stdin.readline())
             log("permission " + answer["result"]["outcome"]["optionId"])
-            if os.path.exists(d + "/first-turn-fails") and command == "echo m1":
+            if os.path.exists(d + "/first-turn-fails") and f["params"]["prompt"][0]["text"].endswith(" m1"):
                 print(json.dumps({"id": 2, "error": {"message": "boom"}}), flush=True)
             else:
                 print(json.dumps({"id": 2, "result": {"stopReason": "end_turn"}}), flush=True)
