@@ -440,16 +440,18 @@ fn lifecycle(o: &Options, op: &str, incarnation: &str) -> Result<Vec<u8>> {
     run(&o.pomar, &args, &o.venue)
 }
 
-/// Exit status alone does not show a clean stop: the daemon returns the row.
-fn park(o: &Options, incarnation: &str) -> Result {
-    let row = json_of(&lifecycle(o, "park", incarnation)?)?;
-    ensure(
-        row["id"] == o.seat.as_str()
-            && row["phase"] == "stopped"
-            && row["clean"] == true
-            && row["incarnation"] == incarnation,
-        "unclean or unconfirmed stop",
-    )
+/// How the seat stopped. Exit status alone does not show it: the daemon
+/// returns the row. "unclean" is a confirmed stop that was not clean.
+fn park(o: &Options, incarnation: &str) -> &'static str {
+    let Ok(row) = lifecycle(o, "park", incarnation).and_then(|b| json_of(&b)) else {
+        return "unconfirmed";
+    };
+    let ours = row["id"] == o.seat.as_str() && row["incarnation"] == incarnation;
+    match (ours && row["phase"] == "stopped", row["clean"].as_bool()) {
+        (true, Some(true)) => "clean",
+        (true, Some(false)) => "unclean",
+        _ => "unconfirmed",
+    }
 }
 
 fn export(o: &Options, ident: &str, incarnation: &str) -> Result<(PathBuf, String)> {
@@ -512,10 +514,9 @@ fn handle(o: &Options, row: &Value, state: &mut Value) -> Result<Value> {
             }
             Err(e) => record["diff_error"] = json!(e.to_string()),
         }
-        match park(o, i) {
-            Ok(()) => record["parked"] = json!(true),
-            Err(e) => record["park_error"] = json!(e.to_string()),
-        }
+        let stop = park(o, i);
+        record["stop"] = json!(stop);
+        record["parked"] = json!(stop == "clean");
     }
     state[ident] = record.clone();
     save_state(&o.state, state)?;
@@ -550,7 +551,10 @@ fn reconcile(o: &Options, ident: &str) -> Result {
         state[ident] = record.clone();
         save_state(&o.state, &state)?;
         let (path, hash) = export(o, ident, &incarnation)?;
-        park(o, &incarnation)?;
+        ensure(
+            park(o, &incarnation) == "clean",
+            "seat did not stop cleanly",
+        )?;
         record["patch"] = json!(path);
         record["patch_sha256"] = json!(hash);
         record["parked"] = json!(true);
@@ -612,9 +616,9 @@ fn report(o: &Options, ident: &str, record: &Value) -> Result {
         "denied",
         "patch_sha256",
         "parked",
+        "stop",
         "error",
         "diff_error",
-        "park_error",
     ] {
         if let Some(v) = record.get(k) {
             let shown = v.as_str().map_or_else(|| v.to_string(), str::to_owned);

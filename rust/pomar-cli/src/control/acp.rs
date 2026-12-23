@@ -442,12 +442,10 @@ impl Bridge {
                 Ok(None) => {
                     if self.opts.park && self.inc.is_some() {
                         let row = self.call("seat.park", self.pin())?;
-                        ensure(
-                            row["phase"] == "stopped"
-                                && row["clean"] == true
-                                && row["incarnation"] == self.inc.as_deref().unwrap(),
-                            "park unconfirmed",
-                        )?;
+                        let ours = row["phase"] == "stopped"
+                            && row["incarnation"] == self.inc.as_deref().unwrap();
+                        ensure(!(ours && row["clean"] == false), "seat stopped unclean")?;
+                        ensure(ours && row["clean"] == true, "park unconfirmed")?;
                     }
                     return Ok(());
                 }

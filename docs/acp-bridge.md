@@ -176,7 +176,9 @@ incarnation on the venue's own socket. It takes more input only once the diff is
 exported and the park reports the seat stopped and clean. After a crash, a failed
 export or a failed or unclean stop, it refuses to run until you have inspected
 the seat and released the claim with the same options plus
-`--reconcile MESSAGE_ID`. If the claim has no exported diff, that command first
+`--reconcile MESSAGE_ID`. Each record and status reply carries `stop`: `clean`,
+`unclean` (stopped, but not cleanly) or `unconfirmed`; only `clean` counts as
+parked. If the claim has no exported diff, that command first
 wakes the seat, exports it and parks, and keeps the hold if any step fails. It
 does so only while the seat's incarnation is the one recorded for the claim,
 which the daemon checks as it wakes the seat. Do not run `seat switch`,

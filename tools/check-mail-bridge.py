@@ -199,6 +199,8 @@ def main():
         assert code == 1 and list(state) == ["m1"] and len(replies) == 1, state
         # A clean stop without the diff still holds the seat.
         assert state["m1"]["parked"] == (fault == "diff-fails"), state
+        stop = {"park-fails": "unconfirmed", "unclean": "unclean", "diff-fails": "clean"}[fault]
+        assert state["m1"]["stop"] == stop and "stop: " + stop in replies[0], (state, replies)
     check_single_writer()
     check_reply_retry()
     print("PASS mail bridge")
