@@ -144,3 +144,25 @@ manager over connected sockets. The process test starts real CLI and daemon
 processes with a synthetic running seat and simulated guest, diff and stop
 acknowledgements. Neither qualifies a VM or vendor login. Follow with separate
 one-shot acpx and Hermes turns on a disposable VM and verify teardown after each.
+
+## Deliver mail as turns
+
+`tools/mail-bridge.py` runs on the host, one instance per seat. It reads the
+seat's own OpenAgentInbox mailbox, sends each message from an allowed sender
+as one turn, exports `pomar seat diff` to a private directory, parks the seat
+and replies with the status. It does not apply, commit or push anything.
+
+```sh
+python3 tools/mail-bridge.py --mailbox NAME --seat SEAT --venue "$POMAR_VENUE" \
+  --cred CRED_ID --allow-sender architect --state ~/bridge/SEAT.json \
+  --out ~/bridge/SEAT --once
+```
+
+Permission requests are denied unless `--auto-approve` is given, which allows
+each guest tool call once. Use it only for a disposable or contained seat with
+restricted egress and no host secrets, and treat review of the patch as the
+gate. A sender allowlist does not make message text trustworthy.
+
+A message is recorded before its turn starts and is never sent again, so an
+interrupted turn needs a new message. Only the newest inbox page is read. Run
+one bridge for a mailbox, and never beside another reader of the same seat.

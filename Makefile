@@ -2,6 +2,7 @@
 check:
 	bash tools/check-tree.sh
 	python3 -B tools/test_slice19.py
+	python3 -B tools/check-mail-bridge.py
 
 scratch:
 	@if [ -n "$${POMAR_TEST_TMP_ROOT:-}" ]; then \
