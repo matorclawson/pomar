@@ -339,12 +339,31 @@ fn own(id: &str, inc: &str) -> Result {
     let mut now = v.item("seat", id)?;
     ensure(identity(&r, &now), "owner fenced")?;
     if safe {
+        let booted = status(&d, &now).is_ok_and(|s| booted(&s));
+        settle(&mut now, booted);
         stopped(&mut now, result.is_ok())
     } else {
         now["phase"] = json!("uncertain")
     }
     v.put(&now)?;
     result
+}
+fn booted(status: &Value) -> bool {
+    status["phase"]
+        .as_str()
+        .is_some_and(|p| !p.starts_with("boot-"))
+}
+// A pending refresh is spent by one boot. If that boot failed, the seat goes
+// back to the profile it had.
+fn settle(row: &mut Value, booted: bool) {
+    let Some(pending) = row.as_object_mut().and_then(|r| r.remove("refresh")) else {
+        return;
+    };
+    if !booted {
+        for k in ["profile_file", "profile_digest"] {
+            row[k] = pending["previous"][k].clone();
+        }
+    }
 }
 fn session(r: &Value) -> Result<Session> {
     Session::new(
@@ -715,8 +734,10 @@ pub(super) fn change(id: &str, op: &str, mut args: &[&str]) -> Result<Value> {
                 new = Some(read(Path::new(val))?)
             }
             "--landed" if op == "refresh" && landed.is_none() => landed = Some(*val),
-            "--mode" if mode.is_none() && matches!(*val, "rpc" | "pty") => mode = Some(*val),
-            "--cred" if cred.is_none() => cred = Some(*val),
+            "--mode" if op != "refresh" && mode.is_none() && matches!(*val, "rpc" | "pty") => {
+                mode = Some(*val)
+            }
+            "--cred" if op != "refresh" && cred.is_none() => cred = Some(*val),
             _ => return Err(io::Error::other("invalid binding flags")),
         }
         args = rest;
@@ -737,13 +758,38 @@ pub(super) fn change(id: &str, op: &str, mut args: &[&str]) -> Result<Value> {
         mode = Some("rpc");
     }
     let old = profile(&dir, &before)?;
-    // Held across the diff and the stop so no turn can write in between.
+    // Every precondition comes before the first write. The lock keeps turns out
+    // from this diff to the stop; the guest repeats the check before it resets.
     let mut _writer = None;
-    if op == "refresh" {
-        ensure(before["phase"] == "running", "wake the seat before refresh")?;
-        let o = new.as_mut().ok_or_else(|| io::Error::other("missing binding"))?;
-        refreshed(&old, o)?;
-        o["refreshSource"] = json!(true);
+    let mut pending = None;
+    let v = match (landed, new.as_ref()) {
+        (Some(expected), Some(o)) => {
+            ensure(before["phase"] == "running", "wake the seat before refresh")?;
+            refreshed(&old, o)?;
+            validate(o)?;
+            drop(v);
+            let d = runtime(&dir, &before)?;
+            _writer = Some(rpc_writer(&d)?);
+            ensure(
+                format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(diff(&d)?)) == expected,
+                "seat diff differs from the landed patch; nothing changed",
+            )?;
+            // A copy of the current profile to return to if the boot fails.
+            let file = random("profile")?;
+            save(&dir.join(&file), &old)?;
+            let digest = owner::digest(&mut owner::input(&dir.join(&file))?)?;
+            pending = Some(json!({"from":old["sourceSHA"],"landed":expected,
+                "previous":{"profile_file":file,"profile_digest":digest}}));
+            open()?
+        }
+        _ => v,
+    };
+    // A request left over from an interrupted refresh ends with a new binding.
+    if new.is_some() || cred.is_some() {
+        binding.as_object_mut().unwrap().remove("refresh");
+    }
+    if let Some(p) = pending {
+        binding["refresh"] = p;
     }
     if let Some(o) = new {
         validate(&o)?;
@@ -789,13 +835,6 @@ pub(super) fn change(id: &str, op: &str, mut args: &[&str]) -> Result<Value> {
     drop(v);
     if before["phase"] == "running" {
         let d = runtime(&dir, &before)?;
-        if let Some(expected) = landed {
-            _writer = Some(rpc_writer(&d)?);
-            ensure(
-                format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(diff(&d)?)) == expected,
-                "seat diff differs from the landed patch; nothing changed",
-            )?;
-        }
         before = stop(id, &before, &d)?;
     }
     if op != "up" && before.get("incarnation").is_some() {
@@ -814,7 +853,7 @@ fn refreshed(old: &Value, new: &Value) -> Result {
     let strip = |v: &Value| {
         let mut v = v.clone();
         if let Some(m) = v.as_object_mut() {
-            for k in ["sourceSHA", "sourceBundle", "refreshSource"] {
+            for k in ["sourceSHA", "sourceBundle"] {
                 m.remove(k);
             }
         }
@@ -951,4 +990,19 @@ fn refresh_moves_only_the_source() {
     assert!(refreshed(&old, &new).is_ok());
     new["cpus"] = json!(4);
     assert!(refreshed(&old, &new).is_err());
+}
+
+#[test]
+fn a_failed_refresh_boot_restores_the_profile() {
+    let pending = json!({"previous":{"profile_file":"old","profile_digest":"d0"}});
+    let row = json!({"profile_file":"new","profile_digest":"d1","refresh":pending});
+    for (booted, file) in [(false, "old"), (true, "new")] {
+        let mut r = row.clone();
+        settle(&mut r, booted);
+        assert_eq!(r["profile_file"], file);
+        assert!(r.get("refresh").is_none());
+    }
+    for (phase, up) in [("boot-failed-stopped", false), ("boot-not-created", false), ("stopped", true)] {
+        assert_eq!(booted(&json!({"phase":phase})), up);
+    }
 }

@@ -166,11 +166,16 @@ pomar seat refresh demo --config new-profile.json --landed PATCH_SHA256
 ```
 
 The new profile differs from the bound one only in `sourceBundle` and
-`sourceSHA`. The command refuses, changing nothing, unless the current diff has
-that hash. It then stops the seat and boots it once: the checkout is reset to
-the new commit and untracked files are removed, as the unprivileged guest user.
-Ignored files stay. Changes made by a guest process after the diff are lost. A
-seat managed by a manifest must have its source updated there too.
+`sourceSHA`, and `--mode` and `--cred` are not accepted. The command refuses,
+changing nothing, unless the current diff has that hash. It then stops the seat
+and boots it once. Before any agent process starts, the guest checks again that
+HEAD is the old source and the diff has that hash, so a late write or a commit
+made in the guest stops the refresh. Only then is the checkout reset to the new
+commit and untracked files removed, as the unprivileged guest user. Ignored
+files stay. If that boot fails the seat returns to its previous profile. A reset
+cut short may leave the checkout on the new commit; wake the seat, inspect the
+diff and refresh again with its hash. A seat managed by a manifest must have its
+source updated there too.
 
 ## Local wire and retention
 

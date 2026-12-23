@@ -357,14 +357,17 @@ import Foundation
     #expect(!AgentEnvironment.validVM(o, trial: false, retained: true))
 }
 
-@Test func refreshResetsAsTheJobUserOnce() {
-    let sha = String(repeating: "c", count: 40)
-    let script = AgentEnvironment.refreshCommand(sourceSHA: sha)
+@Test func refreshChecksBeforeItResetsAsTheJobUser() {
+    let old = String(repeating: "a", count: 40), new = String(repeating: "c", count: 40)
+    let landed = String(repeating: "e", count: 64)
+    let script = AgentEnvironment.refreshCommand(from: old, to: new, landed: landed, launcherSHA256: landed)
     #expect(script.contains("setpriv --reuid=1000 --regid=1000 --clear-groups"))
-    #expect(script.contains("reset -q --hard " + sha))
     #expect(script.contains("refreshed-source"))
     #expect(!script.contains("clean -qfdx"))
+    let check = script.range(of: "--diff patch-")!.lowerBound
+    #expect(check < script.range(of: "reset -q --hard " + new)!.lowerBound)
     var o = agentOptions()
-    o.refreshSource = true
+    o.refreshFrom = old
+    o.refreshLanded = landed
     #expect(!AgentEnvironment.validVM(o, trial: false))
 }
