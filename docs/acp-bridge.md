@@ -1,9 +1,20 @@
 # Run an ACP agent through Pomar
 
 Use one trusted local ACP client per dedicated seat. The client starts a Rust
-stdio process. Only the local daemon owns the guest RPC stream. In this tree
-the native ACP harness is **agy acp**. Codex app-server and Claude stream-json
-need protocol adapters. Selecting their RPC seats does not translate protocols.
+stdio process. Only the local daemon owns the guest RPC stream. **agy acp**
+speaks ACP natively, and the bridge translates for Claude seats (see below).
+Codex app-server still needs an adapter.
+
+## Claude seats
+
+The bridge answers `initialize` and `session/new` itself and sends each
+`session/prompt` to the seat's `claude` process as stream-json. Text, thinking,
+tool calls and permission requests come back as ACP updates. Permission options
+are allow once or reject once. One bridge offers one session; `session/load`
+and other methods are refused. A new bridge on a running seat continues the
+same guest conversation. Prompts accept text and resource links. The frame
+shapes come from a host build of claude 2.1.357; a live guest turn with this
+adapter has not been qualified.
 
 ## Prepare a fresh pilot
 

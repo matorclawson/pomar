@@ -2,6 +2,7 @@
 //! Only the daemon owns the guest stream. Neither prompts nor callbacks go to stderr.
 use super::*;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
+mod claude;
 const MAX: usize = rpc_call::MAX_LINE;
 const DIRTY: &str = "workspace has uncommitted changes; inspect diff or recreate seat";
 const STOPPED: &str = "seat stopped; start it or enable --auto-wake";
@@ -133,6 +134,14 @@ struct Bridge {
     // Set when a turn.start outcome could not be confirmed. A fresh request
     // could repeat a turn the daemon already accepted, so refuse them all.
     unconfirmed: bool,
+    // Set for a Claude seat, whose guest speaks stream-json instead of ACP.
+    claude: Option<claude::Claude>,
+}
+#[derive(Debug)]
+enum Started {
+    Turn(String),
+    // Answered by the bridge; nothing reached the guest.
+    Local(Value),
 }
 enum Event {
     Input(Result<Option<Value>>),
@@ -217,6 +226,9 @@ impl Bridge {
             "running pinned RPC seat required",
         )?;
         self.inc = Some(field(&row, "incarnation")?.into());
+        if row["agent"] == "claude" && self.claude.is_none() {
+            self.claude = Some(Default::default());
+        }
         if !self.opts.dirty
             && (!self.checked
                 || matches!(
@@ -235,13 +247,21 @@ impl Bridge {
         }
         Ok(())
     }
-    fn start(&mut self, v: &Value) -> Result<String> {
+    fn start(&mut self, v: &Value) -> Result<Started> {
         ensure(!self.unconfirmed, UNCONFIRMED)?;
         let method = field(v, "method")?;
         self.admit(method)?;
         ensure(!owner::stopping(), "bridge stopping")?;
         let mut p =
             json!({"seat":self.opts.seat,"incarnation":self.inc,"expect_id":v["id"],"payload":v});
+        if let Some(c) = &mut self.claude {
+            match c.request(v)? {
+                claude::Request::Local(answer) => return Ok(Started::Local(answer)),
+                claude::Request::Turn(input) => {
+                    p = json!({"seat":self.opts.seat,"incarnation":self.inc,"until_field":"type=result","payload":input})
+                }
+            }
+        }
         if method == "session/prompt" {
             if let Some(ms) = self.opts.timeout {
                 p["timeout_ms"] = json!(ms)
@@ -265,7 +285,7 @@ impl Bridge {
                             && t["seat"] == self.opts.seat,
                         BAD,
                     )?;
-                    return Ok(field(&t, "turn_id")?.into());
+                    return Ok(Started::Turn(field(&t, "turn_id")?.into()));
                 }
                 // A deliberate rejection started nothing.
                 Err(e) if e.to_string() == "daemon rejected request" => return Err(e),
@@ -323,8 +343,19 @@ enum End {
     Cancel(bool),
 }
 impl Bridge {
+    fn reply(&self, t: &str, payload: Value, seq: Option<u64>) -> Result {
+        let mut p = json!({"turn_id":t,"payload":payload});
+        if let Some(s) = seq {
+            p["expect_seq"] = json!(s)
+        }
+        let ack = self.call("turn.reply", p)?;
+        ensure(
+            ack["turn_id"] == t && seq.is_none_or(|s| ack["seq"] == s + 1),
+            BAD,
+        )
+    }
     fn stream(
-        &self,
+        &mut self,
         t: &str,
         q: &Value,
         rx: &Receiver<Event>,
@@ -346,16 +377,21 @@ impl Bridge {
                         return Ok(End::Cancel(true));
                     }
                     if response(&v) {
+                        if let Some(c) = &mut self.claude {
+                            // Claude matches answers by request id, and may emit
+                            // other frames while it waits, so no sequence fence.
+                            if let Some(answer) = c.answer(&v)? {
+                                pending.retain(|(key, _)| key != &v["id"]);
+                                self.reply(t, answer, None)?;
+                            }
+                            continue;
+                        }
                         let pos = pending
                             .iter()
                             .position(|(key, _)| key == &v["id"])
                             .ok_or_else(bad)?;
                         let (_, s) = pending.remove(pos);
-                        let receipt = self.call(
-                            "turn.reply",
-                            json!({"turn_id":t,"payload":v,"expect_seq":s}),
-                        )?;
-                        ensure(receipt["turn_id"] == t && receipt["seq"] == s + 1, BAD)?;
+                        self.reply(t, v, Some(s))?;
                     } else if v.get("method").is_some() && id(&v["id"]) {
                         emit(&error(&v["id"], -32002, "another request is active"))?;
                     }
@@ -393,10 +429,27 @@ impl Bridge {
                         continue;
                     }
                     let v = &e["data"];
-                    ensure(
-                        e["direction"] == "in" && v["jsonrpc"] == "2.0" && done.is_none(),
-                        BAD,
-                    )?;
+                    ensure(e["direction"] == "in", BAD)?;
+                    if let Some(c) = &mut self.claude {
+                        // Frames that trail the result carry nothing the client needs.
+                        if done.is_some() {
+                            continue;
+                        }
+                        for out in c.inbound(v, &q["id"])? {
+                            match out {
+                                claude::Out::Update(u) => emit(&u)?,
+                                claude::Out::Ask(key, request) => {
+                                    pending.push((json!(key), seq));
+                                    emit(&request)?;
+                                }
+                                claude::Out::Withdraw(key) => pending.retain(|(k, _)| *k != key),
+                                claude::Out::Refuse(frame) => self.reply(t, frame, None)?,
+                                claude::Out::Done(answer) => done = Some(answer),
+                            }
+                        }
+                        continue;
+                    }
+                    ensure(v["jsonrpc"] == "2.0" && done.is_none(), BAD)?;
                     if response(v) {
                         ensure(v["id"] == q["id"] && pending.is_empty(), BAD)?;
                         // Wait for the terminal record before letting the client start another turn.
@@ -411,11 +464,7 @@ impl Bridge {
                         )?;
                         if method.starts_with("fs/") || method.starts_with("terminal/") {
                             let denied = error(key, -32601, "host capability disabled");
-                            let ack = self.call(
-                                "turn.reply",
-                                json!({"turn_id":t,"payload":denied,"expect_seq":seq}),
-                            )?;
-                            ensure(ack["turn_id"] == t && ack["seq"] == seq + 1, BAD)?;
+                            self.reply(t, denied, Some(seq))?;
                             continue;
                         }
                         pending.push((key.clone(), seq));
@@ -465,7 +514,11 @@ impl Bridge {
                 continue;
             }
             let t = match self.start(&q) {
-                Ok(t) => t,
+                Ok(Started::Turn(t)) => t,
+                Ok(Started::Local(answer)) => {
+                    emit(&answer)?;
+                    continue;
+                }
                 Err(e) => {
                     let s = e.to_string();
                     let message = match s.as_str() {
@@ -521,6 +574,7 @@ pub(crate) fn command(args: &[&str]) -> Result {
         inc: None,
         checked: false,
         unconfirmed: false,
+        claude: None,
     };
     let (tx, rx) = mpsc::sync_channel(8);
     let input = tx.clone();
