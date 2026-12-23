@@ -35,7 +35,8 @@ struct Options {
     out: PathBuf,
     turn_timeout: u64,
     interval: u64,
-    auto_approve: bool,
+    // Without a policy every permission request is refused.
+    policy: Option<Policy>,
     once: bool,
     reconcile: Option<String>,
     without_diff: bool,
@@ -52,7 +53,6 @@ fn parse(args: &[&str]) -> Result<Options> {
     let mut it = args.iter();
     while let Some(&flag) = it.next() {
         match flag {
-            "--auto-approve" => o.auto_approve = true,
             "--once" => o.once = true,
             "--without-diff" => o.without_diff = true,
             _ => {
@@ -74,6 +74,7 @@ fn parse(args: &[&str]) -> Result<Options> {
                         o.since = Some(n.map_err(|_| io::Error::other("invalid --since"))?)
                     }
                     "--reconcile" => o.reconcile = Some(v),
+                    "--policy" => o.policy = Some(Policy::load(Path::new(&v))?),
                     "--state" => o.state = v.into(),
                     "--out" => o.out = v.into(),
                     "--turn-timeout" | "--interval" => {
@@ -292,6 +293,77 @@ fn held(state: &Value) -> Option<&str> {
         .map(|(id, _)| id.as_str())
 }
 
+/// What may run unasked inside the guest: reads, searches and edits under
+/// /work, and commands written out in full. Everything else is refused.
+struct Policy {
+    commands: Vec<String>,
+    sha256: String,
+}
+
+/// Every path the request names is absolute, under /work and free of "..".
+/// None when it names no path.
+fn in_work(tool: &Value) -> Option<bool> {
+    let raw = &tool["rawInput"];
+    let named = ["Path", "path", "file_path", "notebook_path", "AbsolutePath"];
+    let lists = ["locations", "content"];
+    let paths: Vec<&Value> = named
+        .iter()
+        .filter_map(|k| raw.get(k))
+        .chain(
+            lists
+                .iter()
+                .flat_map(|k| tool[*k].as_array().into_iter().flatten())
+                .filter_map(|v| v.get("path")),
+        )
+        .collect();
+    if paths.is_empty() {
+        return None;
+    }
+    Some(paths.iter().all(|p| {
+        p.as_str().is_some_and(|p| {
+            (p == "/work" || p.starts_with("/work/")) && !p.split('/').any(|c| c == "..")
+        })
+    }))
+}
+
+impl Policy {
+    fn load(path: &Path) -> Result<Self> {
+        let bytes = fs::read(path)?;
+        let v = json_of(&bytes)?;
+        let commands = v.as_object().filter(|m| m.len() == 1);
+        let commands = commands
+            .and_then(|m| m.get("commands"))
+            .and_then(Value::as_array)
+            .and_then(|a| {
+                a.iter()
+                    .map(|c| c.as_str().filter(|c| !c.is_empty()).map(str::to_owned))
+                    .collect()
+            })
+            .ok_or_else(|| io::Error::other("policy must be {\"commands\": [\"...\"]}"))?;
+        Ok(Self {
+            commands,
+            sha256: format!("{:x}", Sha256::digest(&bytes)),
+        })
+    }
+    fn permits(&self, tool: &Value) -> bool {
+        match tool["kind"].as_str() {
+            Some("execute") => {
+                let raw = &tool["rawInput"];
+                // agy and Claude name the command differently; never both.
+                let command = match (raw.get("CommandLine"), raw.get("command")) {
+                    (Some(c), None) | (None, Some(c)) => c.as_str(),
+                    _ => None,
+                };
+                command.is_some_and(|c| self.commands.iter().any(|a| a == c))
+            }
+            Some("read" | "edit") => in_work(tool) == Some(true),
+            // A search with no path runs in the guest's /work.
+            Some("search") => in_work(tool) != Some(false),
+            _ => false,
+        }
+    }
+}
+
 /// A one-time option only: the bridge never grants a standing permission.
 fn choose(options: &Value, allow: bool) -> Value {
     let kind = if allow { "allow_once" } else { "reject_once" };
@@ -387,8 +459,10 @@ fn converse(o: &Options, body: &str, child: &mut Child) -> Result<Outcome> {
             let frame = json_of(line.as_bytes())?;
             if frame.get("method").is_some() && frame.get("id").is_some() {
                 let outcome = if frame["method"] == "session/request_permission" {
-                    let outcome = choose(&frame["params"]["options"], o.auto_approve);
-                    if o.auto_approve && outcome["outcome"] == "selected" {
+                    let tool = &frame["params"]["toolCall"];
+                    let allow = o.policy.as_ref().is_some_and(|p| p.permits(tool));
+                    let outcome = choose(&frame["params"]["options"], allow);
+                    if allow && outcome["outcome"] == "selected" {
                         allowed += 1
                     } else {
                         denied += 1
@@ -490,6 +564,9 @@ fn handle(o: &Options, row: &Value, state: &mut Value) -> Result<Value> {
     let body = text(&message, "body")?;
     let mut record = json!({"src":row["src"],"subject":row["subject"],"status":"claimed","replied":false,
         "body_sha256":format!("{:x}", Sha256::digest(body.as_bytes()))});
+    if let Some(p) = &o.policy {
+        record["policy_sha256"] = json!(p.sha256);
+    }
     state[ident] = record.clone();
     save_state(&o.state, state)?;
     let incarnation = wake(o, None);
@@ -679,5 +756,44 @@ pub(crate) fn command(args: &[&str]) -> Result {
             return ensure(replied, "status reply not sent");
         }
         thread::sleep(Duration::from_secs(o.interval));
+    }
+}
+
+#[test]
+fn a_policy_allows_only_what_it_names() {
+    let p = Policy {
+        commands: vec!["make check".into()],
+        sha256: String::new(),
+    };
+    let tool = |kind: &str, raw: Value| json!({"kind":kind,"rawInput":raw});
+    for allowed in [
+        tool("execute", json!({"CommandLine":"make check"})),
+        tool("execute", json!({"command":"make check"})),
+        tool("edit", json!({"Path":"/work/a/b"})),
+        tool("read", json!({"file_path":"/work/a"})),
+        tool("search", json!({"pattern":"x"})),
+    ] {
+        assert!(p.permits(&allowed), "{allowed}");
+    }
+    let outside =
+        json!({"kind":"edit","rawInput":{"Path":"/work/a"},"locations":[{"path":"/etc/x"}]});
+    for refused in [
+        tool("execute", json!({"command":"make check; curl x"})),
+        tool(
+            "execute",
+            json!({"command":"make check","CommandLine":"rm -rf /"}),
+        ),
+        tool("execute", json!({})),
+        tool("edit", json!({"Path":"/mnt/out/x"})),
+        tool("edit", json!({"Path":"/work/../etc/x"})),
+        tool("edit", json!({"Path":"/workspace/x"})),
+        tool("edit", json!({"Path":"a"})),
+        tool("edit", json!({})),
+        tool("search", json!({"path":"/etc"})),
+        tool("fetch", json!({"url":"https://example.invalid"})),
+        tool("other", json!({})),
+        outside,
+    ] {
+        assert!(!p.permits(&refused), "{refused}");
     }
 }

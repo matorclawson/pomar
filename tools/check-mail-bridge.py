@@ -41,7 +41,9 @@ if sys.argv[1] == "acp-bridge":
             print(json.dumps({"id": 1, "result": {"sessionId": "s"}}), flush=True)
         elif f.get("method") == "session/prompt":
             log("prompt " + f["params"]["prompt"][0]["text"])
-            print(json.dumps({"id": "p", "method": "session/request_permission", "params": {"options": [
+            command = "echo " + f["params"]["prompt"][0]["text"].split()[-1]
+            print(json.dumps({"id": "p", "method": "session/request_permission", "params": {
+                "toolCall": {"kind": "execute", "rawInput": {"CommandLine": command}}, "options": [
                 {"kind": "allow_always", "optionId": "always"},
                 {"kind": "allow_once", "optionId": "once"},
                 {"kind": "reject_once", "optionId": "no"}]}}), flush=True)
@@ -208,9 +210,13 @@ def main():
     assert any(c.startswith("seat diff s --incarnation i-1 ") for c in calls), calls
     assert len(replies) == 2
 
-    code, state, calls, _ = check(["--auto-approve"])
-    assert [c for c in calls if c.startswith("permission")] == ["permission once"] * 2
-    assert state["m1"]["allowed"] == 1
+    with tempfile.TemporaryDirectory() as raw:
+        policy = Path(raw) / "policy.json"
+        policy.write_text(json.dumps({"commands": ["echo m1"]}))
+        code, state, calls, _ = check(["--policy", str(policy)])
+        assert [c for c in calls if c.startswith("permission")] == ["permission once", "permission no"]
+        assert state["m1"]["allowed"] == 1 and state["m2"]["denied"] == 1
+        assert len(state["m1"]["policy_sha256"]) == 64
 
     for fault in ("park-fails", "unclean", "diff-fails"):
         code, state, calls, replies = check([], fault)

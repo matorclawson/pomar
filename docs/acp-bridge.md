@@ -165,10 +165,22 @@ required, so ordinary mail and mail already in the box are never run. Set
 `--since` to the newest `seq` in `oai --seat NAME inbox` when you first start,
 and keep it.
 
-Permission requests are denied unless `--auto-approve` is given, which allows
-each guest tool call once. Use it only for a disposable guest with restricted
-egress, no host secrets and no writable host share: patch review cannot see
-writes to a share. Keep a retained seat on host approvals. A sender allowlist does not make message text trustworthy.
+Permission requests are refused unless `--policy FILE` allows them. The file
+lists the commands that may run, each written out in full:
+
+```json
+{"commands": ["make check", "python3 -B tools/check.py"]}
+```
+
+With a policy the bridge allows, once each: those exact command strings; reads
+and edits whose every path is under `/work`; and searches there. It refuses
+network tools, paths elsewhere, anything with `..` and any other tool. Each
+record keeps the policy's SHA-256. A listed command can do whatever the guest
+can, and a symlink in `/work` can lead outside it, so use a contained guest with
+restricted egress, no host secrets and no writable host share: patch review
+cannot see writes to a share. A sender allowlist does not make message text
+trustworthy. The bridge publishes nothing: publish a patch only after reviewing
+`seat diff` on the host and running it through disposable offline CI.
 
 A message is recorded before its turn starts and is never sent again, so an
 interrupted turn needs a new message. A status reply that fails to send stays
