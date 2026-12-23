@@ -1,3 +1,4 @@
+import Containerization
 import Foundation
 import Testing
 @testable import PomarHostCore
@@ -330,10 +331,15 @@ import Foundation
     #expect(!command.contains("/opt/pomar-claude"))
 }
 
-@Test func rootfsFullSyncIsExplicit() {
-    #expect(Rootfs.mount("/d/workspace.ext4").options == [])
-    #expect(Rootfs.mount("/d/workspace.ext4", fullSync: false).options == [])
-    #expect(Rootfs.mount("/d/workspace.ext4", fullSync: true).options == ["vzDiskImageSynchronizationMode=full"])
+@Test func rootfsFullSyncIsExplicitAndNeverReachesTheGuestMount() {
+    func runtime(_ mount: Containerization.Mount) -> [String]? {
+        if case .virtioblk(let options) = mount.runtimeOptions { return options }
+        return nil
+    }
+    #expect(runtime(Rootfs.mount("/d/workspace.ext4")) == [])
+    let full = Rootfs.mount("/d/workspace.ext4", fullSync: true)
+    #expect(runtime(full) == ["vzDiskImageSynchronizationMode=full"])
+    #expect(full.options == [])
 }
 
 @Test func fullSyncBelongsOnlyToRetainedSeats() {
