@@ -342,8 +342,11 @@ public enum AgentEnvironment {
             // Taken once, under the old ignore rules, before anything changes.
             "if [ ! -f \(list) ]; then \(git) ls-files -o --exclude-standard -z > \(list).part; mv \(list).part \(list); sync; fi",
             // A boot lost inside a git command leaves its lock. No agent process
-            // has started on this one, so no lock here has a live owner.
-            "\(asJob) find \(root)/work/.git -type f -name '*.lock' -delete",
+            // has started on this one, so these have no live owner. Only the
+            // locks git takes here; other files in the agent's .git stay.
+            "\(asJob) rm -f " + ["index", "HEAD", "ORIG_HEAD", "packed-refs", "shallow"]
+                .map { "\(root)/work/.git/\($0).lock" }.joined(separator: " "),
+            "\(asJob) find \(root)/work/.git/refs -type f -name '*.lock' -delete",
             "rm -f \(bundle); install -m 0444 \(root)/pomar/source.bundle \(bundle)",
             "\(git) fetch -q --tags \(bundle) 'refs/heads/*:refs/remotes/origin/*'",
             "\(git) reset -q --hard \(to)",

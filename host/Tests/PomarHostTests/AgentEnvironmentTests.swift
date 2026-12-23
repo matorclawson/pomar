@@ -426,9 +426,12 @@ private func refreshGuest(oldIgnore: String = "", newTracks: String = "") throws
     #expect(try shell(check) == 0)
     #expect(try shell(apply) != 0)
     #expect(try shell("[ -e \(g.root)/work/.git/index.lock ]") == 0, "the cut left git's lock")
+    // A lock under refs goes too; a lock file git does not own stays.
+    #expect(try shell("cd \(g.root)/work/.git && mkdir -p refs/remotes/origin agent && : > refs/remotes/origin/main.lock && : > agent/keep.lock") == 0)
     #expect(try shell(check) == 0, "retry check")
     #expect(try shell(apply) == 0, "retry apply")
     #expect(try shell("cd \(g.root)/work && [ $(git rev-parse HEAD) = \(g.to) ] && [ -z \"$(git status --porcelain)\" ]") == 0)
+    #expect(try shell("cd \(g.root)/work/.git && [ -e agent/keep.lock ] && [ ! -e refs/remotes/origin/main.lock ]") == 0)
 }
 
 @Test func refreshCheckRefusesUnlandedWorkAndChangesNothing() throws {
