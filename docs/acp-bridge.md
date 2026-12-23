@@ -165,14 +165,17 @@ writes to a share. Keep a retained seat on host approvals. A sender allowlist do
 
 A message is recorded before its turn starts and is never sent again, so an
 interrupted turn needs a new message. Only the newest inbox page is read. Run
-one bridge for a mailbox, with one state file per seat, and never beside another
-reader of the same seat. A lock beside the state file keeps out a second bridge.
+one bridge for a mailbox and never beside another reader of the same seat. The
+venue records each seat's state file under `.control`, locks it, and refuses any
+other, since the holds live in that file.
 
 The bridge wakes the seat, then fences the turn, the diff and the park to that
-incarnation on the venue's own socket. It takes more input only after a park
-that reports the seat stopped and clean. After a crash, a failed or unclean
-stop, it refuses to run until you have inspected the seat and released the claim
-with the same options plus `--reconcile MESSAGE_ID`.
+incarnation on the venue's own socket. It takes more input only once the diff is
+exported and the park reports the seat stopped and clean. After a crash, a failed
+export or a failed or unclean stop, it refuses to run until you have inspected
+the seat and released the claim with the same options plus
+`--reconcile MESSAGE_ID`. If the claim has no exported diff, that command first
+wakes the seat, exports it and parks, and keeps the hold if any step fails.
 
 Check it offline against stand-in programs with
 `python3 -B tools/check-mail-bridge.py "$KIT/pomar"`.

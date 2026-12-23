@@ -4,8 +4,8 @@
 //! leaves the guest only as `seat diff`; nothing is applied or published here.
 //! A message is claimed in the state file before its turn is submitted and is
 //! never submitted again, so a crash loses a turn instead of repeating it.
-//! Until a claim ends in a confirmed clean stop, or an operator releases it,
-//! the seat takes no further input, across restarts.
+//! Until a claim ends with its diff exported and a confirmed clean stop, or an
+//! operator releases it, the seat takes no further input, across restarts.
 use super::*;
 use sha2::{Digest, Sha256};
 use std::{
@@ -226,12 +226,49 @@ fn lock(path: &Path) -> Result<File> {
     Ok(f)
 }
 
-/// A claim whose seat was never confirmed cleanly stopped, nor released.
+/// The holds live in the state file, so a seat is tied to one per venue.
+fn own_seat(o: &Options) -> Result<File> {
+    let control = Path::new(&o.venue).join(".control");
+    let mut f = File::options()
+        .create(true)
+        .read(true)
+        .append(true)
+        .mode(0o600)
+        .open(control.join(format!("mail-bridge-{}", o.seat)))?;
+    f.try_lock()
+        .map_err(|_| io::Error::other("another mail-bridge holds this seat"))?;
+    let dir = o.state.parent().filter(|p| !p.as_os_str().is_empty());
+    let name = o
+        .state
+        .file_name()
+        .ok_or_else(|| io::Error::other("invalid state path"))?;
+    let state = dir
+        .unwrap_or_else(|| Path::new("."))
+        .canonicalize()?
+        .join(name)
+        .to_string_lossy()
+        .into_owned();
+    let mut known = String::new();
+    f.read_to_string(&mut known)?;
+    if known.is_empty() {
+        f.write_all(state.as_bytes())?;
+        f.sync_all()?;
+    } else if known != state {
+        return Err(io::Error::other(format!(
+            "seat is tied to the state file {known}"
+        )));
+    }
+    Ok(f)
+}
+
+/// A claim without both its diff and a confirmed clean stop, not yet released.
 fn held(state: &Value) -> Option<&str> {
     state
         .as_object()?
         .iter()
-        .find(|(_, r)| r["parked"] != true && r["reconciled"] != true)
+        .find(|(_, r)| {
+            (r["parked"] != true || !r["patch_sha256"].is_string()) && r["reconciled"] != true
+        })
         .map(|(id, _)| id.as_str())
 }
 
@@ -411,13 +448,18 @@ fn park(o: &Options, incarnation: &str) -> Result {
 fn export(o: &Options, ident: &str, incarnation: &str) -> Result<(PathBuf, String)> {
     let patch = lifecycle(o, "diff", incarnation)?;
     let path = o.out.join(format!("{ident}.patch"));
+    // Rename into place: a retry must not trip over a partial file.
+    let part = o.out.join(format!("{ident}.patch.new"));
     let mut f = File::options()
-        .create_new(true)
+        .create(true)
+        .truncate(true)
         .write(true)
         .mode(0o600)
-        .open(&path)?;
+        .open(&part)?;
     f.write_all(&patch)?;
     f.sync_all()?;
+    fs::rename(&part, &path)?;
+    File::open(&o.out)?.sync_all()?;
     Ok((path, format!("{:x}", Sha256::digest(&patch))))
 }
 
@@ -468,6 +510,30 @@ fn handle(o: &Options, row: &Value, state: &mut Value) -> Result<Value> {
     Ok(record)
 }
 
+/// Release a held claim. A diff that was never exported is recovered first,
+/// fenced like a turn; the claim stays held unless that and the stop succeed.
+fn reconcile(o: &Options, ident: &str) -> Result {
+    let mut state = load_state(&o.state)?;
+    let mut record = state
+        .get(ident)
+        .filter(|_| valid(ident))
+        .ok_or_else(|| io::Error::other("no such claim"))?
+        .clone();
+    if !record["patch_sha256"].is_string() {
+        let incarnation = wake(o)?;
+        let (path, hash) = export(o, ident, &incarnation)?;
+        park(o, &incarnation)?;
+        record["patch"] = json!(path);
+        record["patch_sha256"] = json!(hash);
+        record["incarnation"] = json!(incarnation);
+        record["parked"] = json!(true);
+    }
+    record["reconciled"] = json!(true);
+    println!("{record}");
+    state[ident] = record;
+    save_state(&o.state, &state)
+}
+
 fn report(o: &Options, row: &Value, record: &Value) -> Result {
     let mut body = format!("Pomar seat {}", o.seat);
     for k in [
@@ -509,11 +575,9 @@ pub(crate) fn command(args: &[&str]) -> Result {
         owner::mkdir(&o.out)?;
     }
     let _writer = lock(&o.state)?;
+    let _seat = own_seat(&o)?;
     if let Some(id) = &o.reconcile {
-        let mut state = load_state(&o.state)?;
-        ensure(state.get(id).is_some(), "no such claim")?;
-        state[id.as_str()]["reconciled"] = json!(true);
-        return save_state(&o.state, &state);
+        return reconcile(&o, id);
     }
     loop {
         let mut state = load_state(&o.state)?;
@@ -529,7 +593,7 @@ pub(crate) fn command(args: &[&str]) -> Result {
             println!("{line}");
             let replied = report(&o, &row, &record);
             // A seat in an unknown state must not receive more input.
-            ensure(record["parked"] == true, "seat not parked, bridge stopped")?;
+            ensure(held(&state).is_none(), "seat held, bridge stopped")?;
             replied?;
         }
         if o.once {

@@ -56,6 +56,8 @@ else:
     elif op == "wake":
         print(json.dumps(dict(row, phase="running")))
     elif op == "diff":
+        if os.path.exists(d + "/diff-fails"):
+            sys.exit(1)
         print("patch")
     elif os.path.exists(d + "/park-fails"):
         sys.exit(1)
@@ -70,6 +72,7 @@ def stand_ins(d):
     for name, text in (("oai", OAI), ("pomar", POMAR)):
         (d / name).write_text(text)
         (d / name).chmod(0o700)
+    (d / ".control").mkdir(mode=0o700)
     argv = [BRIDGE, "mail-bridge", "--mailbox", "me", "--seat", "s",
             "--venue", str(d), "--oai", str(d / "oai"), "--pomar", str(d / "pomar"),
             "--allow-sender", "boss", "--subject-prefix", "task", "--state", str(d / "state.json"),
@@ -96,6 +99,9 @@ def check(extra, fault=None):
             assert again.returncode == 1 and b"seat held" in again.stderr, again.stderr
             assert (d / "calls").read_text().splitlines() == calls, "held seat took input"
             assert bridge("--reconcile", "m1").returncode == 0
+            released = json.loads((d / "state.json").read_text())["m1"]
+            assert released["reconciled"] and released["patch_sha256"], released
+            assert (d / "out" / "m1.patch").read_text() == "patch\n"
             assert bridge().returncode == 0
             assert "prompt body of m2" in (d / "calls").read_text().splitlines()
         else:
@@ -119,6 +125,15 @@ def check_single_writer():
         restart = bridge()
         assert restart.returncode == 1 and b"seat held" in restart.stderr, restart.stderr
         assert not (d / "calls").exists()
+        # Recovering the diff comes first: no export, no release.
+        (d / "diff-fails").touch()
+        assert bridge("--reconcile", "m1").returncode == 1
+        assert bridge().returncode == 1
+        (d / "diff-fails").unlink()
+        assert bridge("--reconcile", "m1").returncode == 0
+        # Another state file would not know about this one's holds.
+        elsewhere = bridge("--state", str(d / "other.json"))
+        assert elsewhere.returncode == 1 and b"tied to the state file" in elsewhere.stderr
 
 
 def main():
@@ -135,10 +150,11 @@ def main():
     assert [c for c in calls if c.startswith("permission")] == ["permission once"] * 2
     assert state["m1"]["allowed"] == 1
 
-    for fault in ("park-fails", "unclean"):
+    for fault in ("park-fails", "unclean", "diff-fails"):
         code, state, calls, replies = check([], fault)
-        assert code == 1 and list(state) == ["m1"] and not state["m1"]["parked"], state
-        assert len(replies) == 1
+        assert code == 1 and list(state) == ["m1"] and len(replies) == 1, state
+        # A clean stop without the diff still holds the seat.
+        assert state["m1"]["parked"] == (fault == "diff-fails"), state
     check_single_writer()
     print("PASS mail bridge")
 
