@@ -23,6 +23,8 @@ if cmd == "inbox":
 elif cmd == "read":
     print(json.dumps({"body": "body of " + sys.argv[4]}))
 elif cmd == "reply":
+    if os.path.exists(d + "/reply-fails"):
+        sys.exit(1)
     open(d + "/replies", "a").write(json.dumps(sys.argv[4:]) + "\n")
 '''
 
@@ -39,7 +41,9 @@ if sys.argv[1] == "acp-bridge":
             print(json.dumps({"id": 1, "result": {"sessionId": "s"}}), flush=True)
         elif f.get("method") == "session/prompt":
             log("prompt " + f["params"]["prompt"][0]["text"])
-            print(json.dumps({"id": "p", "method": "session/request_permission", "params": {"options": [
+            command = "echo " + f["params"]["prompt"][0]["text"].split()[-1]
+            print(json.dumps({"id": "p", "method": "session/request_permission", "params": {
+                "toolCall": {"kind": "execute", "rawInput": {"CommandLine": command}}, "options": [
                 {"kind": "allow_always", "optionId": "always"},
                 {"kind": "allow_once", "optionId": "once"},
                 {"kind": "reject_once", "optionId": "no"}]}}), flush=True)
@@ -105,6 +109,9 @@ def check(extra, fault=None):
             released = json.loads((d / "state.json").read_text())["m1"]
             assert released["reconciled"] and released["patch_sha256"], released
             assert released["incarnation"] == "i-1", released
+            # The requester hears how the held claim ended.
+            sent = (d / "replies").read_text().splitlines()
+            assert len(sent) == 2 and "reconciled: true" in sent[1], sent
             assert (d / "out" / "m1.patch").read_text() == "patch\n"
             assert bridge().returncode == 0
             assert "prompt body of m2" in (d / "calls").read_text().splitlines()
@@ -158,6 +165,47 @@ def check_single_writer():
         assert elsewhere.returncode == 1 and b"tied to the state file" in elsewhere.stderr
 
 
+def check_reply_retry():
+    with tempfile.TemporaryDirectory() as raw:
+        d = Path(raw).resolve()
+        bridge = stand_ins(d)
+        (d / "reply-fails").touch()
+        assert bridge().returncode == 1
+        state = json.loads((d / "state.json").read_text())
+        # A lost reply does not stop intake; it stays owed.
+        assert sorted(state) == ["m1", "m2"] and not any(r["replied"] for r in state.values()), state
+        calls = (d / "calls").read_text()
+        (d / "reply-fails").unlink()
+        assert bridge().returncode == 0 and bridge().returncode == 0
+        assert (d / "calls").read_text() == calls, "a retry ran a turn"
+        replies = [json.loads(x) for x in (d / "replies").read_text().splitlines()]
+        assert [r[0] for r in replies] == ["m1", "m2"], replies
+        assert replies[0][2] == "Re: task one" and len(replies[0][4]) == 36, replies
+        assert replies[0][4] != replies[1][4]
+        assert all(r["replied"] for r in json.loads((d / "state.json").read_text()).values())
+
+
+def check_correction_after_lost_reply():
+    with tempfile.TemporaryDirectory() as raw:
+        d = Path(raw).resolve()
+        bridge = stand_ins(d)
+        (d / "reply-fails").touch()
+        (d / "unclean").touch()
+        assert bridge().returncode == 1
+        first = json.loads((d / "state.json").read_text())["m1"]["owed"]
+        assert bridge("--reconcile", "m1").returncode == 0
+        record = json.loads((d / "state.json").read_text())["m1"]
+        assert record["owed"][0] == first[0] and len(record["owed"]) == 2, record
+        (d / "reply-fails").unlink()
+        (d / "unclean").unlink()
+        assert bridge().returncode == 0
+        replies = [json.loads(x) for x in (d / "replies").read_text().splitlines()]
+        held = [r for r in replies if r[0] == "m1"]
+        # The first text is unchanged, so its key still matches a delivered copy.
+        assert [r[3] for r in held] == record["owed"] and held[0][4] != held[1][4], held
+        assert "reconciled: true" in held[1][3], held
+
+
 def check_intake_is_explicit():
     with tempfile.TemporaryDirectory() as raw:
         d = Path(raw).resolve()
@@ -186,16 +234,24 @@ def main():
     assert any(c.startswith("seat diff s --incarnation i-1 ") for c in calls), calls
     assert len(replies) == 2
 
-    code, state, calls, _ = check(["--auto-approve"])
-    assert [c for c in calls if c.startswith("permission")] == ["permission once"] * 2
-    assert state["m1"]["allowed"] == 1
+    with tempfile.TemporaryDirectory() as raw:
+        policy = Path(raw) / "policy.json"
+        policy.write_text(json.dumps({"commands": ["echo m1"]}))
+        code, state, calls, _ = check(["--policy", str(policy)])
+        assert [c for c in calls if c.startswith("permission")] == ["permission once", "permission no"]
+        assert state["m1"]["allowed"] == 1 and state["m2"]["denied"] == 1
+        assert len(state["m1"]["policy_sha256"]) == 64
 
     for fault in ("park-fails", "unclean", "diff-fails"):
         code, state, calls, replies = check([], fault)
         assert code == 1 and list(state) == ["m1"] and len(replies) == 1, state
         # A clean stop without the diff still holds the seat.
         assert state["m1"]["parked"] == (fault == "diff-fails"), state
+        stop = {"park-fails": "unconfirmed", "unclean": "unclean", "diff-fails": "clean"}[fault]
+        assert state["m1"]["stop"] == stop and "stop: " + stop in replies[0], (state, replies)
     check_single_writer()
+    check_reply_retry()
+    check_correction_after_lost_reply()
     check_intake_is_explicit()
     print("PASS mail bridge")
 

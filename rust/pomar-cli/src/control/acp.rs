@@ -350,14 +350,12 @@ enum End {
     Cancel(bool),
 }
 impl Bridge {
-    fn reply(&self, t: &str, payload: Value, seq: Option<u64>) -> Result {
-        let mut p = json!({"turn_id":t,"payload":payload});
-        if let Some(s) = seq {
-            p["expect_seq"] = json!(s)
-        }
-        let ack = self.call("turn.reply", p)?;
+    // The request id names what is answered; the journal may have moved since
+    // it arrived, so the receipt only has to come after `after`.
+    fn reply(&self, t: &str, payload: Value, after: Option<u64>) -> Result {
+        let ack = self.call("turn.reply", json!({"turn_id":t,"payload":payload}))?;
         ensure(
-            ack["turn_id"] == t && seq.is_none_or(|s| ack["seq"] == s + 1),
+            ack["turn_id"] == t && after.is_none_or(|s| ack["seq"].as_u64() > Some(s)),
             BAD,
         )
     }
@@ -491,12 +489,10 @@ impl Bridge {
                 Ok(None) => {
                     if self.opts.park && self.inc.is_some() {
                         let row = self.call("seat.park", self.pin())?;
-                        ensure(
-                            row["phase"] == "stopped"
-                                && row["clean"] == true
-                                && row["incarnation"] == self.inc.as_deref().unwrap(),
-                            "park unconfirmed",
-                        )?;
+                        let ours = row["phase"] == "stopped"
+                            && row["incarnation"] == self.inc.as_deref().unwrap();
+                        ensure(!(ours && row["clean"] == false), "seat stopped unclean")?;
+                        ensure(ours && row["clean"] == true, "park unconfirmed")?;
                     }
                     return Ok(());
                 }
