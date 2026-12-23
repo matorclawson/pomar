@@ -159,13 +159,20 @@ pomar mail-bridge --mailbox NAME --seat SEAT --venue "$POMAR_VENUE" \
 ```
 
 Permission requests are denied unless `--auto-approve` is given, which allows
-each guest tool call once. Use it only for a disposable or contained seat with
-restricted egress and no host secrets, and treat review of the patch as the
-gate. A sender allowlist does not make message text trustworthy.
+each guest tool call once. Use it only for a disposable guest with restricted
+egress, no host secrets and no writable host share: patch review cannot see
+writes to a share. Keep a retained seat on host approvals. A sender allowlist does not make message text trustworthy.
 
 A message is recorded before its turn starts and is never sent again, so an
 interrupted turn needs a new message. Only the newest inbox page is read. Run
-one bridge for a mailbox, and never beside another reader of the same seat.
+one bridge for a mailbox, with one state file per seat, and never beside another
+reader of the same seat. A lock beside the state file keeps out a second bridge.
+
+The bridge wakes the seat, then fences the turn, the diff and the park to that
+incarnation on the venue's own socket. It takes more input only after a park
+that reports the seat stopped and clean. After a crash, a failed or unclean
+stop, it refuses to run until you have inspected the seat and released the claim
+with the same options plus `--reconcile MESSAGE_ID`.
 
 Check it offline against stand-in programs with
 `python3 -B tools/check-mail-bridge.py "$KIT/pomar"`.
