@@ -80,7 +80,7 @@ def stand_ins(d):
     (d / ".control").mkdir(mode=0o700)
     argv = [BRIDGE, "mail-bridge", "--mailbox", "me", "--seat", "s",
             "--venue", str(d), "--oai", str(d / "oai"), "--pomar", str(d / "pomar"),
-            "--allow-sender", "boss", "--subject-prefix", "task", "--state", str(d / "state.json"),
+            "--allow-sender", "boss", "--subject-prefix", "task", "--since", "0", "--state", str(d / "state.json"),
             "--out", str(d / "out"), "--once"]
     # An inherited socket must not redirect any call to another venue.
     env = dict(os.environ, FAKE=str(d), POMAR_SOCKET="/nonexistent/pomar.sock")
@@ -180,6 +180,24 @@ def check_reply_retry():
         assert all(r["replied"] for r in json.loads((d / "state.json").read_text()).values())
 
 
+def check_intake_is_explicit():
+    with tempfile.TemporaryDirectory() as raw:
+        d = Path(raw).resolve()
+        stand_ins(d)
+        base = [BRIDGE, "mail-bridge", "--mailbox", "me", "--seat", "s", "--venue", str(d),
+                "--oai", str(d / "oai"), "--pomar", str(d / "pomar"), "--allow-sender", "boss",
+                "--state", str(d / "state.json"), "--out", str(d / "out"), "--once"]
+        env = dict(os.environ, FAKE=str(d))
+        for extra in ([], ["--subject-prefix", "task"], ["--since", "0"],
+                      ["--subject-prefix", " ", "--since", "0"]):
+            r = subprocess.run(base + extra, env=env, capture_output=True, timeout=120)
+            assert r.returncode == 1 and not (d / "calls").exists(), (extra, r.stderr)
+        r = subprocess.run(base + ["--subject-prefix", "task", "--since", "1"], env=env,
+                           capture_output=True, timeout=120)
+        assert r.returncode == 0, r.stderr
+        assert sorted(json.loads((d / "state.json").read_text())) == ["m2"]
+
+
 def main():
     code, state, calls, replies = check([])
     assert code == 0 and sorted(state) == ["m1", "m2"], state
@@ -203,6 +221,7 @@ def main():
         assert state["m1"]["stop"] == stop and "stop: " + stop in replies[0], (state, replies)
     check_single_writer()
     check_reply_retry()
+    check_intake_is_explicit()
     print("PASS mail bridge")
 
 

@@ -29,6 +29,8 @@ struct Options {
     oai: String,
     senders: Vec<String>,
     prefix: String,
+    // Messages at or before this mailbox sequence are never tasks.
+    since: Option<u64>,
     state: PathBuf,
     out: PathBuf,
     turn_timeout: u64,
@@ -67,6 +69,10 @@ fn parse(args: &[&str]) -> Result<Options> {
                     "--oai" => o.oai = v,
                     "--allow-sender" => o.senders.push(v),
                     "--subject-prefix" => o.prefix = v,
+                    "--since" => {
+                        let n = v.parse();
+                        o.since = Some(n.map_err(|_| io::Error::other("invalid --since"))?)
+                    }
                     "--reconcile" => o.reconcile = Some(v),
                     "--state" => o.state = v.into(),
                     "--out" => o.out = v.into(),
@@ -96,6 +102,11 @@ fn parse(args: &[&str]) -> Result<Options> {
             && !o.state.as_os_str().is_empty()
             && !o.out.as_os_str().is_empty(),
         "mail-bridge needs --mailbox --seat --venue --allow-sender --state --out",
+    )?;
+    // Intake has no default: an allowed sender's ordinary mail is not a task.
+    ensure(
+        o.reconcile.is_some() || (!o.prefix.trim().is_empty() && o.since.is_some()),
+        "mail-bridge needs --subject-prefix TEXT and --since SEQ",
     )?;
     Ok(o)
 }
@@ -178,6 +189,7 @@ fn pending(o: &Options, done: &Value) -> Result<Vec<Value>> {
         .iter()
         .filter(|r| {
             o.senders.iter().any(|s| r["src"] == s.as_str())
+                && r["seq"].as_u64() > o.since
                 && r["subject"].as_str().is_some_and(|s| s.starts_with(&o.prefix))
                 // The id names a patch file.
                 && r["id"].as_str().is_some_and(|id| valid(id) && done.get(id).is_none())
