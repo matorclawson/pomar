@@ -15,6 +15,9 @@ fn clean(path: &Path) -> Result {
                     | ".gnupg"
                     | ".aws"
                     | ".kube"
+                    | ".cloudflare"
+                    | ".cloudflared"
+                    | ".wrangler"
                     | ".docker"
                     | ".netrc"
                     | ".npmrc"
@@ -28,7 +31,7 @@ fn clean(path: &Path) -> Result {
             ) && !owner::MARKERS.contains(&part)
                 && !matches!(
                     (prev, part),
-                    (".config", "gcloud" | "gh")
+                    (".config", "gcloud" | "gh" | "hcloud")
                         | ("library", "keychains" | "application support")
                         | (".git", "hooks")
                 )
@@ -358,6 +361,11 @@ fn directory_policy() -> Result {
         ".gemini",
         ".aws",
         ".config/gcloud",
+        ".config/hcloud",
+        ".config/.wrangler",
+        ".cloudflare",
+        ".cloudflared",
+        ".wrangler",
         "Library/Keychains",
         ".cargo/credentials.toml",
     ] {

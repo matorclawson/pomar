@@ -338,3 +338,17 @@ import Testing
         #expect(throws: (any Error).self) { try Trial.location(forbidden, environment: [:]) }
     }
 }
+
+@Test func healthFailureNamesTheCheckThatFailed() throws {
+    let script = AgentEnvironment.RustTrial.health
+    for label in ["health-socket", "health-proxy", "health-supervisor"] {
+        #expect(script.contains("echo pomar-step=" + label + " >&2"))
+        #expect(TrialDiagnostic.labels.contains(label))
+        let capture = TrialDiagnostic()
+        try capture.write(Data("pomar-step=health-socket\npomar-step=\(label)\n".utf8))
+        let value = try #require(JSONSerialization.jsonObject(
+            with: capture.summary("trial-health-8", exit: 1, timedOut: false)) as? [String: Any])
+        #expect(value["reason"] as? String == label)
+        #expect(value["stage"] as? String == "trial-health")
+    }
+}

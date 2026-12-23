@@ -6,7 +6,8 @@ final class TrialDiagnostic: Writer, @unchecked Sendable {
     private let lock = NSLock()
     private var bytes = Data()
     static let labels = ["hash-guest","hash-launch","socket-go","socket-egress","socket-agent","mount","link-go",
-                         "link-egress","output-dir","stage-dir","supervisor","health","setup","stop"]
+                         "link-egress","output-dir","stage-dir","supervisor","health","health-socket","health-proxy",
+                         "health-supervisor","setup","stop"]
     func write(_ data: Data) throws {
         lock.lock()
         defer { lock.unlock() }
