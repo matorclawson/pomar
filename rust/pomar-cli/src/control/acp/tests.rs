@@ -687,3 +687,11 @@ fn claude_late_answer_leaves_the_next_prompt_alone() -> Result {
     assert_eq!(replies[0]["turn_id"], "t-2");
     Ok(())
 }
+
+#[test]
+fn another_incarnation_is_refused() {
+    let (mut bridge, seen) = start_bridge(vec![]);
+    bridge.opts.incarnation = Some("i-other".into());
+    assert!(bridge.start(&prompt()).is_err());
+    assert!(seen.lock().unwrap().is_empty(), "no turn was started");
+}

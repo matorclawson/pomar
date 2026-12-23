@@ -82,6 +82,18 @@ seats:
         disk = root / "retained/demo/workspace.ext4"
         inode = disk.stat().st_ino
         ledger = root / "ledger/seat-demo"
+        manifest.write_text(text + "    disk_sync: full\n")
+        assert invoke("apply")["actions"][-1]["action"] == "seat.switch"
+        assert json.loads(mirror.read_bytes())["diskSync"] == "full"
+        saved = snapshot()
+        result = subprocess.run([binary, "run", "--config", mirror, "--", "/bin/true"],
+                                env=dict(os.environ, POMAR_VENUE=str(root)),
+                                capture_output=True, timeout=5)
+        assert result.returncode and b"CI rejects disk synchronization overrides" in result.stderr
+        assert saved == snapshot()
+        manifest.write_text(text)
+        assert invoke("apply")["actions"][-1]["action"] == "seat.switch"
+        assert disk.stat().st_ino == inode
         old = ledger.read_bytes()
         manifest.write_text(text.replace("restricted", "balanced"))
         ledger.write_text(json.dumps(dict(json.loads(old), phase="running")))

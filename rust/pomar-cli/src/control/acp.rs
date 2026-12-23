@@ -22,6 +22,8 @@ struct Options {
     park: bool,
     dirty: bool,
     timeout: Option<u64>,
+    // The only incarnation a supervising caller allows; never wakes another.
+    incarnation: Option<String>,
 }
 fn parse(mut args: &[&str]) -> Result<(Options, PathBuf)> {
     let mut opts = Options::default();
@@ -44,6 +46,7 @@ fn parse(mut args: &[&str]) -> Result<(Options, PathBuf)> {
                     "--socket" => socket = Some(PathBuf::from(val)),
                     "--venue" => venue = Some(PathBuf::from(val)),
                     "--cred" if valid(val) => opts.cred = Some(val.into()),
+                    "--incarnation" if valid(val) => opts.incarnation = Some(val.into()),
                     "--work-policy" if matches!(val, "verify-clean" | "allow-dirty") => {
                         opts.dirty = val == "allow-dirty"
                     }
@@ -202,7 +205,10 @@ impl Bridge {
         let mut row = self.call("seat.status", self.pin())?;
         ensure(row["requires_restart"] != true, RESTART)?;
         if row["phase"] == "stopped" {
-            ensure(self.opts.wake && self.inc.is_none(), STOPPED)?;
+            ensure(
+                self.opts.wake && self.inc.is_none() && self.opts.incarnation.is_none(),
+                STOPPED,
+            )?;
             let mut p = self.pin();
             p["mode"] = json!("rpc");
             if let Some(c) = &self.opts.cred {
@@ -222,7 +228,8 @@ impl Bridge {
                     .cred
                     .as_ref()
                     .is_none_or(|c| row["credential"] == *c)
-                && self.inc.as_ref().is_none_or(|i| row["incarnation"] == *i),
+                && self.inc.as_ref().is_none_or(|i| row["incarnation"] == *i)
+                && (self.opts.incarnation.as_ref()).is_none_or(|i| row["incarnation"] == *i),
             "running pinned RPC seat required",
         )?;
         self.inc = Some(field(&row, "incarnation")?.into());
