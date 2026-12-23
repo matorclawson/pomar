@@ -371,3 +371,11 @@ fn rejected_turn_start_is_not_retried() -> Result {
     assert_eq!(seen.lock().unwrap().len(), 1);
     Ok(())
 }
+
+#[test]
+fn another_incarnation_is_refused() {
+    let (mut bridge, seen) = start_bridge(vec![]);
+    bridge.opts.incarnation = Some("i-other".into());
+    assert!(bridge.start(&prompt()).is_err());
+    assert!(seen.lock().unwrap().is_empty(), "no turn was started");
+}

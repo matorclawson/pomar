@@ -89,7 +89,10 @@ pub(crate) fn cli(args: &[&str]) -> Result<bool> {
             (
                 format!("seat.{op}"),
                 r,
-                if matches!(*op, "up" | "wake") {
+                if *op == "wake" {
+                    // Wake only from this predecessor; checked with the seat held.
+                    "mode cred incarnation"
+                } else if *op == "up" {
                     "mode cred"
                 } else {
                     "incarnation"

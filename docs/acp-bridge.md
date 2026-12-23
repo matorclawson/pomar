@@ -144,3 +144,52 @@ manager over connected sockets. The process test starts real CLI and daemon
 processes with a synthetic running seat and simulated guest, diff and stop
 acknowledgements. Neither qualifies a VM or vendor login. Follow with separate
 one-shot acpx and Hermes turns on a disposable VM and verify teardown after each.
+
+## Deliver mail as turns
+
+`pomar mail-bridge` runs on the host, one instance per seat. It reads the
+seat's own OpenAgentInbox mailbox, sends each message from an allowed sender
+as one turn, exports `pomar seat diff` to a private directory, parks the seat
+and replies with the status. It does not apply, commit or push anything.
+
+```sh
+pomar mail-bridge --mailbox NAME --seat SEAT --venue "$POMAR_VENUE" \
+  --cred CRED_ID --allow-sender architect --subject-prefix 'TASK:' \
+  --since LAST_SEQ --state ~/bridge/SEAT.json \
+  --out ~/bridge/SEAT --once
+```
+
+A message is a task only if its sender is allowed, its subject starts with
+`--subject-prefix` and its mailbox sequence is greater than `--since`. Both are
+required, so ordinary mail and mail already in the box are never run. Set
+`--since` to the newest `seq` in `oai --seat NAME inbox` when you first start,
+and keep it.
+
+Permission requests are denied unless `--auto-approve` is given, which allows
+each guest tool call once. Use it only for a disposable guest with restricted
+egress, no host secrets and no writable host share: patch review cannot see
+writes to a share. Keep a retained seat on host approvals. A sender allowlist does not make message text trustworthy.
+
+A message is recorded before its turn starts and is never sent again, so an
+interrupted turn needs a new message. Only the newest inbox page is read. Run
+one bridge for a mailbox and never beside another reader of the same seat. The
+venue records each seat's state file under `.control`, locks it, and refuses any
+other, since the holds live in that file. If the file goes missing, the bridge
+stops until it is restored.
+
+The bridge wakes the seat, then fences the turn, the diff and the park to that
+incarnation on the venue's own socket. It takes more input only once the diff is
+exported and the park reports the seat stopped and clean. After a crash, a failed
+export or a failed or unclean stop, it refuses to run until you have inspected
+the seat and released the claim with the same options plus
+`--reconcile MESSAGE_ID`. If the claim has no exported diff, that command first
+wakes the seat, exports it and parks, and keeps the hold if any step fails. It
+does so only while the seat's incarnation is the one recorded for the claim,
+which the daemon checks as it wakes the seat. Do not run `seat switch`,
+`rotate-cred` or other turns on the seat while a claim is held: the first two
+bypass the daemon, and turns on the same boot are not detected.
+If the seat has booted since, or none was recorded, the diff cannot be tied to
+the message: inspect it yourself, then add `--without-diff`.
+
+Check it offline against stand-in programs with
+`python3 -B tools/check-mail-bridge.py "$KIT/pomar"`.

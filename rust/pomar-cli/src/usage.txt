@@ -92,7 +92,7 @@ Declarative provisioning (offline, no VM start)
   See docs/manifest.md for pinned inputs, network tiers and stopped-seat switches.
 
 ACP provider (newline JSON-RPC over stdio, requires pomar serve and an RPC-only venue)
-pomar acp-bridge --seat NAME [--venue DIR] [--socket PATH] [--auto-wake] [--cred ID] [--work-policy verify-clean|allow-dirty] [--turn-timeout-ms MS] [--park-on-exit]
+pomar acp-bridge --seat NAME [--venue DIR] [--socket PATH] [--auto-wake] [--incarnation ID] [--cred ID] [--work-policy verify-clean|allow-dirty] [--turn-timeout-ms MS] [--park-on-exit]
 See docs/acp-bridge.md for OpenClaw and Hermes. Default work policy is verify-clean.
 
 Offline integration snippets (initialized private venue, stdout or new private file)
@@ -103,3 +103,6 @@ Replace the NanoClaw input pins before plan/apply. See docs/nanoclaw.md.
 Move a running seat to a newer source once its diff has landed (discards those changes)
 pomar seat refresh NAME --config FILE --landed PATCH_SHA256
 pomar seat refresh NAME --abandon   (give up a held refresh on a stopped seat)
+
+Deliver mailbox messages to a seat as turns (see docs/acp-bridge.md)
+pomar mail-bridge --mailbox NAME --seat SEAT --venue DIR --allow-sender NAME --subject-prefix TEXT --since SEQ --state FILE --out DIR [--cred ID] [--once] [--auto-approve] [--reconcile MESSAGE_ID [--without-diff]]
