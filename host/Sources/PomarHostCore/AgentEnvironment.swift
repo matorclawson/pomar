@@ -291,7 +291,9 @@ public enum AgentEnvironment {
     // records that approval before its first mutation, so a retry after a cut at
     // any step finishes it. Git runs as the job user: the repository and its
     // configuration are agent-controlled. Ignored files are not part of a seat
-    // diff and are kept. `root` and `asJob` let tests run these on the host.
+    // diff: only the files untracked under the old ignore rules are removed, and
+    // the check refuses a source that would overwrite an ignored one. `root` and
+    // `asJob` let tests run these on the host.
     static let asJobUser = "setpriv --reuid=1000 --regid=1000 --clear-groups env HOME=/pomar/job"
 
     static func refreshCheck(from: String, to: String, landed: String, launcherSHA256: String,
@@ -310,6 +312,17 @@ public enum AgentEnvironment {
             \(root)/pomar/launch --diff patch-0000000000000000
             echo '\(landed)  \(stage)/patch-0000000000000000' | sha256sum -c - >/dev/null
             rm -rf \(stage)
+            bundle=\(root)/var/tmp/pomar-refresh.bundle lists=$(mktemp -d)
+            rm -f $bundle; install -m 0444 \(root)/pomar/source.bundle $bundle
+            git="\(asJob) git -C \(root)/work -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.quotePath=false"
+            $git fetch -q --tags $bundle 'refs/heads/*:refs/remotes/origin/*'
+            $git ls-tree -r --name-only \(to) > $lists/target
+            $git ls-files -o -i --exclude-standard > $lists/ignored
+            awk 'FNR == 1 { f++ }
+                f == 1 { t[$0] = 1; n = split($0, a, "/"); p = ""; for (i = 1; i < n; i++) { p = p (i > 1 ? "/" : "") a[i]; d[p] = 1 } next }
+                { s = $0; sub("/$", "", s); if ((s in t) || (s in d)) exit 1
+                  n = split(s, a, "/"); p = ""; for (i = 1; i < n; i++) { p = p (i > 1 ? "/" : "") a[i]; if (p in t) exit 1 } }' $lists/target $lists/ignored
+            rm -rf $lists $bundle
             """
     }
 
@@ -317,19 +330,22 @@ public enum AgentEnvironment {
                              root: String = "", asJob: String = asJobUser) -> [String] {
         let state = root + "/var/lib/pomar-agent", bundle = root + "/var/tmp/pomar-refresh.bundle"
         let git = "\(asJob) git -C \(root)/work -c core.hooksPath=/dev/null -c core.fsmonitor=false"
+        let list = state + "/refresh-untracked-\(to)-\(landed)"
         return [
             "set -eu",
             "if [ \"$(cat \(state)/refreshed-source 2>/dev/null)\" = \(to) ] && [ \"$(\(git) rev-parse HEAD)\" = \(to) ]; then rm -f \(state)/refresh-approved; exit 0; fi",
             "echo '\(from) \(to) \(landed)' > \(state)/refresh-approved; sync",
+            // Taken once, under the old ignore rules, before anything changes.
+            "if [ ! -f \(list) ]; then \(git) ls-files -o --exclude-standard -z > \(list).part; mv \(list).part \(list); sync; fi",
             "rm -f \(bundle); install -m 0444 \(root)/pomar/source.bundle \(bundle)",
             "\(git) fetch -q --tags \(bundle) 'refs/heads/*:refs/remotes/origin/*'",
             "\(git) reset -q --hard \(to)",
-            "\(git) clean -qfd",
+            "cd \(root)/work; \(asJob) xargs -0 sh -c 'for f; do git --literal-pathspecs -c core.fsmonitor=false ls-files --error-unmatch -- \"$f\" >/dev/null 2>&1 || rm -rf -- \"$f\"; done' sh < \(list)",
             "\(git) -c advice.detachedHead=false checkout -q --detach \(to)",
             "test \"$(\(git) rev-parse HEAD)\" = \(to)",
             "rm -f \(bundle)",
             "echo \(to) > \(state)/refreshed-source; sync",
-            "rm -f \(state)/refresh-approved",
+            "rm -f \(state)/refresh-approved \(list)",
         ]
     }
     static func installOnce(_ install: String) -> String {

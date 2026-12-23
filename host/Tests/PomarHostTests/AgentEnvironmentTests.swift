@@ -369,7 +369,7 @@ private func shell(_ script: String) throws -> Int32 {
 }
 
 // A stand-in guest: real git, and a launcher that writes the seat diff.
-private func refreshGuest() throws -> (root: String, from: String, to: String, landed: String, launcher: String) {
+private func refreshGuest(oldIgnore: String = "", newTracks: String = "") throws -> (root: String, from: String, to: String, landed: String, launcher: String) {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("refresh-" + UUID().uuidString).path
     let setup = """
         set -eu
@@ -377,9 +377,11 @@ private func refreshGuest() throws -> (root: String, from: String, to: String, l
         mkdir -p $r/var/lib/pomar-agent $r/var/tmp $r/pomar
         export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
         git init -q -b main $r/origin && cd $r/origin
-        echo one > a && git add a && git commit -qm one && git rev-parse HEAD > $r/from
+        echo one > a && printf '%s\\n' '\(oldIgnore)' > .gitignore && git add a .gitignore && git commit -qm one && git rev-parse HEAD > $r/from
         git clone -q $r/origin $r/work && git -C $r/work checkout -q --detach
-        echo two > a && echo new > b && git add a b && git commit -qm two && git rev-parse HEAD > $r/to
+        echo two > a && echo new > b && : > .gitignore && git add a b .gitignore
+        if [ -n '\(newTracks)' ]; then mkdir -p "$(dirname '\(newTracks)')" && echo theirs > '\(newTracks)' && git add -f '\(newTracks)'; fi
+        git commit -qm two && git rev-parse HEAD > $r/to
         git bundle create $r/pomar/source.bundle main 2>/dev/null
         cd $r/work && echo two > a && echo new > b
         printf '#!/bin/sh\\ncd %s/work && git add -A && git diff --cached --binary HEAD > %s/pomar/outputs/.pomar-stage/$2 && git reset -q\\n' $r $r > $r/pomar/launch
@@ -418,6 +420,26 @@ private func refreshGuest() throws -> (root: String, from: String, to: String, l
         let check = AgentEnvironment.refreshCheck(from: g.from, to: g.to, landed: g.landed, launcherSHA256: g.launcher, root: g.root, asJob: "env")
         #expect(try shell(check) != 0, "\(change)")
         #expect(try shell("[ ! -e \(g.root)/var/lib/pomar-agent/refresh-approved ] && [ $(cat \(g.root)/work/a) = two ]") == 0)
+    }
+}
+
+@Test func refreshKeepsFilesTheOldCheckoutIgnored() throws {
+    // The new source drops the rule; the ignored file must still survive.
+    let g = try refreshGuest(oldIgnore: "cache/")
+    defer { try? FileManager.default.removeItem(atPath: g.root) }
+    #expect(try shell("mkdir \(g.root)/work/cache && echo mine > \(g.root)/work/cache/keep") == 0)
+    #expect(try shell(AgentEnvironment.refreshCheck(from: g.from, to: g.to, landed: g.landed, launcherSHA256: g.launcher, root: g.root, asJob: "env")) == 0)
+    #expect(try shell(AgentEnvironment.refreshApply(from: g.from, to: g.to, landed: g.landed, root: g.root, asJob: "env").joined(separator: "\n")) == 0)
+    #expect(try shell("cd \(g.root)/work && [ $(git rev-parse HEAD) = \(g.to) ] && [ $(cat cache/keep) = mine ]") == 0)
+}
+
+@Test func refreshRefusesToOverwriteAnIgnoredFile() throws {
+    for tracked in ["cache/keep", "cache"] {
+        let g = try refreshGuest(oldIgnore: "cache/", newTracks: tracked)
+        defer { try? FileManager.default.removeItem(atPath: g.root) }
+        #expect(try shell("mkdir \(g.root)/work/cache && echo mine > \(g.root)/work/cache/keep") == 0)
+        #expect(try shell(AgentEnvironment.refreshCheck(from: g.from, to: g.to, landed: g.landed, launcherSHA256: g.launcher, root: g.root, asJob: "env")) != 0, "\(tracked)")
+        #expect(try shell("cd \(g.root)/work && [ $(git rev-parse HEAD) = \(g.from) ] && [ $(cat cache/keep) = mine ]") == 0)
     }
 }
 

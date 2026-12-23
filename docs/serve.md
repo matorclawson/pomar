@@ -171,8 +171,9 @@ changing nothing, unless the current diff has that hash. It then stops the seat
 and boots it once. Before any agent process starts, the guest checks again that
 HEAD is the old source and the diff has that hash, so a late write or a commit
 made in the guest stops the refresh. Only then is the checkout reset to the new
-commit and untracked files removed, as the unprivileged guest user. Ignored
-files stay. If the check refuses, the seat returns to its previous profile. Any
+commit and the untracked files of the diff removed, as the unprivileged guest
+user. Files the old checkout ignored stay, even if the new source no longer
+ignores them; the check refuses a source that would overwrite one. If the check refuses, the seat returns to its previous profile. Any
 other boot failure holds the request with the new profile, and `pomar seat up`
 retries it, finishing a reset that was cut short. To give it up, run `pomar seat
 refresh NAME --abandon` on the stopped seat; the checkout may then be partly
