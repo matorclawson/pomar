@@ -30,6 +30,7 @@ import json, os, sys
 d = os.environ["FAKE"]
 def log(x): open(d + "/calls", "a").write(x + "\n")
 if sys.argv[1] == "acp-bridge":
+    log("policy " + (sys.argv[sys.argv.index("--work-policy") + 1] if "--work-policy" in sys.argv else "default"))
     for line in sys.stdin:
         f = json.loads(line)
         if f.get("method") == "initialize":
@@ -89,6 +90,11 @@ def main():
     code, state, calls, _ = check(["--auto-approve"])
     assert [c for c in calls if c.startswith("permission")] == ["permission once"] * 2
     assert state["m1"]["allowed"] == 1
+
+    assert [c for c in calls if c.startswith("policy")] == ["policy default"] * 2
+
+    _, _, calls, _ = check(["--allow-dirty"])
+    assert [c for c in calls if c.startswith("policy")] == ["policy allow-dirty"] * 2
 
     code, state, calls, replies = check([], park_fails=True)
     assert code == 1 and list(state) == ["m1"] and not state["m1"]["parked"], state

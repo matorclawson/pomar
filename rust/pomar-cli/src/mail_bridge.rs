@@ -32,6 +32,7 @@ struct Options {
     turn_timeout: u64,
     interval: u64,
     auto_approve: bool,
+    allow_dirty: bool,
     once: bool,
 }
 
@@ -48,6 +49,7 @@ fn parse(args: &[&str]) -> Result<Options> {
         match flag {
             "--auto-approve" => o.auto_approve = true,
             "--once" => o.once = true,
+            "--allow-dirty" => o.allow_dirty = true,
             _ => {
                 let v = it
                     .next()
@@ -217,6 +219,10 @@ fn turn(o: &Options, body: &str) -> Result<Outcome> {
     ];
     if let Some(cred) = &o.cred {
         args.extend(["--cred", cred]);
+    }
+    // The default refuses a workspace with changes that were never landed.
+    if o.allow_dirty {
+        args.extend(["--work-policy", "allow-dirty"]);
     }
     let mut child = Command::new(&o.pomar)
         .args(args)

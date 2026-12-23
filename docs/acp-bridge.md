@@ -169,3 +169,8 @@ one bridge for a mailbox, and never beside another reader of the same seat.
 
 Check it offline against stand-in programs with
 `python3 -B tools/check-mail-bridge.py "$KIT/pomar"`.
+
+A turn that leaves changes in the workspace makes the next one fail under the
+default work policy. `--allow-dirty` continues on those changes; each patch is
+then cumulative against the seat's original base, so apply the newest one only.
+It does not move the seat to a newer base.
