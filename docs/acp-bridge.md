@@ -190,8 +190,14 @@ With a policy the bridge allows those exact command strings, once each. Adding
 spelled under `/work`. That is a check on names only: the host cannot see the
 guest's symlinks, so a symlink in `/work` leads wherever it points. Only the
 request shapes the bridge knows are allowed; an unknown field, a second
-differing input or any other tool is refused. Each record keeps the policy's
-SHA-256. A listed command can do whatever the guest can, so use a contained
+differing input or any other tool is refused.
+
+The policy answers only what the agent asks about. In a live test, agy 1.6.0
+read a file inside `/work` without asking, so the policy neither saw nor
+counted that read; it did ask before reading a file outside `/work`. Do not
+rely on the policy to keep anything in `/work` from the agent.
+
+Each record keeps the policy's SHA-256. A listed command can do whatever the guest can, so use a contained
 guest with restricted egress, no host secrets and no writable host share: patch
 review cannot see writes to a share. A sender allowlist does not make message
 text trustworthy. The bridge publishes nothing: publish a patch only after
