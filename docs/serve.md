@@ -155,6 +155,31 @@ then refuses if still busy. It leaves detached owners running. A daemon
 restart reloads the ledger and marks interrupted turns failed. It never
 resubmits their input.
 
+## Refresh a seat to a landed base
+
+A retained seat stays on the source it was created with. After its patch has
+been applied and committed, move it forward while it is running and idle:
+
+```sh
+pomar seat diff demo | shasum -a 256
+pomar seat refresh demo --config new-profile.json --landed PATCH_SHA256
+```
+
+The new profile differs from the bound one only in `sourceBundle` and
+`sourceSHA`, and `--mode` and `--cred` are not accepted. The command refuses,
+changing nothing, unless the current diff has that hash. It then stops the seat
+and boots it once. Before any agent process starts, the guest checks again that
+HEAD is the old source and the diff has that hash, so a late write or a commit
+made in the guest stops the refresh. Only then is the checkout reset to the new
+commit and the untracked files of the diff removed, as the unprivileged guest
+user. Files the old checkout ignored stay, even if the new source no longer
+ignores them; the check refuses a source that would overwrite one. If the check refuses, the seat returns to its previous profile. Any
+other boot failure holds the request with the new profile, and `pomar seat up`
+retries it, finishing a reset that was cut short. To give it up, run `pomar seat
+refresh NAME --abandon` on the stopped seat; the checkout may then be partly
+reset, so inspect it. A seat managed by a manifest must have its
+source updated there too.
+
 ## Local wire and retention
 
 One NDJSON request per connection, with a method and params object. For example

@@ -339,12 +339,41 @@ fn own(id: &str, inc: &str) -> Result {
     let mut now = v.item("seat", id)?;
     ensure(identity(&r, &now), "owner fenced")?;
     if safe {
+        // Written only once setup has finished; the VM status of a failed
+        // setup reads the same as a later failure.
+        let booted = d.join("rust-trial.json").exists();
+        // The check stage is read-only, and passes once a reset has been
+        // approved, so its refusal means nothing was ever changed.
+        let refused = read(&d.join("diagnostic.json")).is_ok_and(|x| x["stage"] == "seat-refresh");
+        settle(&mut now, booted, refused);
         stopped(&mut now, result.is_ok())
     } else {
         now["phase"] = json!("uncertain")
     }
     v.put(&now)?;
     result
+}
+// A pending refresh ends when setup finishes, or when the check refuses and the
+// seat goes back to its profile. Any other failure may have left a part reset,
+// so the request stays and the next boot retries it.
+fn settle(row: &mut Value, booted: bool, refused: bool) {
+    if booted {
+        forget_refresh(row);
+    } else if refused {
+        abandon(row);
+    }
+}
+fn forget_refresh(row: &mut Value) -> Option<Value> {
+    row.as_object_mut().and_then(|r| r.remove("refresh"))
+}
+fn abandon(row: &mut Value) -> bool {
+    let Some(pending) = forget_refresh(row) else {
+        return false;
+    };
+    for k in ["profile_file", "profile_digest"] {
+        row[k] = pending["previous"][k].clone();
+    }
+    true
 }
 fn session(r: &Value) -> Result<Session> {
     Session::new(
@@ -443,7 +472,7 @@ pub(super) fn rpc_socket(id: &str, inc: &str) -> Result<PathBuf> {
 }
 pub fn command(args: &[&str]) -> Result {
     if let ["session" | "seat", op, ..] = args {
-        if !matches!(*op, "profile" | "up" | "recover" | "status" | "rotate-cred" | "switch" | "rm" | "diff" | "stop" | "rpc") {
+        if !matches!(*op, "profile" | "up" | "recover" | "status" | "rotate-cred" | "switch" | "refresh" | "rm" | "diff" | "stop" | "rpc") {
             ensure(!open()?.rpc_only(), "RPC-only venue refuses terminal operations")?;
         }
     }
@@ -479,7 +508,16 @@ pub fn command(args: &[&str]) -> Result {
             v.remove(&format!("seat-{id}"))?;
             return Ok(());
         }
-        ["seat", op @ ("up" | "rotate-cred" | "switch"), id, flags @ ..] => {
+        ["seat", "refresh", id, "--abandon"] => {
+            let v = open()?;
+            let (_, mut row) = current(&v, id)?;
+            ensure(row["phase"] == "stopped", "seat active or stop unconfirmed")?;
+            ensure(abandon(&mut row), "no refresh is pending")?;
+            v.put(&row)?;
+            println!("{row}");
+            return Ok(());
+        }
+        ["seat", op @ ("up" | "rotate-cred" | "switch" | "refresh"), id, flags @ ..] => {
             println!("{}", change(id, op, flags)?);
             return Ok(());
         }
@@ -708,11 +746,17 @@ pub(super) fn change(id: &str, op: &str, mut args: &[&str]) -> Result<Value> {
     let mut new = None;
     let mut mode = None;
     let mut cred = None;
+    let mut landed = None;
     while let [k, val, rest @ ..] = args {
         match *k {
-            "--config" if op == "switch" && new.is_none() => new = Some(read(Path::new(val))?),
-            "--mode" if mode.is_none() && matches!(*val, "rpc" | "pty") => mode = Some(*val),
-            "--cred" if cred.is_none() => cred = Some(*val),
+            "--config" if matches!(op, "switch" | "refresh") && new.is_none() => {
+                new = Some(read(Path::new(val))?)
+            }
+            "--landed" if op == "refresh" && landed.is_none() => landed = Some(*val),
+            "--mode" if op != "refresh" && mode.is_none() && matches!(*val, "rpc" | "pty") => {
+                mode = Some(*val)
+            }
+            "--cred" if op != "refresh" && cred.is_none() => cred = Some(*val),
             _ => return Err(io::Error::other("invalid binding flags")),
         }
         args = rest;
@@ -720,6 +764,7 @@ pub(super) fn change(id: &str, op: &str, mut args: &[&str]) -> Result<Value> {
     ensure(
         args.is_empty()
             && (op != "switch" || new.is_some())
+            && (op != "refresh" || (new.is_some() && landed.is_some()))
             && (op != "rotate-cred" || cred.is_some()),
         "missing binding",
     )?;
@@ -732,6 +777,43 @@ pub(super) fn change(id: &str, op: &str, mut args: &[&str]) -> Result<Value> {
         mode = Some("rpc");
     }
     let old = profile(&dir, &before)?;
+    // Every precondition comes before the first write. The lock keeps turns out
+    // from this diff to the stop; the guest repeats the check before it resets.
+    let mut _writer = None;
+    let mut pending = None;
+    let v = match (landed, new.as_ref()) {
+        (Some(expected), Some(o)) => {
+            ensure(before["phase"] == "running", "wake the seat before refresh")?;
+            refreshed(&old, o)?;
+            validate(o)?;
+            drop(v);
+            let d = runtime(&dir, &before)?;
+            _writer = Some(rpc_writer(&d)?);
+            ensure(
+                format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(diff(&d)?)) == expected,
+                "seat diff differs from the landed patch; nothing changed",
+            )?;
+            // A copy of the current profile to return to if the boot fails.
+            let file = random("profile")?;
+            save(&dir.join(&file), &old)?;
+            let digest = owner::digest(&mut owner::input(&dir.join(&file))?)?;
+            pending = Some(json!({"from":old["sourceSHA"],"landed":expected,
+                "previous":{"profile_file":file,"profile_digest":digest}}));
+            open()?
+        }
+        _ => v,
+    };
+    ensure(
+        op == "up" || before["phase"] != "stopped" || before.get("refresh").is_none(),
+        "a refresh is pending; seat up to finish it, or seat refresh NAME --abandon",
+    )?;
+    // Still recorded on a running seat only if the last caller died after boot.
+    if before["phase"] == "running" {
+        forget_refresh(&mut binding);
+    }
+    if let Some(p) = pending {
+        binding["refresh"] = p;
+    }
     if let Some(o) = new {
         validate(&o)?;
         for k in [
@@ -746,7 +828,10 @@ pub(super) fn change(id: &str, op: &str, mut args: &[&str]) -> Result<Value> {
             "imageRef",
             "imageDigest",
         ] {
-            ensure(o[k] == old[k], "incompatible seat base or source")?
+            ensure(
+                o[k] == old[k] || (op == "refresh" && matches!(k, "sourceSHA" | "sourceBundle")),
+                "incompatible seat base or source",
+            )?
         }
         let mut copy = o.clone();
         copy.as_object_mut().unwrap().remove("baseSealSHA256");
@@ -758,8 +843,10 @@ pub(super) fn change(id: &str, op: &str, mut args: &[&str]) -> Result<Value> {
         binding["profile_file"] = json!(file);
         binding["profile_digest"] = json!(owner::digest(&mut owner::input(&dir.join(&file))?)?);
         binding["agent"] = o["agent"].clone();
-        binding["credential"] = Value::Null;
-        binding["credential_digest"] = Value::Null;
+        if op != "refresh" {
+            binding["credential"] = Value::Null;
+            binding["credential_digest"] = Value::Null;
+        }
     }
     binding["mode"] = json!(mode.or_else(|| before["mode"].as_str()).unwrap_or("pty"));
     if let Some(c) = cred {
@@ -782,7 +869,39 @@ pub(super) fn change(id: &str, op: &str, mut args: &[&str]) -> Result<Value> {
             "prior stop or worker fence missing",
         )?;
     }
-    up(id, &before, binding)
+    let row = up(id, &before, binding)?;
+    // Setup is done. Drop the request now, so no later boot repeats its check
+    // against work done since.
+    let v = open()?;
+    let mut now = v.item("seat", id)?;
+    if complete(&mut now, &row) {
+        v.put(&now)?;
+    }
+    Ok(row)
+}
+// The lock was free since the boot, so a newer refresh may own the row by now.
+// Only the boot that just finished may drop its own request.
+fn complete(now: &mut Value, booted: &Value) -> bool {
+    identity(booted, now)
+        && now.get("refresh") == booted.get("refresh")
+        && forget_refresh(now).is_some()
+}
+// A refresh may move the source and nothing else.
+fn refreshed(old: &Value, new: &Value) -> Result {
+    let strip = |v: &Value| {
+        let mut v = v.clone();
+        if let Some(m) = v.as_object_mut() {
+            for k in ["sourceSHA", "sourceBundle"] {
+                m.remove(k);
+            }
+        }
+        v
+    };
+    ensure(
+        strip(old) == strip(new),
+        "refresh may change only sourceSHA and sourceBundle",
+    )?;
+    ensure(old["sourceSHA"] != new["sourceSHA"], "seat already at this source")
 }
 // Serialize both legacy RPC clients and managed turns on this incarnation.
 pub(super) fn rpc_writer(d: &Path) -> Result<File> {
@@ -897,4 +1016,49 @@ pub(super) fn recover(id: &str, inc: &str) -> Result<Value> {
     recovery::publish(&v, &mut row, &runtime, audit)?;
     stopped(&mut row, false);
     recovery::finish(&v, row)
+}
+
+#[test]
+fn refresh_moves_only_the_source() {
+    let old = json!({"agent":"agy","sourceSHA":"a","sourceBundle":"x","cpus":2});
+    let mut new = old.clone();
+    assert!(refreshed(&old, &new).is_err());
+    new["sourceSHA"] = json!("b");
+    new["sourceBundle"] = json!("y");
+    assert!(refreshed(&old, &new).is_ok());
+    new["cpus"] = json!(4);
+    assert!(refreshed(&old, &new).is_err());
+}
+
+#[test]
+fn a_late_caller_leaves_a_newer_refresh_pending() {
+    let booted = json!({"session":"s","environment":"seat-a","incarnation":"i-1",
+        "refresh":{"from":"a","landed":"x"}});
+    let mut same = booted.clone();
+    assert!(complete(&mut same, &booted));
+    assert!(same.get("refresh").is_none());
+    for (incarnation, from) in [("i-2", "b"), ("i-2", "a"), ("i-1", "b")] {
+        let mut newer = booted.clone();
+        newer["incarnation"] = json!(incarnation);
+        newer["refresh"]["from"] = json!(from);
+        let before = newer.clone();
+        assert!(!complete(&mut newer, &booted));
+        assert_eq!(newer, before);
+    }
+}
+
+#[test]
+fn only_a_refused_refresh_restores_the_profile() {
+    let pending = json!({"previous":{"profile_file":"old","profile_digest":"d0"}});
+    let row = json!({"profile_file":"new","profile_digest":"d1","refresh":pending});
+    for (booted, refused, file, held) in [
+        (true, false, "new", false),
+        (false, true, "old", false),
+        (false, false, "new", true),
+    ] {
+        let mut r = row.clone();
+        settle(&mut r, booted, refused);
+        assert_eq!(r["profile_file"], file);
+        assert_eq!(r.get("refresh").is_some(), held);
+    }
 }

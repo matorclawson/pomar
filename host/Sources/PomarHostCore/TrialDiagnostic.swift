@@ -32,7 +32,7 @@ final class TrialDiagnostic: Writer, @unchecked Sendable {
         else if text.contains("checksum") || text.contains("did not match") { detail = "digest" }
         else if text.contains("fatal:") { detail = "git" }
         else { detail = "failed" }
-        let allowed = ["share-check","ci-setup","ci-cancel","agent-setup","retained-prepare","trial-prepare","trial-ready","trial-stop"]
+        let allowed = ["share-check","ci-setup","ci-cancel","agent-setup","retained-prepare","seat-refresh","seat-refresh-apply","trial-prepare","trial-ready","trial-stop"]
         let name = allowed.contains(stage) ? stage : "trial-health"
         let record: [String: Any] = ["stage": name, "reason": reason, "exit": exit, "detail": detail]
         return (try? JSONSerialization.data(withJSONObject: record, options: [.sortedKeys])) ?? Data()

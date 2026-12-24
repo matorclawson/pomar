@@ -509,6 +509,8 @@ fn classified(d: &Path) -> Option<Value> {
             "ci-setup",
             "ci-cancel",
             "retained-prepare",
+            "seat-refresh",
+            "seat-refresh-apply",
             "agent-setup",
             "trial-prepare",
             "trial-ready",
@@ -635,6 +637,11 @@ pub fn drive(
         cfg["credentialID"] = row["credential"].clone();
         cfg["credentialDigest"] = row["credential_digest"].clone();
         cfg["diskInode"] = row["disk_inode"].clone();
+        // Only the ledger can ask for a refresh; no profile field can.
+        if let Some(r) = row.get("refresh") {
+            cfg["options"]["refreshFrom"] = r["from"].clone();
+            cfg["options"]["refreshLanded"] = r["landed"].clone();
+        }
     }
     let opts = &cfg["options"].clone();
     let inc = field(opts, "incarnation")?;
@@ -852,6 +859,12 @@ fn agy_profile_requires_numeric_components() {
         assert!(validate_profile(&o).is_err())
     }
     o["agentVersion"] = json!("1.5.32");
+    // A profile cannot ask for the destructive reset.
+    for k in ["refreshSource", "refreshFrom", "refreshLanded"] {
+        let mut asked = o.clone();
+        asked[k] = json!(true);
+        assert!(validate_profile(&asked).is_err());
+    }
     validate_profile(&o).unwrap();
     o["seatLaunch"] = json!({});
     assert!(validate_profile(&o).is_err());

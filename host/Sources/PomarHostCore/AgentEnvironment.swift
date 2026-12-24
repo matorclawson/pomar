@@ -26,6 +26,10 @@ public enum AgentEnvironment {
     }
     public struct Options: Codable, Sendable {
         public var mounts: [DirectoryMount]? = nil
+        /// Set only from the ledger by `seat refresh`: move the retained
+        /// checkout from refreshFrom to sourceSHA if its diff is still refreshLanded.
+        public var refreshFrom: String? = nil
+        public var refreshLanded: String? = nil
         /// "full" makes a guest flush reach media (F_FULLFSYNC) on the rootfs disk; nil keeps fsync.
         public var diskSync: String? = nil
         public var requireRetainedDisk: Bool? = nil
@@ -167,6 +171,8 @@ public enum AgentEnvironment {
 
     static func validVM(_ o: Options, trial: Bool, retained: Bool = false) -> Bool {
         guard retained || (o.mounts ?? []).isEmpty else { return false }
+        let hex = { (s: String?, n: Int) in s.map { $0.utf8.count == n && $0.allSatisfy { "0123456789abcdef".contains($0) } } ?? false }
+        guard (o.refreshFrom == nil && o.refreshLanded == nil) || (retained && hex(o.refreshFrom, 40) && hex(o.refreshLanded, 64)) else { return false }
         guard o.diskSync == nil || (retained && o.diskSync == "full") else { return false }
         let diskDir = retained ? (o.directory as NSString).deletingLastPathComponent : o.directory
         if retained && (trial || o.requireRetainedDisk != true || o.directory != diskDir + "/" + o.incarnation) { return false }
@@ -279,6 +285,79 @@ public enum AgentEnvironment {
         rm -f /pomar/guestd /pomar/launch /pomar/source.bundle /pomar/codex-package.tar.gz
         rm -rf /pomar/outputs/.pomar-stage
         """
+    // Both scripts run on a fresh boot, before any agent process, so what the
+    // check sees is what the apply resets. The check changes nothing: HEAD is the
+    // old or new source and the seat diff is the one already landed. The apply
+    // records that approval before its first mutation, so a retry after a cut at
+    // any step finishes it. Git runs as the job user: the repository and its
+    // configuration are agent-controlled. Ignored files are not part of a seat
+    // diff: only the files untracked under the old ignore rules are removed, and
+    // the check refuses a source that would overwrite an ignored one. `root` and
+    // `asJob` let tests run these on the host.
+    static let asJobUser = "setpriv --reuid=1000 --regid=1000 --clear-groups env HOME=/pomar/job"
+
+    static func refreshCheck(from: String, to: String, landed: String, launcherSHA256: String,
+                             root: String = "", asJob: String = asJobUser) -> String {
+        let state = root + "/var/lib/pomar-agent", stage = root + "/pomar/outputs/.pomar-stage"
+        return """
+            set -eu
+            head=$(\(asJob) git -C \(root)/work -c core.fsmonitor=false rev-parse HEAD)
+            if [ "$(cat \(state)/refreshed-source 2>/dev/null)" = \(to) ] && [ "$head" = \(to) ]; then exit 0; fi
+            [ "$head" = \(from) ] || [ "$head" = \(to) ]
+            if [ "$(cat \(state)/refresh-approved 2>/dev/null)" = "\(from) \(to) \(landed)" ]; then exit 0; fi
+            echo '\(launcherSHA256)  \(root)/pomar/launch' | sha256sum -c - >/dev/null
+            rm -rf \(stage)
+            mkdir -p \(root)/pomar/outputs
+            mkdir -m 0700 \(stage)
+            \(root)/pomar/launch --diff patch-0000000000000000
+            echo '\(landed)  \(stage)/patch-0000000000000000' | sha256sum -c - >/dev/null
+            rm -rf \(stage)
+            bundle=\(root)/var/tmp/pomar-refresh.bundle lists=$(mktemp -d)
+            rm -f $bundle; install -m 0444 \(root)/pomar/source.bundle $bundle
+            git="\(asJob) git -C \(root)/work -c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.quotePath=false"
+            # The new source is read in a scratch repository, not the retained one.
+            look=$(\(asJob) mktemp -d)
+            \(asJob) git init -q --bare $look
+            \(asJob) git -C $look fetch -q $bundle 'refs/heads/*:refs/heads/*'
+            \(asJob) git -C $look -c core.quotePath=false ls-tree -r --name-only \(to) > $lists/target
+            $git ls-files -o -i --exclude-standard > $lists/ignored
+            awk 'FNR == 1 { f++ }
+                f == 1 { t[$0] = 1; n = split($0, a, "/"); p = ""; for (i = 1; i < n; i++) { p = p (i > 1 ? "/" : "") a[i]; d[p] = 1 } next }
+                { s = $0; sub("/$", "", s); if ((s in t) || (s in d)) exit 1
+                  n = split(s, a, "/"); p = ""; for (i = 1; i < n; i++) { p = p (i > 1 ? "/" : "") a[i]; if (p in t) exit 1 } }' $lists/target $lists/ignored
+            \(asJob) rm -rf $look
+            rm -rf $lists $bundle
+            """
+    }
+
+    static func refreshApply(from: String, to: String, landed: String,
+                             root: String = "", asJob: String = asJobUser) -> [String] {
+        let state = root + "/var/lib/pomar-agent", bundle = root + "/var/tmp/pomar-refresh.bundle"
+        let git = "\(asJob) git -C \(root)/work -c core.hooksPath=/dev/null -c core.fsmonitor=false"
+        let list = state + "/refresh-untracked-\(to)-\(landed)"
+        return [
+            "set -eu",
+            "if [ \"$(cat \(state)/refreshed-source 2>/dev/null)\" = \(to) ] && [ \"$(\(git) rev-parse HEAD)\" = \(to) ]; then rm -f \(state)/refresh-approved; exit 0; fi",
+            "echo '\(from) \(to) \(landed)' > \(state)/refresh-approved; sync",
+            // Taken once, under the old ignore rules, before anything changes.
+            "if [ ! -f \(list) ]; then \(git) ls-files -o --exclude-standard -z > \(list).part; mv \(list).part \(list); sync; fi",
+            // A boot lost inside a git command leaves its lock. No agent process
+            // has started on this one, so these have no live owner. Only the
+            // locks git takes here; other files in the agent's .git stay.
+            "\(asJob) rm -f " + ["index", "HEAD", "ORIG_HEAD", "packed-refs", "shallow"]
+                .map { "\(root)/work/.git/\($0).lock" }.joined(separator: " "),
+            "\(asJob) find \(root)/work/.git/refs -type f -name '*.lock' -delete",
+            "rm -f \(bundle); install -m 0444 \(root)/pomar/source.bundle \(bundle)",
+            "\(git) fetch -q --tags \(bundle) 'refs/heads/*:refs/remotes/origin/*'",
+            "\(git) reset -q --hard \(to)",
+            "cd \(root)/work; \(asJob) xargs -0 sh -c 'for f; do git --literal-pathspecs -c core.fsmonitor=false ls-files --error-unmatch -- \"$f\" >/dev/null 2>&1 || rm -rf -- \"$f\"; done' sh < \(list)",
+            "\(git) -c advice.detachedHead=false checkout -q --detach \(to)",
+            "test \"$(\(git) rev-parse HEAD)\" = \(to)",
+            "rm -f \(bundle)",
+            "echo \(to) > \(state)/refreshed-source; sync",
+            "rm -f \(state)/refresh-approved \(list)",
+        ]
+    }
     static func installOnce(_ install: String) -> String {
         "set -eu; if [ ! -f /var/lib/pomar-agent/seat-installed ]; then\n" + install
             + "\ntouch /var/lib/pomar-agent/seat-installed; fi; test -d /work; test -d /pomar/job"
@@ -390,6 +469,13 @@ public enum AgentEnvironment {
                 try await container.copyIn(from: URL(fileURLWithPath: o.sourceBundle), to: URL(fileURLWithPath: "/pomar/source.bundle"), mode: 0o600)
                 let install = setupCommand(sourceSHA: o.sourceSHA, agent: o.agent ?? "codex")[2]
                 try await trial.command(container, "agent-setup", trial.disposable ? install : Self.installVendor(install, agent: o.agent ?? "codex", digest: o.codexArchiveSHA256), timeout: 180)
+                if let from = o.refreshFrom, let landed = o.refreshLanded {
+                    // The guest diff runs before any agent process exists.
+                    try await container.copyIn(from: URL(fileURLWithPath: trial.launcher), to: URL(fileURLWithPath: "/pomar/launch"), mode: 0o700)
+                    // Stage names tell the owner whether anything can have changed.
+                    try await trial.command(container, "seat-refresh", Self.refreshCheck(from: from, to: o.sourceSHA, landed: landed, launcherSHA256: trial.launcherSHA256), timeout: 180)
+                    try await trial.command(container, "seat-refresh-apply", Self.refreshApply(from: from, to: o.sourceSHA, landed: landed).joined(separator: "\n"), timeout: 180)
+                }
                 times["guest_setup"] = RustTrial.now() - setupStart
                 let readyStart = RustTrial.now()
                 let broker = try await trial.start(container)
