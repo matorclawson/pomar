@@ -156,7 +156,7 @@ dependencies = [
 
 [[package]]
 name = "pomar-cli"
-version = "0.1.0"
+version = "0.1.0-rc.3"
 dependencies = [
  "libc",
  "pomar-capacity",

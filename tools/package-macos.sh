@@ -45,6 +45,8 @@ for f in pomar pomar-host guestd launch; do
     grep -Fqx "$(hash "$kit/$f")  $f" "$kit/trial.sha256"
 done
 [[ $("$kit/pomar" version) == *" slice19" ]]
+read -r _ semver _ <<<"$("$kit/pomar" version)"
+[[ $semver =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]]
 mkdir "$out"
 dest="$out/$name"
 mkdir "$dest"
@@ -100,12 +102,12 @@ if ((app)); then
     cp -R "$dest" "$bundle/Contents/Resources/kit"
     check_attribution "$bundle/Contents/Resources/kit"
     xcrun swiftc -parse-as-library -O -target arm64-apple-macosx26.0 tools/PomarApp.swift -o "$bundle/Contents/MacOS/Pomar"
-    python3 - "$bundle/Contents/Info.plist" <<'PY'
+    python3 - "$bundle/Contents/Info.plist" "$semver" <<'PY'
 import plistlib,sys
 with open(sys.argv[1],"xb") as f:
     plistlib.dump(dict(CFBundleExecutable="Pomar",CFBundleName="Pomar",CFBundlePackageType="APPL",
-        CFBundleIdentifier="io.github.rodriveracom.pomar",CFBundleShortVersionString="0.1.0",
-        CFBundleVersion="19",LSMinimumSystemVersion="26.0"),f)
+        CFBundleIdentifier="io.github.rodriveracom.pomar",CFBundleShortVersionString=sys.argv[2].split("-")[0],
+        CFBundleVersion="20",PomarVersion=sys.argv[2],LSMinimumSystemVersion="26.0"),f)
 PY
     sign "$bundle" "$id"
     (cd "$bundle/Contents/Resources/kit" && shasum -a 256 -c SHA256SUMS >/dev/null)
@@ -131,7 +133,7 @@ class Pomar < Formula
   desc "Local isolated agent seats and disposable CI"
   homepage "https://github.com/rodriveracom/pomar"
   url "${POMAR_RELEASE_URL%/}/$name.zip"
-  version "0.1.0-slice19"
+  version "$semver"
   sha256 "$(hash "$archive")"
   depends_on arch: :arm64
   depends_on macos: :tahoe

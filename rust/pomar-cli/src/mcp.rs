@@ -307,7 +307,7 @@ fn respond(q: &Value, state: &mut u8) -> Option<Value> {
                 Some(v @ ("2024-11-05" | "2025-03-26" | "2025-11-25")) => v,
                 _ => VERSION,
             };
-            json!({"protocolVersion":version,"capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"pomar","version":"0.1.0-slice19"}})
+            json!({"protocolVersion":version,"capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"pomar","version":env!("CARGO_PKG_VERSION")}})
         }
         "ping" => json!({}),
         _ if *state != 2 => return err(-32002, "Initialize first"),
