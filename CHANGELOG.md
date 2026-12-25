@@ -2,7 +2,7 @@
 
 ## v0.1.0-rc.2 · Source preview
 
-Covers Slices 21 to 40 on top of the Slice 19 cutover. Source preview only: signed macOS binaries are not published, and native Claude and Codex seat qualification is pending.
+Covers Slices 20 to 30 and PRs #233-#252 on top of the Slice 19 cutover. Source preview only: signed macOS binaries are not published, and native Claude and Codex seat qualification is pending.
 
 ### Added
 - `pomar turn reply` answers an active agent turn (#237).
@@ -11,7 +11,7 @@ Covers Slices 21 to 40 on top of the Slice 19 cutover. Source preview only: sign
 - `pomar acp-bridge` for ACP clients (#240), with a Claude stream-json adapter (#248).
 - `pomar integrate` generators for NanoClaw, and release staging (#241).
 - Opt-in `disk_sync: full` for retained seats (#243). Disposable CI refuses it (#244).
-- `pomar mail-bridge`, one mailbox message per seat turn (#245), governed by a written permission policy (#250), with `--allow-dirty` to continue on unlanded changes (#251).
+- `pomar mail-bridge`, one mailbox message per seat turn (#245), governed by a written permission policy (#250), with `--allow-dirty` to continue on unlanded changes (#251) (experimental; scheduled to move to openagentinbox before v0.1.0).
 - `pomar seat refresh` moves a retained seat to a landed source. It discards uncommitted and untracked changes (#247).
 - Retained seat recovery, persistent serving and turns, harness management and host verification (#235).
 
