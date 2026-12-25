@@ -1,0 +1,38 @@
+[
+  {
+    "id": "one-gib",
+    "gib": 1,
+    "code": "ok",
+    "bytes": 1073741824
+  },
+  {
+    "id": "largest-representable",
+    "gib": 8589934591,
+    "code": "ok",
+    "bytes": 9223372035781033984
+  },
+  {
+    "id": "first-signed-overflow",
+    "gib": 8589934592,
+    "code": "budget_gib_overflow",
+    "bytes": null
+  },
+  {
+    "id": "would-wrap-to-zero",
+    "gib": 17179869184,
+    "code": "budget_gib_overflow",
+    "bytes": null
+  },
+  {
+    "id": "would-wrap-to-one-gib",
+    "gib": 17179869185,
+    "code": "budget_gib_overflow",
+    "bytes": null
+  },
+  {
+    "id": "max-signed-input",
+    "gib": 9223372036854775807,
+    "code": "budget_gib_overflow",
+    "bytes": null
+  }
+]
