@@ -17,7 +17,7 @@ Covers Slices 21 to 40 on top of the Slice 19 cutover. Source preview only: sign
 
 ### Changed
 - Guest health failures name the failed check (#246).
-- Claude seats start with `--permission-prompt-tool stdio`, so tool use asks the client first (#248).
+- RPC Claude seats start with `--permission-prompt-tool stdio`, so tool use asks the client first (#248).
 - Directory shares refuse Hetzner and Cloudflare credential directories and `.wrangler` (#252).
 
 ### Fixed
