@@ -5,7 +5,7 @@ Includes workspace, transitive, build and target-specific entries. A lock entry 
 
 ## Input SHA-256
 
-- `rust/Cargo.lock`  `5df836f00d1cb29368dccdcb9b5e234d45b3c1d33d300a7dbcaf9cf57e621400`
+- `rust/Cargo.lock`  `938119eda93585d1791acb670be16a9954beefcddb6a3561fe86326441662db8`
 - `host/Package.resolved`  `08e114af14977e697e63ba4dfb000d779d5d0f94613923ad2fa156c5f32c03c9`
 - `CARGO-LICENSES.tsv`  `d3f9a66fa6192ac0152fe273896c72c1496de70c6ad63056b716aeec145a3615`
 - `SWIFTPM-LICENSES.tsv`  `226a516f69b2b39413c89cc1c35dd21067a8c4a638b9b785c377d55fe42d4ed6`
@@ -34,7 +34,7 @@ Includes workspace, transitive, build and target-specific entries. A lock entry 
 | [once_cell](https://docs.rs/crate/once_cell/1.21.4/source/) | 1.21.4 | MIT OR Apache-2.0 | `9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50` |
 | [percent-encoding](https://docs.rs/crate/percent-encoding/2.3.2/source/) | 2.3.2 | MIT OR Apache-2.0 | `9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220` |
 | [pomar-capacity](rust/pomar-capacity/Cargo.toml) | 0.1.0 | MIT (workspace) | `rust/pomar-capacity` |
-| [pomar-cli](rust/pomar-cli/Cargo.toml) | 0.1.0 | MIT (workspace) | `rust/pomar-cli` |
+| [pomar-cli](rust/pomar-cli/Cargo.toml) | 0.1.0-rc.3 | MIT (workspace) | `rust/pomar-cli` |
 | [pomar-contract](rust/pomar-contract/Cargo.toml) | 0.1.0 | MIT (workspace) | `rust/pomar-contract` |
 | [pomar-frame](rust/pomar-frame/Cargo.toml) | 0.1.0 | MIT (workspace) | `rust/pomar-frame` |
 | [pomar-guest](rust/pomar-guest/Cargo.toml) | 0.1.0 | MIT (workspace) | `rust/pomar-guest` |
