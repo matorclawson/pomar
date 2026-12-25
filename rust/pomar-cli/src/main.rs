@@ -8,7 +8,6 @@ mod ci;
 mod control;
 mod images;
 mod live;
-mod mail_bridge;
 mod mcp;
 mod owner;
 mod persistent;
@@ -108,13 +107,12 @@ fn dispatch() -> Result {
         ["harness", rest @ ..] => vendor::command(rest)?,
         ["integrate", rest @ ..] => integrate::command(rest)?,
         ["acp-bridge", rest @ ..] => control::acp::command(rest)?,
-        ["mail-bridge", rest @ ..] => mail_bridge::command(rest)?,
         ["mcp"] => mcp::serve()?,
         [] | ["help"] | ["--help"] => println!("{}", include_str!("usage.txt")),
         ["version"] | ["--version"] => println!("pomar {} slice19", env!("CARGO_PKG_VERSION")),
         ["help", "-json"] => println!(
             "{}",
-            json!({"distribution":distribution(),"contracts":contracts(),"rpc_only":{"init":"--rpc-only","default":false,"mode":"rpc","tool":"pomar_rpc_call","timeout_ms":[1,120000],"max_line_bytes":262144},"actor":"rust-seat","commands":["check-root","seal","trial","live","status","probe","attach","stop","receipt"],"ci":["run","jobs","logs","wait","attempt start|list|get|progress|wait|stop|recover|rm|log|pins|artifact-set|output|result|signing-key","result verify"],"headless":["mcp","cred put|ls|rm","session state|rpc|rpc-call","seat rotate-cred|switch|diff|rm"],"persistent":["seats","seat profile","seat up","seat status","seat attach","seat stop","seat recover NAME --incarnation INC","session ls|show|screen|scrollback|health|send|paste|stop|attach"],"turn_reply":{"method":"turn.reply","expect_seq":"optional exact match","max_frames":16,"max_line_bytes":rpc_call::MAX_LINE,"max_input_bytes":1048576},"integrate":{"targets":["openclaw","hermes","nanoclaw"],"required":["--seat","--venue"],"nanoclaw_required":["--state-dir"],"optional":["--agent","--cred","--pomar-bin","--out"]},"acp_bridge":{"transport":"stdio","work_policy":"verify-clean","max_line_bytes":rpc_call::MAX_LINE,"rpc_only":true},"control":["acp-bridge","mail-bridge","serve","daemon status|stop","turn start|reply|stream|wait|status|list|cancel","events","seat wake|park|hibernate"],"harness":["sync","resolve","fetch","verify","profile"],"manifest":{"schema":"pomar.manifest/v1","tiers":["airgapped","restricted","balanced"]},"host_commands":["plan -f FILE [--json]","apply -f FILE [--json]","verify host","venue init","venue status","venue classify","volume create","volume rm","status","doctor","health","attempt capacity","image check","image load","base build"],"protocol":"pomar-terminal/v2"})
+            json!({"distribution":distribution(),"contracts":contracts(),"rpc_only":{"init":"--rpc-only","default":false,"mode":"rpc","tool":"pomar_rpc_call","timeout_ms":[1,120000],"max_line_bytes":262144},"actor":"rust-seat","commands":["check-root","seal","trial","live","status","probe","attach","stop","receipt"],"ci":["run","jobs","logs","wait","attempt start|list|get|progress|wait|stop|recover|rm|log|pins|artifact-set|output|result|signing-key","result verify"],"headless":["mcp","cred put|ls|rm","session state|rpc|rpc-call","seat rotate-cred|switch|diff|rm"],"persistent":["seats","seat profile","seat up","seat status","seat attach","seat stop","seat recover NAME --incarnation INC","session ls|show|screen|scrollback|health|send|paste|stop|attach"],"turn_reply":{"method":"turn.reply","expect_seq":"optional exact match","max_frames":16,"max_line_bytes":rpc_call::MAX_LINE,"max_input_bytes":1048576},"integrate":{"targets":["openclaw","hermes","nanoclaw"],"required":["--seat","--venue"],"nanoclaw_required":["--state-dir"],"optional":["--agent","--cred","--pomar-bin","--out"]},"acp_bridge":{"transport":"stdio","work_policy":"verify-clean","max_line_bytes":rpc_call::MAX_LINE,"rpc_only":true},"control":["acp-bridge","serve","daemon status|stop","turn start|reply|stream|wait|status|list|cancel","events","seat wake|park|hibernate"],"harness":["sync","resolve","fetch","verify","profile"],"manifest":{"schema":"pomar.manifest/v1","tiers":["airgapped","restricted","balanced"]},"host_commands":["plan -f FILE [--json]","apply -f FILE [--json]","verify host","venue init","venue status","venue classify","volume create","volume rm","status","doctor","health","attempt capacity","image check","image load","base build"],"protocol":"pomar-terminal/v2"})
         ),
         ["seat", op, "-actor", "rust-seat", rest @ ..] => match (*op, rest) {
             ("check-root", ["--scratch-root", d]) => owner::empty(Path::new(d))?,

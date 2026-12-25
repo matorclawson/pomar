@@ -105,4 +105,3 @@ pomar seat refresh NAME --config FILE --landed PATCH_SHA256
 pomar seat refresh NAME --abandon   (give up a held refresh on a stopped seat)
 
 Deliver mailbox messages to a seat as turns (see docs/acp-bridge.md)
-pomar mail-bridge --mailbox NAME --seat SEAT --venue DIR --allow-sender NAME --subject-prefix TEXT --since SEQ --state FILE --out DIR [--cred ID] [--once] [--policy FILE] [--allow-dirty] [--reconcile MESSAGE_ID [--without-diff]]
