@@ -154,6 +154,16 @@ aliases via symlinks, hard-linked files, special files and device crossings.
 Each scan is limited to 100,000 entries and 64 directory levels. Check the
 whole tree for other secrets before sharing. Use a separate export directory.
 
+Credential locations include `.ssh`, `.gnupg`, `.aws`, `.kube`, `.docker`, the
+`gcloud`, `gh` and `hcloud` directories under `.config`, `.cloudflare`,
+`.cloudflared` and `.wrangler`, among others. This is a check on path names, at
+any depth: a key copied to an ordinary file name is not detected.
+
+Guests get no host SSH or cloud provider credentials. The intended route for
+remote tests and deploys is a job lease from Nonlinear with access brokered by
+OpenPassword, so that the guest holds no host name, user name or key. Pomar
+does not implement that route yet.
+
 Read-only is the default. Explicit rw grants the guest direct access to
 modify host data, subject to filesystem permissions. A writable Git tree
 requires allow_git_write true on the mount. Existing .git/hooks always
