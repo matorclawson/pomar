@@ -1,5 +1,10 @@
 # Pomar changes
 
+## Unreleased
+
+### Removed
+- `pomar mail-bridge`. The bridge is maintained in OpenAgentInbox and drives `pomar acp-bridge`. Claims held by the built-in bridge are not read there: resolve them and stop it before upgrading.
+
 ## v0.1.0-rc.2 · Source preview
 
 Covers Slices 20 to 30 and PRs #233-#252 on top of the Slice 19 cutover. Source preview only: signed macOS binaries are not published, and native Claude and Codex seat qualification is pending.
