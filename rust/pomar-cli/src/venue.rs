@@ -56,9 +56,31 @@ fn venue_id(s: &str) -> bool {
         hex.len() == 16 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
     })
 }
-/// Where `identify` writes before renaming. Accounting skips it, so a file an
-/// interrupted run leaves there blocks nothing and nothing has to be deleted.
+/// Where `identify` writes before renaming. What an interrupted run can leave
+/// there blocks nothing, so nothing has to be deleted.
 const IDENTIFY: &str = ".identify";
+const LEFTOVERS: usize = 16;
+const LEFTOVER_BYTES: u64 = 4096;
+/// The entries in `identify`'s directory that accounting cannot pass over: all
+/// but a few small regular files under the names it writes.
+fn strays(dir: &Path) -> Result<u64> {
+    let (mut left, mut strays) = (0usize, 0u64);
+    for entry in dir.read_dir()? {
+        let entry = entry?;
+        let named = entry
+            .file_name()
+            .to_str()
+            .and_then(|n| n.strip_prefix("policy-"))
+            .is_some_and(|hex| venue_id(&format!("v-{hex}")));
+        // Neither call follows a symlink.
+        if named && entry.file_type()?.is_file() && entry.metadata()?.len() <= LEFTOVER_BYTES {
+            left += 1;
+        } else {
+            strays += 1;
+        }
+    }
+    Ok(strays + left.saturating_sub(LEFTOVERS) as u64)
+}
 const DIRS: [&str; 4] = ["volumes", "images", "bases", "ledger"];
 const POLICY: &str = "venue.json";
 pub struct Venue {
@@ -255,7 +277,12 @@ impl Venue {
             let e = e?;
             let n = e.file_name();
             let n = n.to_string_lossy();
-            if n == ".control" || n == ".profiles" || n == IDENTIFY {
+            if n == IDENTIFY {
+                owner::private(&e.path())?;
+                issues += strays(&e.path())?;
+                continue;
+            }
+            if n == ".control" || n == ".profiles" {
                 owner::private(&e.path())?;
                 continue;
             }
@@ -754,7 +781,33 @@ mod tests {
         // The interrupted run's file does not keep the venue from admitting work.
         assert_eq!(Venue::open(&root)?.report()?["unaccounted"], 0);
         Venue::open(&root)?.admit(0, 0, 0)?;
-        fs::remove_file(left)?;
+        // Anything an interrupted run could not have left is counted and kept.
+        let unaccounted = || -> Result<Value> {
+            Ok(Venue::open(&root)?.report()?["unaccounted"].clone())
+        };
+        let dir = root.join(IDENTIFY);
+        let large = dir.join("policy-1111111111111111");
+        fs::write(&large, vec![0; LEFTOVER_BYTES as usize + 1])?;
+        let named = dir.join("notes");
+        fs::write(&named, b"x")?;
+        let nested = dir.join("policy-2222222222222222");
+        owner::mkdir(&nested)?;
+        let link = dir.join("policy-3333333333333333");
+        std::os::unix::fs::symlink(&named, &link)?;
+        assert_eq!(unaccounted()?, 4);
+        assert!(Venue::open(&root)?.admit(0, 0, 0).is_err());
+        for path in [&large, &named, &link] {
+            assert!(path.symlink_metadata().is_ok());
+            fs::remove_file(path)?;
+        }
+        fs::remove_dir(nested)?;
+        for i in 0..LEFTOVERS {
+            fs::write(dir.join(format!("policy-{i:016x}")), b"")?;
+        }
+        assert_eq!(unaccounted()?, 0);
+        fs::write(dir.join(format!("policy-{LEFTOVERS:016x}")), b"")?;
+        assert_eq!(unaccounted()?, 1);
+        fs::remove_dir_all(dir)?;
         let given = Venue::open(&root)?.report()?["venue_id"].clone();
         assert!(given.is_string() && given != id);
         // A sync that fails after the rename is made good by the retry.
