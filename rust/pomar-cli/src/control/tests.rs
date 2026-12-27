@@ -351,16 +351,17 @@ fn incident_outlives_a_restart(h: &Arc<Hub>) -> Result {
         "incarnation":running["incarnation"],"turn":running["turn_id"]});
     // While it runs, the saved frame is not in the record: no snapshot.
     assert_eq!(call(h, "turn.incident", scope.clone())?["error"], "unavailable");
-    let restarted = hub(h.home.clone());
-    restarted.restore(&seats()?)?;
-    // As if the ending had reached the journal just before the daemon died.
-    let path = restarted.journal(&running)?;
-    let mut journal = fs::read(&path)?;
-    journal.extend_from_slice(b"{\"seq\":3,\"direction\":\"in\",\"data\":{\"id\":1,\"result\":{}}}\n");
-    fs::write(&path, journal)?;
-    for reader in [&restarted, &hub(h.home.clone())] {
-        reader.restore(&seats()?)?;
-        let answer = call(reader, "turn.incident", scope.clone())?;
+    // The ending reaches the journal and is synced while the index still says
+    // running: the state a daemon dying there leaves behind.
+    let mut journal = File::options().append(true).open(h.journal(&running)?)?;
+    journal.write_all(b"{\"seq\":3,\"direction\":\"in\",\"data\":{\"id\":1,\"result\":{}}}\n")?;
+    journal.sync_all()?;
+    let index = fs::read_to_string(h.home.join("index"))?;
+    assert!(index.contains("\"running\""));
+    for _ in 0..2 {
+        let restarted = hub(h.home.clone());
+        restarted.restore(&seats()?)?;
+        let answer = call(&restarted, "turn.incident", scope.clone())?;
         assert_eq!(answer["error"], "unavailable", "{answer}");
     }
     drop(peer);
