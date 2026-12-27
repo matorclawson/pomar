@@ -237,15 +237,9 @@ impl Hub {
                 if active(&s.turns[i]) {
                     let t = &mut s.turns[i];
                     // A torn tail is never replayed as a frame.
-                    let frames = self.saved_frames(t);
-                    if let Some(facts) = t.get_mut(incident::FACTS).and_then(Value::as_array_mut) {
-                        match frames {
-                            Ok(saved) => facts.extend(saved),
-                            Err(_) => {
-                                t.as_object_mut().unwrap().remove(incident::FACTS);
-                            }
-                        }
-                    }
+                    // Its journal may hold an ending the daemon died before
+                    // recording, so the history is incomplete.
+                    t.as_object_mut().unwrap().remove(incident::FACTS);
                     if let Ok(f) = self.journal(t).and_then(|path| owner::input(&path)) {
                         let mut data = Vec::new();
                         f.take(wire::LIMIT as u64).read_to_end(&mut data)?;

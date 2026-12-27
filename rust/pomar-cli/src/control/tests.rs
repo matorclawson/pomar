@@ -339,7 +339,8 @@ fn incident_outlives_a_restart(h: &Arc<Hub>) -> Result {
         }
         h.state.lock().unwrap().blocked.clear();
     }
-    // A restart that interrupts a turn keeps the frames it had saved.
+    // A daemon that dies between saving a turn's ending and recording it cannot
+    // tell what it missed: the interrupted turn is unavailable.
     let (query, mut peer) = admitted(h)?;
     write_line(peer.get_mut(), &json!({"method":"progress"}))?;
     let mut stream = request(h, "turn.subscribe", query.clone())?;
@@ -352,9 +353,16 @@ fn incident_outlives_a_restart(h: &Arc<Hub>) -> Result {
     assert_eq!(call(h, "turn.incident", scope.clone())?["error"], "unavailable");
     let restarted = hub(h.home.clone());
     restarted.restore(&seats()?)?;
-    let seen = call(&restarted, "turn.incident", scope)?;
-    assert_eq!(seen["cursor"], 2, "{seen}");
-    assert_eq!(seen["events"][1]["frame"], 2, "{seen}");
+    // As if the ending had reached the journal just before the daemon died.
+    let path = restarted.journal(&running)?;
+    let mut journal = fs::read(&path)?;
+    journal.extend_from_slice(b"{\"seq\":3,\"direction\":\"in\",\"data\":{\"id\":1,\"result\":{}}}\n");
+    fs::write(&path, journal)?;
+    for reader in [&restarted, &hub(h.home.clone())] {
+        reader.restore(&seats()?)?;
+        let answer = call(reader, "turn.incident", scope.clone())?;
+        assert_eq!(answer["error"], "unavailable", "{answer}");
+    }
     drop(peer);
     call(h, "turn.wait", query)?;
     h.state.lock().unwrap().blocked.clear();
