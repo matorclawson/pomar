@@ -56,7 +56,7 @@ cp README.md LICENSE NOTICE DEPS.md THIRD-PARTY.md CARGO-LICENSES.tsv SWIFTPM-LI
 check_attribution "$dest"
 find "$dest" -type d -name __pycache__ -prune -exec rm -rf {} +
 sign(){ sh tools/release-signature.sh "$mode" "$@"; }
-id=io.github.rodriveracom.pomar
+id=ac.zeo.pomar
 team_id=""
 if [[ $mode == unsigned ]]; then
     sign "$dest/pomar"
@@ -106,7 +106,7 @@ if ((app)); then
 import plistlib,sys
 with open(sys.argv[1],"xb") as f:
     plistlib.dump(dict(CFBundleExecutable="Pomar",CFBundleName="Pomar",CFBundlePackageType="APPL",
-        CFBundleIdentifier="io.github.rodriveracom.pomar",CFBundleShortVersionString=sys.argv[2].split("-")[0],
+        CFBundleIdentifier="ac.zeo.pomar",CFBundleShortVersionString=sys.argv[2].split("-")[0],
         CFBundleVersion="20",PomarVersion=sys.argv[2],LSMinimumSystemVersion="26.0"),f)
 PY
     sign "$bundle" "$id"

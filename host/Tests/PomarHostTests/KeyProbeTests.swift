@@ -26,7 +26,7 @@ import Testing
     let second = UUID().uuidString
     let query = KeyProbe.keychainQuery(account: first)
     #expect((query[kSecClass as String] as? String) == (kSecClassGenericPassword as String))
-    #expect((query[kSecAttrService as String] as? String) == "io.github.rodriveracom.pomar.key-probe")
+    #expect((query[kSecAttrService as String] as? String) == "ac.zeo.pomar.key-probe")
     #expect((query[kSecAttrAccount as String] as? String) == first)
     #expect((KeyProbe.keychainQuery(account: second)[kSecAttrAccount as String] as? String) == second)
 }
