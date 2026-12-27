@@ -130,6 +130,101 @@ fn call(h: &Arc<Hub>, method: &str, p: Value) -> Result<Value> {
     next(&mut request(h, method, p)?)
 }
 
+const SENTINEL: &str = "PRIVATE-SENTINEL";
+/// Starts a turn on the `test` seat through admission and the worker, and
+/// returns it once the request has reached the returned peer.
+fn admitted(h: &Arc<Hub>) -> Result<(Value, BufReader<UnixStream>)> {
+    let (local, peer) = UnixStream::pair()?;
+    peer.set_read_timeout(Some(Duration::from_secs(3)))?;
+    let mut peer = BufReader::new(peer);
+    *h.test_rpc.lock().unwrap() = Some(local);
+    let turn = call(
+        h,
+        "turn.start",
+        json!({"seat":"test","payload":{"id":1,"method":"ask"}}),
+    )?;
+    assert_eq!(turn["status"], "running", "{turn}");
+    assert_eq!(next(&mut peer)?["method"], "ask");
+    Ok((json!({"turn_id":turn["turn_id"]}), peer))
+}
+/// A reconnecting watcher, status and wait must report the same failure, the
+/// incarnation must stay refused, and no structured receipt may carry output.
+fn assert_failed(h: &Arc<Hub>, query: &Value, reason: &str, seq: u64) -> Result {
+    let mut stream = request(h, "turn.subscribe", query.clone())?;
+    let mut terminal = loop {
+        let frame = next(&mut stream)?;
+        if frame["event"] != "turn.delta" {
+            break frame;
+        }
+    };
+    assert_eq!(terminal["event"], "turn.failed", "{terminal}");
+    assert_eq!(terminal["reason"], reason, "{terminal}");
+    assert_eq!(terminal["seq"], seq, "{terminal}");
+    assert!(terminal.get("teardown").is_none(), "{terminal}");
+    assert!(!terminal.to_string().contains(SENTINEL));
+    terminal.as_object_mut().unwrap().remove("event");
+    for method in ["turn.status", "turn.wait"] {
+        assert_eq!(call(h, method, query.clone())?, terminal, "{method}");
+    }
+    assert!(!fs::read_to_string(h.home.join("index"))?.contains(SENTINEL));
+    Ok(())
+}
+fn refusal(h: &Arc<Hub>) -> Result<Value> {
+    Ok(call(h, "turn.start", json!({"seat":"test","payload":{}}))?["error"].take())
+}
+fn failed_exchanges(h: &Arc<Hub>) -> Result {
+    for (output, reason, seq) in [
+        // Cut off mid-frame: nothing of it reaches the journal.
+        (format!("{{\"a\":\"{SENTINEL}"), "peer_eof", 2),
+        (format!("{SENTINEL}\n"), "invalid_frame", 2),
+        (
+            format!("{{\"id\":1,\"error\":{{\"message\":\"{SENTINEL}\"}}}}\n"),
+            "provider_error",
+            3,
+        ),
+    ] {
+        let (query, mut peer) = admitted(h)?;
+        peer.get_mut().write_all(output.as_bytes())?;
+        drop(peer);
+        assert_eq!(call(h, "turn.wait", query.clone())?["reason"], reason);
+        // The provider's own failure is a clean end of the exchange, so only
+        // the other causes leave the incarnation refused.
+        let clean = reason == "provider_error";
+        let check = |h: &Arc<Hub>| -> Result {
+            assert_failed(h, &query, reason, seq)?;
+            if clean {
+                assert!(h.state.lock().unwrap().blocked.is_empty());
+            } else {
+                assert_eq!(refusal(h)?, "restart interrupted incarnation");
+            }
+            Ok(())
+        };
+        check(h)?;
+        let restarted = hub(h.home.clone());
+        restarted.restore(&seats()?)?;
+        check(&restarted)?;
+        h.state.lock().unwrap().blocked.clear();
+    }
+    Ok(())
+}
+fn restart_in_flight(h: &Arc<Hub>) -> Result {
+    let (query, mut peer) = admitted(h)?;
+    write_line(peer.get_mut(), &json!({"method":SENTINEL}))?;
+    let mut stream = request(h, "turn.subscribe", query.clone())?;
+    assert_eq!(next(&mut stream)?["seq"], 1);
+    assert_eq!(next(&mut stream)?["seq"], 2);
+    let restarted = hub(h.home.clone());
+    restarted.restore(&seats()?)?;
+    assert_failed(&restarted, &query, "daemon_restart", 3)?;
+    // The first daemon's worker still owns the writer.
+    assert_eq!(refusal(&restarted)?, "ERR_SEAT_BUSY");
+    drop(peer);
+    call(h, "turn.wait", query)?;
+    assert_eq!(refusal(&restarted)?, "restart interrupted incarnation");
+    h.state.lock().unwrap().blocked.clear();
+    Ok(())
+}
+
 #[test]
 fn control_roundtrip() -> Result {
     // Isolate POMAR_VENUE from concurrent workspace tests.
@@ -266,6 +361,8 @@ fn control_roundtrip() -> Result {
     assert_eq!(next(&mut stream)?["seq"], 4);
     assert_eq!(next(&mut stream)?["event"], "turn.completed");
     assert_eq!(call(&h, "turn.reply", reply)?["error"], "turn not running");
+    failed_exchanges(&h)?;
+    restart_in_flight(&h)?;
     let (a, _peer) = UnixStream::pair()?;
     *h.test_rpc.lock().unwrap() = Some(a);
     let second = call(&h, "turn.start", json!({"seat":"test","payload":{}}))?;
@@ -328,7 +425,7 @@ fn control_roundtrip() -> Result {
         s.enter("test")?;
         s.turns.push_back(json!({"turn_id":"late","status":"running","seat":"test","incarnation":"i-old"}));
     }
-    h.finish("late","test","i-old","timed_out",0,Instant::now(),true,None);
+    h.finish("late","test","i-old","timed_out",(None,None),0,Instant::now(),true,None);
     assert_eq!(h.state.lock().unwrap().find("late")?["teardown"],"uncertain");
     assert!(!d.join("stop").exists());
     h.stopping.store(true, Ordering::Release);
@@ -616,7 +713,7 @@ fn partly_written_reply(at_budget_edge: bool) -> Result {
     ready.recv_timeout(Duration::from_secs(2)).unwrap();
     write_line(&mut vendor, &json!({"id":"1","result":"done"}))?;
     let (result, frames) = worker.join().unwrap()?;
-    assert_eq!(result.unwrap_err().to_string(), "early terminal frame");
+    assert_eq!(result.unwrap_err().to_string(), "early_terminal_frame");
     assert_eq!(frames.last().unwrap()["data"]["result"], "done");
     assert!(ack.recv_timeout(Duration::from_secs(2)).is_err());
     Ok(())
@@ -663,4 +760,197 @@ fn accepted_connection_is_blocking_and_delivers_a_large_reply() -> Result {
     assert_eq!(got, reply);
     fs::remove_dir_all(root)?;
     Ok(())
+}
+
+fn failure(replies: &[u8]) -> &'static str {
+    wire::reason(&simulate(b"{\"id\":1}", json!({}), replies).unwrap_err())
+}
+#[test]
+fn failures_have_closed_reasons() -> Result {
+    assert_eq!(failure(b""), "peer_eof");
+    assert_eq!(failure(b"{\"type\":\"PRIVATE-SENTINEL\""), "peer_eof");
+    assert_eq!(failure(b"PRIVATE-SENTINEL\n"), "invalid_frame");
+    assert_eq!(failure(b"[\"PRIVATE-SENTINEL\"]\n"), "invalid_frame");
+    // The limit counts the newline.
+    let frame = |len: usize| {
+        let mut line = format!("{{\"a\":\"{}\"}}", "x".repeat(len - 9));
+        line.push('\n');
+        assert_eq!(line.len(), len);
+        line.into_bytes()
+    };
+    let read = |bytes: Vec<u8>| -> Result<&'static str> {
+        let (local, mut peer) = UnixStream::pair()?;
+        let server = thread::spawn(move || {
+            let _ = peer.write_all(&bytes);
+            peer
+        });
+        let result = wire::exchange(
+            local,
+            &[json!({"id":1})],
+            wire::End::Id(json!(1)),
+            Instant::now() + Duration::from_secs(2),
+            &AtomicBool::new(false),
+            std::sync::mpsc::sync_channel(1).1,
+            &mut wire::Journal::new("test", &mut io::sink()),
+        );
+        drop(server.join().unwrap());
+        result
+    };
+    // A frame of exactly the limit is read; the terminal one after it ends the turn.
+    let terminal = b"{\"id\":1,\"result\":{}}\n".to_vec();
+    assert_eq!(
+        read([frame(rpc_call::MAX_LINE), terminal].concat())?,
+        "completed"
+    );
+    let error = read(frame(rpc_call::MAX_LINE + 1)).unwrap_err();
+    assert_eq!(wire::reason(&error), "frame_too_large");
+
+    struct Full;
+    impl Write for Full {
+        fn write(&mut self, _: &[u8]) -> Result<usize> {
+            Err(io::Error::other("PRIVATE-SENTINEL"))
+        }
+        fn flush(&mut self) -> Result {
+            Ok(())
+        }
+    }
+    for (preload, expected) in [(0, "journal_write"), (wire::LIMIT, "journal_limit")] {
+        let (local, _peer) = UnixStream::pair()?;
+        let mut sink = Full;
+        let mut log = wire::Journal::new("test", &mut sink);
+        log.preload(preload);
+        let error = wire::exchange(
+            local,
+            &[json!({})],
+            wire::End::Id(json!(1)),
+            Instant::now() + Duration::from_secs(2),
+            &AtomicBool::new(false),
+            std::sync::mpsc::sync_channel(1).1,
+            &mut log,
+        )
+        .unwrap_err();
+        assert_eq!(wire::reason(&error), expected);
+    }
+    Ok(())
+}
+#[test]
+fn provider_error_outlives_a_failed_journal_write() -> Result {
+    // Takes the request, then refuses the provider's answer.
+    struct Once(bool);
+    impl Write for Once {
+        fn write(&mut self, bytes: &[u8]) -> Result<usize> {
+            if std::mem::replace(&mut self.0, true) {
+                return Err(io::Error::other("PRIVATE-SENTINEL"));
+            }
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> Result {
+            Ok(())
+        }
+    }
+    let run = |reply: &[u8]| -> Result<(Result<&'static str>, Option<&'static str>)> {
+        let (local, mut peer) = UnixStream::pair()?;
+        peer.write_all(reply)?;
+        let mut sink = Once(false);
+        let mut log = wire::Journal::new("test", &mut sink);
+        let outcome = wire::exchange(
+            local,
+            &[json!({"id":1})],
+            wire::End::Id(json!(1)),
+            Instant::now() + Duration::from_secs(2),
+            &AtomicBool::new(false),
+            std::sync::mpsc::sync_channel(1).1,
+            &mut log,
+        );
+        Ok((outcome, log.lost))
+    };
+    let (outcome, lost) = run(b"{\"id\":1,\"error\":{}}\n")?;
+    assert_eq!(
+        settle(outcome, lost, true),
+        ("failed", Some("provider_error"), Some("journal_write"), true)
+    );
+    // A success whose frame is lost is still a journal failure.
+    let (outcome, lost) = run(b"{\"id\":1,\"result\":{}}\n")?;
+    assert_eq!(
+        settle(outcome, lost, true),
+        ("failed", Some("journal_write"), None, true)
+    );
+    assert_eq!(
+        settle(Ok("failed"), None, false),
+        ("failed", Some("provider_error"), Some("journal_sync"), true)
+    );
+    assert_eq!(
+        settle(Ok("completed"), None, false),
+        ("failed", Some("journal_sync"), None, true)
+    );
+    assert!(!settle(Ok("failed"), None, true).3);
+    Ok(())
+}
+#[test]
+fn verdict_separates_the_provider_from_the_path_to_it() {
+    assert_eq!(verdict(Ok("completed"), true), ("completed", None));
+    assert_eq!(
+        verdict(Ok("completed"), false),
+        ("failed", Some("journal_sync"))
+    );
+    // The earlier, more specific cause stands.
+    assert_eq!(
+        verdict(Ok("failed"), false),
+        ("failed", Some("provider_error"))
+    );
+    assert_eq!(
+        verdict(Err(wire::fault("frame_too_large")), false),
+        ("failed", Some("frame_too_large"))
+    );
+    assert_eq!(
+        verdict(Err(io::Error::other("PRIVATE-SENTINEL")), true),
+        ("failed", Some("transport"))
+    );
+    assert_eq!(verdict(Ok("timed_out"), false), ("timed_out", None));
+    assert_eq!(verdict(Ok("cancelled"), false), ("cancelled", None));
+}
+#[test]
+fn failure_reason_survives_status_wait_and_restart() -> Result {
+    let root = env::temp_dir()
+        .canonicalize()?
+        .join(persistent::random("reason")?);
+    owner::mkdir(&root)?;
+    let home = root.join(".control");
+    owner::mkdir(&home)?;
+    let h = hub(home.clone());
+    for (id, status, reason) in [
+        ("t-1", "failed", Some("invalid_frame")),
+        // A cancelled turn is not a failure, whatever the socket did.
+        ("t-2", "cancelled", Some("peer_eof")),
+        ("t-3", "completed", None),
+    ] {
+        {
+            let mut s = h.state.lock().unwrap();
+            s.enter("demo")?;
+            s.turns.push_back(json!({"turn_id":id,"seat":"demo","incarnation":"i-1","key_hash":"digest","status":"running","seq":0}));
+        }
+        if status == "cancelled" {
+            let flag = Arc::new(AtomicBool::new(true));
+            h.state.lock().unwrap().cancels.insert(id.into(), flag);
+        }
+        let ambiguous = status != "completed";
+        let cause = (reason, None);
+        h.finish(id, "demo", "i-1", status, cause, 3, Instant::now(), ambiguous, None);
+    }
+    let check = |h: &Arc<Hub>| -> Result {
+        for method in ["turn.status", "turn.wait"] {
+            let failed = call(h, method, json!({"turn_id":"t-1"}))?;
+            assert_eq!(failed["reason"], "invalid_frame", "{method} {failed}");
+            for id in ["t-2", "t-3"] {
+                let other = call(h, method, json!({"turn_id":id}))?;
+                assert!(other.get("reason").is_none(), "{method} {other}");
+            }
+        }
+        Ok(())
+    };
+    check(&h)?;
+    let restarted = hub(home);
+    restarted.restore(&[])?;
+    check(&restarted)?;
+    fs::remove_dir_all(root)
 }
