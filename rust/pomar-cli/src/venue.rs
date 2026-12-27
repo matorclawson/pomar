@@ -81,6 +81,22 @@ fn strays(dir: &Path) -> Result<u64> {
     }
     Ok(strays + left.saturating_sub(LEFTOVERS) as u64)
 }
+/// Opens a file only its owner can read or write, under one name.
+fn custody(path: &Path) -> Result<File> {
+    let file = File::options()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    let meta = file.metadata()?;
+    ensure(
+        meta.is_file()
+            && meta.uid() == pomar_local::effective_uid()
+            && meta.nlink() == 1
+            && meta.mode() & 0o7777 == 0o600,
+        "venue policy and its backup must be private single-link files",
+    )?;
+    Ok(file)
+}
 /// The policy as it was before `identify`. It lives in the daemon's directory,
 /// which accounting in every version passes over.
 const BACKUP: &str = "venue.json.pre-identity";
@@ -205,7 +221,8 @@ impl Venue {
         // renamed it into place and then failed to sync.
         sync(&self.root)
     }
-    /// Holds off a daemon, and refuses while anything is reserved.
+    /// Holds off a daemon, and refuses unless the ledger accounts for everything
+    /// and shows nothing running, reserved or uncertain.
     fn offline(&self, home: &Path) -> Result<File> {
         if !home.try_exists()? {
             owner::mkdir(home)?;
@@ -215,9 +232,19 @@ impl Venue {
         daemon
             .try_lock()
             .map_err(|_| io::Error::other("stop the daemon before identifying the venue"))?;
+        let report = self.report()?;
+        let quiet = report["objects"].as_object().is_some_and(|items| {
+            items.values().all(|v| {
+                v["state"] == "ready"
+                    && v["cpus"] == 0
+                    && v["memory"] == 0
+                    && v["phase"] != "uncertain"
+                    && (v["kind"] != "seat" || v["phase"] == "stopped")
+            })
+        });
         ensure(
-            self.report()?["reserved"]["cpus"] == 0,
-            "stop every machine before identifying the venue",
+            report["unaccounted"] == 0 && quiet,
+            "stop every machine and resolve unaccounted state before identifying the venue",
         )?;
         Ok(daemon)
     }
@@ -229,23 +256,18 @@ impl Venue {
             locked.dev() == named.dev() && locked.ino() == named.ino(),
             "venue directory changed",
         )?;
-        let path = self.root.join(POLICY);
-        let meta = path.symlink_metadata()?;
-        ensure(
-            meta.is_file()
-                && meta.uid() == pomar_local::effective_uid()
-                && meta.nlink() == 1
-                && meta.mode() & 0o022 == 0,
-            "venue policy must be a private regular file",
-        )?;
-        let old = fs::read(path)?;
+        let mut old = vec![];
+        custody(&self.root.join(POLICY))?.read_to_end(&mut old)?;
         let backup = home.join(BACKUP);
         if backup.try_exists()? || backup.is_symlink() {
+            let mut file = custody(&backup)?;
+            let mut kept = vec![];
+            (&mut file).take(65537).read_to_end(&mut kept)?;
             ensure(
-                backup.symlink_metadata()?.is_file() && fs::read(&backup)? == old,
+                kept == old,
                 "an earlier venue policy backup differs; inspect both",
             )?;
-            File::open(backup)?.sync_all()?;
+            file.sync_all()?;
         } else {
             let tmp = home.join(persistent::random("backup")?);
             let mut file = File::options()
@@ -805,6 +827,7 @@ mod tests {
     }
     #[test]
     fn venue_identifier_is_given_once() -> Result {
+        use std::os::unix::fs::PermissionsExt;
         let root = dir("identity")?;
         let id = Venue::open(&root)?.report()?["venue_id"].clone();
         assert!(id.as_str().is_some_and(|s| s.starts_with("v-") && s.len() == 18));
@@ -846,26 +869,54 @@ mod tests {
         Venue::open(&root)?.put(&held)?;
         refused()?;
         Venue::open(&root)?.remove("trial-held")?;
+        // So do an orphan directory and an attempt of uncertain state.
+        let attempts = root.join("attempts");
+        let made = !attempts.try_exists()?;
+        if made {
+            owner::mkdir(&attempts)?;
+        }
+        let orphan = attempts.join("orphan");
+        owner::mkdir(&orphan)?;
+        refused()?;
+        let meta = orphan.metadata()?;
+        let unsure = json!({"kind":"ci","id":"orphan","class":"retained","state":"ready","phase":"uncertain","cpus":0,"memory":0,"disk":0,"ino":meta.ino(),"dev":meta.dev()});
+        Venue::open(&root)?.put(&unsure)?;
+        assert_eq!(Venue::open(&root)?.report()?["unaccounted"], 0);
+        refused()?;
+        Venue::open(&root)?.remove("ci-orphan")?;
+        fs::remove_dir(orphan)?;
+        // And a policy others can read, or one with a second name.
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644))?;
+        refused()?;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+        let second = home.join("second");
+        fs::hard_link(&path, &second)?;
+        refused()?;
+        fs::remove_file(second)?;
         // So does an earlier backup of something else, which is kept.
         let backup = home.join(BACKUP);
         fs::write(&backup, b"other")?;
         refused()?;
         assert_eq!(fs::read(&backup)?, b"other");
+        // A matching backup must also be private.
+        fs::write(&backup, &legacy)?;
+        fs::set_permissions(&backup, fs::Permissions::from_mode(0o644))?;
+        refused()?;
         fs::remove_file(&backup)?;
-        // Interrupted writers leave files behind; neither stops a retry, and
-        // none is deleted.
+        // Interrupted writers leave files behind. Its own does not stop a retry;
+        // an unaccounted one does. Neither is deleted.
         let other = root.join(".pending");
         fs::write(&other, b"unrelated")?;
         owner::mkdir(&root.join(IDENTIFY))?;
         let left = root.join(IDENTIFY).join("policy-0000000000000000");
         fs::write(&left, b"")?;
+        refused()?;
+        assert!(other.try_exists()?);
+        fs::remove_file(&other)?;
         Venue::open(&root)?.identify()?;
         assert_eq!(fs::read(&backup)?, legacy);
         assert_eq!(Venue::open(&root)?.report()?["migration_required"], false);
-        for path in [&other, &left] {
-            assert!(path.try_exists()?);
-        }
-        fs::remove_file(other)?;
+        assert!(left.try_exists()?);
         // The interrupted run's file does not keep the venue from admitting work.
         assert_eq!(Venue::open(&root)?.report()?["unaccounted"], 0);
         Venue::open(&root)?.admit(0, 0, 0)?;

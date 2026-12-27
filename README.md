@@ -352,7 +352,7 @@ Screen and scrollback are sensitive JSON line arrays. The observer keeps up to 5
 
 ## Local host commands
 
-Use a fresh owner-private directory on the scratch filesystem. Keep it separate from the kit, seed and scratch. Every invocation that must share admission must use the same venue. The venue is a local ledger with a filesystem lock. No daemon is needed. `venue init` gives it a `venue_id` (`v-` and 16 lowercase hex digits), which `venue status` reports. `venue status` reports `migration_required` for a venue made before that. `venue identify` migrates it and never changes an existing identifier. Stop the daemon and every machine first: it refuses otherwise. It keeps the previous policy in `.control/venue.json.pre-identity`. A copied venue directory carries the same identifier. This release does not coordinate distinct venues or hosts.
+Use a fresh owner-private directory on the scratch filesystem. Keep it separate from the kit, seed and scratch. Every invocation that must share admission must use the same venue. The venue is a local ledger with a filesystem lock. No daemon is needed. `venue init` gives it a `venue_id` (`v-` and 16 lowercase hex digits), which `venue status` reports. `venue status` reports `migration_required` for a venue made before that. `venue identify` migrates it and never changes an existing identifier. Stop the daemon and every machine first: it refuses otherwise, and also while anything is unaccounted or uncertain. It keeps the previous policy in `.control/venue.json.pre-identity`. A copied venue directory carries the same identifier. This release does not coordinate distinct venues or hosts.
 
 ```sh
 export POMAR_VENUE="$ROOT/venue"
