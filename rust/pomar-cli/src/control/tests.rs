@@ -499,6 +499,8 @@ fn incident_records_a_clean_stop(h: &Arc<Hub>) -> Result {
             File::create_new(&request)?;
         }
         // Stands in for the seat's owner, which answers a stop request.
+        let index = h.home.join("index");
+        let asked = before == "asked";
         let owner = (before != "stopped").then(|| {
             thread::spawn(move || -> Result {
                 let until = Instant::now() + Duration::from_secs(30);
@@ -508,6 +510,15 @@ fn incident_records_a_clean_stop(h: &Arc<Hub>) -> Result {
                 }
                 // Let a stop asked for beforehand be seen as not yet done.
                 thread::sleep(Duration::from_millis(300));
+                // The turn's intent is on disk, still running, by the time its
+                // own request can be seen.
+                if !asked {
+                    let saved: Value = serde_json::from_slice(&fs::read(&index)?)?;
+                    let turn = saved["turns"].as_array().unwrap().iter();
+                    let turn = turn.rev().find(|t| t["turn_id"] == id).unwrap();
+                    assert_eq!(turn["stop_intent"], true);
+                    assert_eq!(turn["status"], "running");
+                }
                 persistent::open()?.put(&ended_row)
             })
         });

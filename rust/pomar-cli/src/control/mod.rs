@@ -23,6 +23,7 @@ mod wire;
 pub(crate) use client::cli;
 
 const HISTORY: usize = 128;
+const STOP_INTENT: &str = "stop_intent";
 const MAX_EVENTS: usize = 256;
 
 #[derive(Default)]
@@ -100,6 +101,7 @@ fn summary(t: &Value) -> Value {
     let o = s.as_object_mut().unwrap();
     o.remove("key_hash");
     o.remove(incident::FACTS);
+    o.remove(STOP_INTENT);
     s
 }
 fn num(v: &Value, k: &str, default: u64, max: u64) -> Result<u64> {
@@ -584,6 +586,20 @@ impl Hub {
         result
     }
 
+    /// Durably notes that this turn's teardown is about to ask for a stop, in
+    /// the record that names its seat and incarnation. A daemon that dies from
+    /// here on finds the turn still active, which makes it unavailable.
+    fn intend_stop(&self, id: &str) -> Result {
+        let mut s = self.state.lock().unwrap();
+        let t = s
+            .turns
+            .iter_mut()
+            .find(|t| t["turn_id"] == id)
+            .ok_or_else(|| io::Error::other("unknown turn"))?;
+        t[STOP_INTENT] = json!(true);
+        self.persist(&s)
+            .inspect_err(|_| self.stopping.store(true, Ordering::Release))
+    }
     /// The frame fact for a turn's journal, from what is synced to disk.
     fn saved_frames(&self, t: &Value) -> Result<Option<Value>> {
         let mut file = owner::input(&self.journal(t)?)?;
@@ -659,7 +675,8 @@ impl Hub {
                 let mut ours = false;
                 if row["phase"] != "stopped" {
                     let d = persistent::runtime(&dir, &row)?;
-                    ours = File::create_new(d.join("stop")).is_ok();
+                    let intended = self.intend_stop(id).is_ok();
+                    ours = File::create_new(d.join("stop")).is_ok() && intended;
                     row = persistent::stop(name, &row, &d)?;
                 }
                 Ok(ours && row["clean"] == true)
