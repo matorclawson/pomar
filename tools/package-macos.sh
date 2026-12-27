@@ -142,7 +142,7 @@ class Pomar < Formula
     bin.write_exec_script libexec/"pomar"
   end
   test do
-    assert_match "slice19", shell_output("#{bin}/pomar version")
+    assert_match "pomar #{version} ", shell_output("#{bin}/pomar version")
   end
 end
 RUBY
