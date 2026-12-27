@@ -466,31 +466,65 @@ fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
     }
     Ok(())
 }
-/// Only an affirmed clean stop is recorded, in the order it was observed.
+/// A clean stop is recorded only when this turn's teardown asked for it and
+/// the seat affirms it, in the order observed.
 fn incident_records_a_clean_stop(h: &Arc<Hub>) -> Result {
-    for (id, ended, clean, kinds) in [
-        ("clean-late", "completed", true, &["start", "completed", "clean"][..]),
-        ("clean-early", "cancelled", true, &["start", "clean", "cancelled"][..]),
-        ("unsaid", "cancelled", false, &["start", "cancelled"][..]),
+    use std::os::unix::fs::MetadataExt;
+    const TEARDOWN: &[&str] = &["start", "clean", "cancelled"];
+    // Who had stopped the seat or asked it to, and how the owner reports it.
+    for (id, ended, before, clean, kinds) in [
+        ("clean-late", "completed", "running", true, &["start", "completed", "clean"][..]),
+        ("clean-early", "cancelled", "running", true, TEARDOWN),
+        ("unsaid", "cancelled", "running", false, &["start", "cancelled"][..]),
+        ("asked-before", "cancelled", "asked", true, &["start", "cancelled"][..]),
+        ("stopped-before", "cancelled", "stopped", true, &["start", "cancelled"][..]),
     ] {
         let venue = persistent::open()?;
         let dir = venue.object("seat", id)?;
         owner::mkdir(&dir)?;
-        let m = std::os::unix::fs::MetadataExt::ino(&dir.metadata()?);
-        let dev = std::os::unix::fs::MetadataExt::dev(&dir.metadata()?);
-        venue.put(&json!({"state":"ready","kind":"seat","class":"retained","id":id,"incarnation":"i-1","phase":"stopped","clean":clean,"environment":format!("seat-{id}"),"session":"s-test","ino":m,"dev":dev,"memory":0,"cpus":0,"disk":0}))?;
+        let runtime = dir.join("i-1");
+        owner::mkdir(&runtime)?;
+        let m = dir.metadata()?;
+        let mut row = json!({"state":"ready","kind":"seat","class":"retained","id":id,"incarnation":"i-1","phase":"running","environment":format!("seat-{id}"),"session":"s-test","agent":"codex","ino":m.ino(),"dev":m.dev(),"memory":0,"cpus":0,"disk":0});
+        let mut ended_row = row.clone();
+        ended_row["phase"] = json!("stopped");
+        ended_row["clean"] = json!(clean);
+        if before == "stopped" {
+            row = ended_row.clone();
+        }
+        venue.put(&row)?;
         drop(venue);
+        let request = runtime.join("stop");
+        if before == "asked" {
+            File::create_new(&request)?;
+        }
+        // Stands in for the seat's owner, which answers a stop request.
+        let owner = (before != "stopped").then(|| {
+            thread::spawn(move || -> Result {
+                let until = Instant::now() + Duration::from_secs(30);
+                while !request.exists() {
+                    ensure(Instant::now() < until, "no stop request")?;
+                    thread::sleep(Duration::from_millis(10));
+                }
+                // Let a stop asked for beforehand be seen as not yet done.
+                thread::sleep(Duration::from_millis(300));
+                persistent::open()?.put(&ended_row)
+            })
+        });
         let one = hub(h.home.clone());
         let scope = finish_directly(&one, id, ended, true)?;
+        if let Some(owner) = owner {
+            owner.join().unwrap()?;
+        }
         let restarted = hub(h.home.clone());
-        restarted.restore(&seats().unwrap_or_default())?;
+        restarted.restore(&seats()?)?;
         for reader in [&one, &restarted] {
             let seen = reader.incident(&scope)?;
             let events = seen["events"].as_array().unwrap();
-            assert!(events.iter().map(|e| &e["kind"]).eq(kinds.iter()), "{seen}");
+            assert!(events.iter().map(|e| &e["kind"]).eq(kinds.iter()), "{id}: {seen}");
         }
         persistent::open()?.remove(&format!("seat-{id}"))?;
-        fs::remove_dir(dir)?;
+        fs::remove_dir_all(dir)?;
     }
     Ok(())
 }

@@ -654,11 +654,15 @@ impl Hub {
             let stopped = (|| -> Result<bool> {
                 let (dir, mut row) = persistent::current(&persistent::open()?, name)?;
                 ensure(row["incarnation"] == inc, "stale incarnation")?;
+                // A stop is this turn's only if this teardown asked for it: a
+                // seat already stopped or stopping was someone else's doing.
+                let mut ours = false;
                 if row["phase"] != "stopped" {
                     let d = persistent::runtime(&dir, &row)?;
+                    ours = File::create_new(d.join("stop")).is_ok();
                     row = persistent::stop(name, &row, &d)?;
                 }
-                Ok(row["clean"] == true)
+                Ok(ours && row["clean"] == true)
             })();
             s = self.state.lock().unwrap();
             clean = matches!(stopped, Ok(true));
