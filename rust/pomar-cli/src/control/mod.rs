@@ -19,6 +19,7 @@ use std::{
 pub(crate) mod acp;
 mod client;
 mod incident;
+mod retention;
 mod wire;
 pub(crate) use client::cli;
 
@@ -36,6 +37,7 @@ struct State {
     replies: BTreeMap<String, std::sync::mpsc::SyncSender<wire::Reply>>,
     cancels: BTreeMap<String, Arc<AtomicBool>>,
     blocked: BTreeMap<String, String>,
+    incidents: retention::Store,
 }
 struct Hub {
     #[cfg(test)]
@@ -206,7 +208,7 @@ impl Hub {
         let tmp = self.home.join(persistent::random("pending")?);
         save(
             &tmp,
-            &json!({"turns":s.turns,"events":s.events,"blocked":s.blocked}),
+            &json!({"turns":s.turns,"events":s.events,"blocked":s.blocked,"incidents":s.incidents.snapshot()}),
         )?;
         fs::rename(tmp, self.home.join("index"))?;
         #[cfg(test)]
@@ -221,11 +223,10 @@ impl Hub {
         let p = self.home.join("index");
         if p.try_exists()? {
             let f = owner::input(&p)?;
-            ensure(
-                f.metadata()?.len() <= 2 * 1024 * 1024,
-                "invalid control index",
-            )?;
-            let doc: Value = serde_json::from_reader(f.take(2 * 1024 * 1024))?;
+            // The turn state and events, and beside them the incident store.
+            let limit = (2 * 1024 * 1024 + 2 * retention::BYTES) as u64;
+            ensure(f.metadata()?.len() <= limit, "invalid control index")?;
+            let doc: Value = serde_json::from_reader(f.take(limit))?;
             s.turns = serde_json::from_value(doc["turns"].clone())?;
             s.events = serde_json::from_value(doc["events"].clone())?;
             s.blocked = serde_json::from_value(doc["blocked"].clone())?;
@@ -252,6 +253,16 @@ impl Hub {
                     let id = t["turn_id"].clone();
                     s.blocked.insert(seat.clone(), inc.clone());
                     s.event("turn.failed", &seat, &json!(inc), &id);
+                }
+            }
+            match doc.get("incidents") {
+                Some(store) => s.incidents = retention::Store::load(store)?,
+                // An index from before the store: keep what its history holds.
+                None => {
+                    let now = retention::now_ms();
+                    for t in s.turns.clone() {
+                        s.incidents.add(&t, now);
+                    }
                 }
             }
         }
@@ -284,19 +295,13 @@ impl Hub {
         // A daemon that failed to persist may hold facts no restart will have.
         // The flag is raised under this lock, so read it under it too.
         ensure(!self.stopping.load(Ordering::Acquire), "unavailable")?;
-        let t = s
-            .turns
-            .iter()
-            .find(|t| {
-                t["turn_id"] == p["turn"]
-                    && t["seat"] == p["seat"]
-                    && t["incarnation"] == p["incarnation"]
-            })
+        // Only ended turns are retained. Frames saved by a running turn are not
+        // recorded yet, so a snapshot of one would read as complete.
+        let record = s
+            .incidents
+            .find(p, retention::now_ms())
             .ok_or_else(unavailable)?;
-        // Frames saved by a running turn are not in the record yet; a snapshot
-        // without them would read as complete.
-        ensure(!active(t), "unavailable")?;
-        incident::project(venue, t)
+        incident::project(venue, record)
     }
     fn decorate(&self, mut row: Value) -> Value {
         let s = self.state.lock().unwrap();
@@ -508,6 +513,11 @@ impl Hub {
                 s.turns.len() < HISTORY || s.turns.iter().any(|t| !active(t)),
                 "turn limit",
             )?;
+            ensure(
+                s.incidents
+                    .has_room(s.turns.iter().filter(|t| active(t)).count()),
+                "incident retention limit",
+            )?;
             let mut journal = File::options()
                 .write(true)
                 .create_new(true)
@@ -696,6 +706,8 @@ impl Hub {
             facts.extend(frames.ok().flatten());
             facts.extend(observed.into_iter().flatten().map(|k| json!(k)));
         }
+        let ended = t.clone();
+        s.incidents.add(&ended, retention::now_ms());
         s.event(&format!("turn.{status}"), name, &json!(inc), &json!(id));
         if self.persist(&s).is_err() {
             self.stopping.store(true, Ordering::Release);
@@ -801,7 +813,8 @@ impl Hub {
         let result = match method {
             "daemon.status" => {
                 let s = self.state.lock().unwrap();
-                json!({"pid":std::process::id(),"active_turns":s.turns.iter().filter(|t| active(t)).count(),"max_active_seats":self.max,"idle_ttl":self.ttl,"max_turn_ms":self.deadline})
+                json!({"pid":std::process::id(),"active_turns":s.turns.iter().filter(|t| active(t)).count(),"max_active_seats":self.max,"idle_ttl":self.ttl,"max_turn_ms":self.deadline,
+                    "incident_coverage":if s.incidents.incomplete(retention::now_ms()) { "incomplete" } else { "complete" }})
             }
             "daemon.stop" => {
                 let until = Instant::now() + Duration::from_millis(num(p, "grace_ms", 0, 300000)?);

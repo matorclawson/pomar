@@ -268,4 +268,11 @@ the newest, under its own frame number, and are read when the turn ends. A
 running turn, or one a daemon restart interrupted, is `unavailable`. It reports no `clean` or `dirty` stop and no times, because the record does not establish
 them. The answer is `unavailable` for a venue without an identifier, for turns
 recorded by an older daemon, when the provider's ending was seen but could not
-be saved, and once a turn leaves the 128-turn history.
+be saved, and once its record is no longer retained.
+
+Records of ended turns are retained apart from the turn history: at most 1024
+of them and 1 MiB, for 30 days. The oldest goes first. A record with an
+`unconfirmed` stop is never removed, by count, size or age; if such records
+leave no room for another, `turn.start` answers `incident retention limit`.
+When count or size removes a record before its 30 days, `daemon.status` reports
+`incident_coverage` as `incomplete` until that record would have expired.

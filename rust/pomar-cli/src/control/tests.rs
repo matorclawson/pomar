@@ -466,6 +466,34 @@ fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
     }
     Ok(())
 }
+fn incident_outlives_the_turn_history(h: &Arc<Hub>) -> Result {
+    let one = hub(h.home.clone());
+    let scope = finish_directly(&one, "rotated-out", "completed", false)?;
+    let seen = one.incident(&scope)?;
+    {
+        let mut s = one.state.lock().unwrap();
+        s.turns.retain(|t| t["turn_id"] != "rotated-out");
+        one.persist(&s)?;
+    }
+    let restarted = hub(h.home.clone());
+    restarted.restore(&seats()?)?;
+    assert!(restarted.state.lock().unwrap().find("rotated-out").is_err());
+    assert_eq!(restarted.incident(&scope)?, seen);
+    assert_eq!(
+        call(&restarted, "daemon.status", json!({}))?["incident_coverage"],
+        "complete"
+    );
+    // An index written before the store keeps what its history holds.
+    let index = h.home.join("index");
+    let scope = finish_directly(&one, "from-history", "completed", false)?;
+    let mut doc: Value = serde_json::from_slice(&fs::read(&index)?)?;
+    doc.as_object_mut().unwrap().remove("incidents");
+    fs::write(&index, serde_json::to_vec(&doc)?)?;
+    let upgraded = hub(h.home.clone());
+    upgraded.restore(&seats()?)?;
+    assert!(upgraded.incident(&scope).is_ok());
+    Ok(())
+}
 fn restart_in_flight(h: &Arc<Hub>) -> Result {
     let (query, mut peer) = admitted(h)?;
     write_line(peer.get_mut(), &json!({"method":SENTINEL}))?;
@@ -622,6 +650,7 @@ fn control_roundtrip() -> Result {
     assert_eq!(call(&h, "turn.reply", reply)?["error"], "turn not running");
     incident_outlives_a_restart(&h)?;
     incident_keeps_the_first_durable_fact(&h)?;
+    incident_outlives_the_turn_history(&h)?;
     failed_exchanges(&h)?;
     restart_in_flight(&h)?;
     let (a, _peer) = UnixStream::pair()?;

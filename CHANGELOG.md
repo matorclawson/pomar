@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- The daemon method `turn.incident` returns the incident history of an ended turn. Records are retained for 30 days, at most 1024 of them and 1 MiB, apart from the 128-turn history; unconfirmed stops are kept. `daemon.status` reports `incident_coverage`.
+
 ### Removed
 - `pomar mail-bridge`. The bridge is maintained in OpenAgentInbox and drives `pomar acp-bridge`. The new bridge does not read the built-in bridge's state file, so drain that file first. Before upgrading, with the old binary:
   1. Stop the running `pomar mail-bridge`.

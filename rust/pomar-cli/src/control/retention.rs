@@ -1,0 +1,152 @@
+//! Incident records of ended turns, kept under their own limits so that newer
+//! turns leaving the turn history do not take them along. They are committed
+//! with the turn state, in the same index write.
+use super::*;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const COUNT: usize = 1024;
+const AGE_MS: u64 = 30 * 24 * 60 * 60 * 1000;
+pub(super) const BYTES: usize = 1 << 20;
+/// More than any record takes: two names of 128 bytes, a turn id and its facts.
+const RECORD: usize = 1024;
+
+#[derive(Default)]
+pub(super) struct Store {
+    records: VecDeque<Value>,
+    /// Until then, a record the age limit would still hold is missing.
+    lost_until_ms: u64,
+}
+
+pub(super) fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+/// A stop nobody could confirm is unresolved evidence: it is never removed.
+fn protected(r: &Value) -> bool {
+    r[incident::FACTS]
+        .as_array()
+        .is_some_and(|f| f.iter().any(|k| k == "unconfirmed"))
+}
+fn size(r: &Value) -> usize {
+    r.to_string().len() + 1
+}
+fn expired(r: &Value, now: u64) -> bool {
+    !protected(r) && now.saturating_sub(r["ended_ms"].as_u64().unwrap_or(0)) >= AGE_MS
+}
+
+impl Store {
+    pub(super) fn load(v: &Value) -> Result<Self> {
+        let records: VecDeque<Value> = serde_json::from_value(v["records"].clone())?;
+        let lost_until_ms = v["lost_until_ms"]
+            .as_u64()
+            .ok_or_else(|| io::Error::other("invalid incident store"))?;
+        ensure(records.len() <= COUNT, "invalid incident store")?;
+        Ok(Self {
+            records,
+            lost_until_ms,
+        })
+    }
+    pub(super) fn snapshot(&self) -> Value {
+        json!({"records":self.records,"lost_until_ms":self.lost_until_ms})
+    }
+    /// Retains an ended turn's facts. A turn without any has nothing to keep.
+    pub(super) fn add(&mut self, t: &Value, now: u64) {
+        if t[incident::FACTS].is_array() {
+            self.records.push_back(json!({
+                "turn_id":t["turn_id"],
+                "seat":t["seat"],
+                "incarnation":t["incarnation"],
+                incident::FACTS:t[incident::FACTS],
+                "ended_ms":now,
+            }));
+        }
+        self.records.retain(|r| !expired(r, now));
+        let mut bytes: usize = self.records.iter().map(size).sum();
+        while self.records.len() > COUNT || bytes > BYTES {
+            let Some(oldest) = self.records.iter().position(|r| !protected(r)) else {
+                break;
+            };
+            if let Some(r) = self.records.remove(oldest) {
+                bytes -= size(&r);
+                let until = r["ended_ms"].as_u64().unwrap_or(now).saturating_add(AGE_MS);
+                self.lost_until_ms = self.lost_until_ms.max(until);
+            }
+        }
+    }
+    pub(super) fn find(&self, p: &Value, now: u64) -> Option<&Value> {
+        self.records.iter().find(|r| {
+            r["turn_id"] == p["turn"]
+                && r["seat"] == p["seat"]
+                && r["incarnation"] == p["incarnation"]
+                && !expired(r, now)
+        })
+    }
+    /// Whether one more turn, beside `active` others, could still be retained
+    /// if none of them ever had its stop confirmed.
+    pub(super) fn has_room(&self, active: usize) -> bool {
+        let held = self.records.iter().filter(|r| protected(r));
+        let (count, bytes) = held.fold((0, 0), |(n, b), r| (n + 1, b + size(r)));
+        count + active < COUNT && bytes + (active + 1) * RECORD <= BYTES
+    }
+    /// Whether retention pressure removed a record before its age limit.
+    pub(super) fn incomplete(&self, now: u64) -> bool {
+        now < self.lost_until_ms
+    }
+}
+
+#[cfg(test)]
+fn turn(id: usize, last: &str) -> Value {
+    json!({"turn_id":format!("t-{id}"),"seat":"s","incarnation":"i-a",incident::FACTS:["start", last]})
+}
+#[cfg(test)]
+fn scope(id: usize) -> Value {
+    json!({"turn":format!("t-{id}"),"seat":"s","incarnation":"i-a"})
+}
+
+#[test]
+fn pressure_drops_the_oldest_confirmed_record_and_says_so() -> Result {
+    let mut store = Store::default();
+    store.add(&turn(0, "unconfirmed"), 1);
+    for id in 1..COUNT {
+        store.add(&turn(id, "completed"), 2);
+    }
+    assert!(!store.incomplete(3));
+    assert!(store.find(&scope(1), 3).is_some());
+    store.add(&turn(COUNT, "completed"), 3);
+    assert!(store.find(&scope(0), 3).is_some());
+    assert!(store.find(&scope(1), 3).is_none());
+    assert!(store.find(&scope(COUNT), 3).is_some());
+    // Incomplete until the dropped record would have expired anyway.
+    let restored = Store::load(&store.snapshot())?;
+    assert!(restored.incomplete(1 + AGE_MS));
+    assert!(!restored.incomplete(2 + AGE_MS));
+    Ok(())
+}
+#[test]
+fn age_expires_only_confirmed_records_and_is_not_pressure() {
+    let mut store = Store::default();
+    store.add(&turn(0, "unconfirmed"), 0);
+    store.add(&turn(1, "completed"), 0);
+    assert!(store.find(&scope(1), AGE_MS - 1).is_some());
+    // A read past the limit is unavailable before any write removes it.
+    assert!(store.find(&scope(1), AGE_MS).is_none());
+    store.add(&json!({}), AGE_MS);
+    assert_eq!(store.records.len(), 1);
+    assert!(store.find(&scope(0), 2 * AGE_MS).is_some());
+    assert!(!store.incomplete(AGE_MS));
+}
+#[test]
+fn unconfirmed_records_close_admission_rather_than_be_dropped() {
+    let mut store = Store::default();
+    assert!(store.has_room(COUNT - 1));
+    assert!(!store.has_room(COUNT));
+    let mut held = 0;
+    while store.has_room(0) {
+        store.add(&turn(held, "unconfirmed"), 0);
+        held += 1;
+    }
+    assert!(held > 128 && held <= COUNT);
+    assert_eq!(store.records.len(), held);
+    assert!(!store.incomplete(1));
+}
