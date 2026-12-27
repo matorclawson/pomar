@@ -62,7 +62,7 @@ if [[ $mode == unsigned ]]; then
     sign "$dest/pomar"
     sign "$dest/pomar-host"
 else
-    sign "$dest/pomar" "$id.pomar"
+    sign "$dest/pomar" "$id"
     sign "$dest/pomar-host" "$id.pomar-host" host/pomar-host.entitlements
     if [[ $mode == developer-id ]]; then
         team_id=$(team "$dest/pomar")
