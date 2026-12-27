@@ -312,11 +312,15 @@ impl Started {
             self.turns.push((thread, turn.clone(), v.clone()));
         }
     }
-    /// Whether this is an error answer to one of the starts.
+    /// Whether this is the first answer to a start and an error. Ask before
+    /// `answered` records it.
     fn refused(&self, v: &Value) -> bool {
         v.get("method").is_none()
             && !v["error"].is_null()
-            && self.asked.iter().any(|(id, _)| v.get("id") == Some(id))
+            && self
+                .asked
+                .iter()
+                .any(|(id, thread)| thread.is_some() && v.get("id") == Some(id))
     }
     /// Whether a `turn/completed` is for one of these turns. `None` when the
     /// request started none, so nothing can say whose it is.
@@ -461,6 +465,7 @@ pub(super) fn exchange(
                         return Err(fault("invalid_frame"));
                     }
                     buf.clear();
+                    let refused = started.refused(&v);
                     started.answered(&v);
                     let mut done = end.terminal(&v);
                     if v["method"] == "turn/completed" {
@@ -475,13 +480,10 @@ pub(super) fn exchange(
                             None => done.map(|_| "unfinished"),
                         };
                     } else if !started.asked.is_empty() {
-                        // Accepting a start finishes nothing: until its own
-                        // completion, only a failure ends the turn.
-                        done = if started.refused(&v) {
-                            Some("failed")
-                        } else {
-                            done.filter(|d| *d == "failed")
-                        };
+                        // Only the started turn speaks for itself: besides
+                        // its completion, just a refusal of the start ends it.
+                        // Another request's answer, good or bad, does not.
+                        done = refused.then_some("failed");
                     }
                     if done.is_some() {
                         // An initial frame still unsent, or a reply partly

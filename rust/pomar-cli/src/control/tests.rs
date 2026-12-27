@@ -111,6 +111,16 @@ fn acknowledgement_before_completion() -> Result {
         simulate(input, json!({"expect_id":9}), refusal)?.0,
         "failed"
     );
+    // Another request's error, or a second answer to the start, is not this
+    // turn's failure.
+    let unrelated = "{\"id\":9,\"error\":{}}\n{\"type\":\"error\"}\n";
+    let replies = format!("{ack}{unrelated}{own}");
+    assert_eq!(
+        simulate(input, selector.clone(), replies.as_bytes())?.0,
+        "completed"
+    );
+    let late = format!("{ack}{{\"id\":2,\"error\":{{}}}}\n");
+    assert!(simulate(input, selector.clone(), late.as_bytes()).is_err());
     // A request that started no turn cannot claim one.
     assert_eq!(
         simulate(b"{\"id\":1}\n", selector, own.as_bytes())?.0,
