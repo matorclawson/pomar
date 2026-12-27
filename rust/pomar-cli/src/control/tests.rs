@@ -130,6 +130,101 @@ fn call(h: &Arc<Hub>, method: &str, p: Value) -> Result<Value> {
     next(&mut request(h, method, p)?)
 }
 
+const SENTINEL: &str = "PRIVATE-SENTINEL";
+/// Starts a turn on the `test` seat through admission and the worker, and
+/// returns it once the request has reached the returned peer.
+fn admitted(h: &Arc<Hub>) -> Result<(Value, BufReader<UnixStream>)> {
+    let (local, peer) = UnixStream::pair()?;
+    peer.set_read_timeout(Some(Duration::from_secs(3)))?;
+    let mut peer = BufReader::new(peer);
+    *h.test_rpc.lock().unwrap() = Some(local);
+    let turn = call(
+        h,
+        "turn.start",
+        json!({"seat":"test","payload":{"id":1,"method":"ask"}}),
+    )?;
+    assert_eq!(turn["status"], "running", "{turn}");
+    assert_eq!(next(&mut peer)?["method"], "ask");
+    Ok((json!({"turn_id":turn["turn_id"]}), peer))
+}
+/// A reconnecting watcher, status and wait must report the same failure, the
+/// incarnation must stay refused, and no structured receipt may carry output.
+fn assert_failed(h: &Arc<Hub>, query: &Value, reason: &str, seq: u64) -> Result {
+    let mut stream = request(h, "turn.subscribe", query.clone())?;
+    let mut terminal = loop {
+        let frame = next(&mut stream)?;
+        if frame["event"] != "turn.delta" {
+            break frame;
+        }
+    };
+    assert_eq!(terminal["event"], "turn.failed", "{terminal}");
+    assert_eq!(terminal["reason"], reason, "{terminal}");
+    assert_eq!(terminal["seq"], seq, "{terminal}");
+    assert!(terminal.get("teardown").is_none(), "{terminal}");
+    assert!(!terminal.to_string().contains(SENTINEL));
+    terminal.as_object_mut().unwrap().remove("event");
+    for method in ["turn.status", "turn.wait"] {
+        assert_eq!(call(h, method, query.clone())?, terminal, "{method}");
+    }
+    assert!(!fs::read_to_string(h.home.join("index"))?.contains(SENTINEL));
+    Ok(())
+}
+fn refusal(h: &Arc<Hub>) -> Result<Value> {
+    Ok(call(h, "turn.start", json!({"seat":"test","payload":{}}))?["error"].take())
+}
+fn failed_exchanges(h: &Arc<Hub>) -> Result {
+    for (output, reason, seq) in [
+        // Cut off mid-frame: nothing of it reaches the journal.
+        (format!("{{\"a\":\"{SENTINEL}"), "peer_eof", 2),
+        (format!("{SENTINEL}\n"), "invalid_frame", 2),
+        (
+            format!("{{\"id\":1,\"error\":{{\"message\":\"{SENTINEL}\"}}}}\n"),
+            "provider_error",
+            3,
+        ),
+    ] {
+        let (query, mut peer) = admitted(h)?;
+        peer.get_mut().write_all(output.as_bytes())?;
+        drop(peer);
+        assert_eq!(call(h, "turn.wait", query.clone())?["reason"], reason);
+        // The provider's own failure is a clean end of the exchange, so only
+        // the other causes leave the incarnation refused.
+        let clean = reason == "provider_error";
+        let check = |h: &Arc<Hub>| -> Result {
+            assert_failed(h, &query, reason, seq)?;
+            if clean {
+                assert!(h.state.lock().unwrap().blocked.is_empty());
+            } else {
+                assert_eq!(refusal(h)?, "restart interrupted incarnation");
+            }
+            Ok(())
+        };
+        check(h)?;
+        let restarted = hub(h.home.clone());
+        restarted.restore(&seats()?)?;
+        check(&restarted)?;
+        h.state.lock().unwrap().blocked.clear();
+    }
+    Ok(())
+}
+fn restart_in_flight(h: &Arc<Hub>) -> Result {
+    let (query, mut peer) = admitted(h)?;
+    write_line(peer.get_mut(), &json!({"method":SENTINEL}))?;
+    let mut stream = request(h, "turn.subscribe", query.clone())?;
+    assert_eq!(next(&mut stream)?["seq"], 1);
+    assert_eq!(next(&mut stream)?["seq"], 2);
+    let restarted = hub(h.home.clone());
+    restarted.restore(&seats()?)?;
+    assert_failed(&restarted, &query, "daemon_restart", 3)?;
+    // The first daemon's worker still owns the writer.
+    assert_eq!(refusal(&restarted)?, "ERR_SEAT_BUSY");
+    drop(peer);
+    call(h, "turn.wait", query)?;
+    assert_eq!(refusal(&restarted)?, "restart interrupted incarnation");
+    h.state.lock().unwrap().blocked.clear();
+    Ok(())
+}
+
 #[test]
 fn control_roundtrip() -> Result {
     // Isolate POMAR_VENUE from concurrent workspace tests.
@@ -266,6 +361,8 @@ fn control_roundtrip() -> Result {
     assert_eq!(next(&mut stream)?["seq"], 4);
     assert_eq!(next(&mut stream)?["event"], "turn.completed");
     assert_eq!(call(&h, "turn.reply", reply)?["error"], "turn not running");
+    failed_exchanges(&h)?;
+    restart_in_flight(&h)?;
     let (a, _peer) = UnixStream::pair()?;
     *h.test_rpc.lock().unwrap() = Some(a);
     let second = call(&h, "turn.start", json!({"seat":"test","payload":{}}))?;
