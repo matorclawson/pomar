@@ -112,7 +112,25 @@ fn remaining() -> io::Result<usize> {
     }
     Ok(n)
 }
-fn monitor(child: &mut Child, agent: &mut AgentPath) -> io::Result<()> {
+// `signalled` remembers that the launcher sent the signal, whatever is checked
+// afterwards: the exit record must not call that end spontaneous.
+fn stop_child(child: &mut Child, signalled: &mut bool) -> io::Result<std::process::ExitStatus> {
+    require(unsafe { kill(child.id() as i32, 15) } == 0)?;
+    *signalled = true;
+    child.wait()
+}
+/// Ends and reaps the supervisor after a failure, and says whether the launcher
+/// had signalled it, here or earlier.
+fn reap(child: &mut Child, signalled: bool) -> Option<(std::process::ExitStatus, bool)> {
+    let running = matches!(child.try_wait(), Ok(None));
+    if running {
+        unsafe {
+            kill(child.id() as i32, 15);
+        }
+    }
+    Some((child.wait().ok()?, signalled || running))
+}
+fn monitor(child: &mut Child, agent: &mut AgentPath, signalled: &mut bool) -> io::Result<()> {
     let start = Instant::now();
     while !Path::new("go.ready").is_file() || !Path::new("egress.ready").is_file() {
         require(child.try_wait()?.is_none() && start.elapsed() < Duration::from_secs(10))?;
@@ -159,8 +177,7 @@ fn monitor(child: &mut Child, agent: &mut AgentPath) -> io::Result<()> {
                 break (true, t);
             }
             // Only signal our unreaped child. A requested stop kills its PTY group.
-            require(unsafe { kill(child.id() as i32, 15) } == 0)?;
-            let end = child.wait()?;
+            let end = stop_child(child, signalled)?;
             require(matches!(end.code(), Some(0 | 1)))?;
             break (false, t);
         }
@@ -313,22 +330,17 @@ fn main() -> io::Result<()> {
     let oom_before = exit_record::read_oom_kills();
     let mut child = c.spawn()?;
     drop(listener);
-    let result = monitor(&mut child, &mut agent);
+    let mut signalled = false;
+    let result = monitor(&mut child, &mut agent, &mut signalled);
     if result.is_err() {
         let _ = fs::remove_file("live");
-        let running = matches!(child.try_wait(), Ok(None));
-        if running {
-            unsafe {
-                kill(child.id() as i32, 15);
-            }
-        }
-        if let Ok(end) = child.wait() {
+        if let Some((end, terminated)) = reap(&mut child, signalled) {
             // Before the agent socket goes. Renamed into place: a check may be waiting for it.
             let _ = fs::write(
                 "exit.tmp",
                 exit_record::line(
                     end,
-                    running,
+                    terminated,
                     exit_record::children_max_rss(),
                     oom_before,
                     exit_record::read_oom_kills(),
@@ -338,4 +350,27 @@ fn main() -> io::Result<()> {
         }
     }
     result
+}
+
+#[cfg(test)]
+mod exit_stop_tests {
+    use super::*;
+
+    fn sleeper() -> Child {
+        Command::new("/bin/sleep").arg("30").spawn().unwrap()
+    }
+    #[test]
+    fn exit_record_keeps_the_launchers_signal() {
+        // A requested stop whose later teardown check fails reaches `reap`
+        // with the child already gone.
+        let (mut child, mut signalled) = (sleeper(), false);
+        stop_child(&mut child, &mut signalled).unwrap();
+        assert!(reap(&mut child, signalled).unwrap().1);
+        // A failure with the supervisor still running: `reap` signals it.
+        assert!(reap(&mut sleeper(), false).unwrap().1);
+        // One that ended by itself was not signalled.
+        let mut child = Command::new("/bin/sh").args(["-c", "exit 1"]).spawn().unwrap();
+        child.wait().unwrap();
+        assert!(!reap(&mut child, false).unwrap().1);
+    }
 }
