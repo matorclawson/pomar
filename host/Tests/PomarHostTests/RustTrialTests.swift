@@ -352,3 +352,37 @@ import Testing
         #expect(value["stage"] as? String == "trial-health")
     }
 }
+
+@Test func trialDiagnosticReportsTheReapedSupervisorAsNumbers() throws {
+    func process(_ lines: String) throws -> [String: Int]? {
+        let capture = TrialDiagnostic()
+        try capture.write(Data(("pomar-step=health-socket\n" + lines).utf8))
+        let value = try #require(JSONSerialization.jsonObject(
+            with: capture.summary("trial-health-8", exit: 1)) as? [String: Any])
+        #expect(value["reason"] as? String == "health-socket")
+        #expect(value["detail"] as? String == "failed")
+        return value["process"] as? [String: Int]
+    }
+    #expect(try process("pomar-exit=1,-1,2048,0,1,0\n") == [
+        "exit_code": 1, "max_rss_kib": 2048, "oom_kill_before": 0, "oom_kill_after": 1,
+        "terminated_by_launcher": 0])
+    #expect(try process("pomar-exit=-1,9,-1,-1,-1,1\n") == ["signal": 9, "terminated_by_launcher": 1])
+    for bad in ["", "pomar-exit=1,2,3\n", "pomar-exit=SECRET,-1,1,1,1,0\n", "pomar-exit=999,-1,1,1,1,0\n",
+                "pomar-exit=1,-1,1,1,1,-1\n", "pomar-exit=1,-1,1,1,1,0,7\n"] {
+        #expect(try process(bad) == nil)
+    }
+}
+
+@Test func firstTrialDiagnosisIsKept() throws {
+    typealias Trial = AgentEnvironment.RustTrial
+    let fm = FileManager.default
+    let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try fm.createDirectory(at: dir, withIntermediateDirectories: false)
+    defer { try? fm.removeItem(at: dir) }
+    let file = dir.appendingPathComponent("diagnostic.json")
+    Trial.keep(Data("cleanup".utf8), from: "clear-trial.json", in: dir.path)
+    #expect(!fm.fileExists(atPath: file.path))
+    Trial.keep(Data("first".utf8), from: "trial-health-8", in: dir.path)
+    Trial.keep(Data("later".utf8), from: "trial-stop", in: dir.path)
+    #expect(try String(contentsOf: file, encoding: .utf8) == "first")
+}

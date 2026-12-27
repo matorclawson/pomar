@@ -352,11 +352,21 @@ extension AgentEnvironment {
                 guard code == 0 else { throw CocoaError(.fileReadCorruptFile) }
                 return false
             } catch {
-                let evidence = capture.summary(name, exit: code)
-                try? evidence.write(to: URL(fileURLWithPath: options.directory + "/diagnostic.json"), options: .atomic)
+                Self.keep(capture.summary(name, exit: code), from: name, in: options.directory)
                 throw error
             }
         }
+
+        // The first diagnosis is the nearest to the cause: a later, vaguer failure never replaces it.
+        // `clear-` commands are allowed to fail and say nothing about the trial.
+        static func keep(_ evidence: Data, from name: String, in directory: String) {
+            let path = directory + "/diagnostic.json"
+            guard !name.hasPrefix("clear-"), !FileManager.default.fileExists(atPath: path) else { return }
+            try? evidence.write(to: URL(fileURLWithPath: path), options: .atomic)
+        }
+
+        // Printed by a failing check when the launcher left a record of how the supervisor ended.
+        static let showExit = "cat /run/pomar/exit >&2 2>/dev/null || true"
 
         // The outbound relay resolves its target through the guest rootfs.
         // Keep the listener outside the container-private readiness mount.
@@ -426,6 +436,7 @@ extension AgentEnvironment {
             }
             try await job.start()
             try await command(vm, "trial-ready", """
+                trap '\(Self.showExit)' EXIT
                 cd /run/pomar
                 echo pomar-step=supervisor >&2
                 n=0
@@ -451,6 +462,7 @@ extension AgentEnvironment {
         // The supervisor can disappear between two checks. Allow the launcher
         // to finish validating both proxy fences, worker count and the artifact.
         static let pollHealth = """
+            trap '\(showExit)' EXIT
             cd /run/pomar
             if test -f complete; then exit 42; fi
             if (
@@ -475,7 +487,10 @@ extension AgentEnvironment {
             try await command(vm, "trial-stop", Self.requestStop)
             let result = try await job.wait(timeoutInSeconds: 15)
             try await job.delete()
-            guard result.exitCode == 0 else { throw CocoaError(.fileReadCorruptFile) }
+            guard result.exitCode == 0 else {
+                _ = try? await command(vm, "trial-stop", "echo pomar-step=supervisor >&2; \(Self.showExit); exit 1")
+                throw CocoaError(.fileReadCorruptFile)
+            }
             _ = try await Helper.copyArtifactOutputs(vm, names: ["trial.json"], to: options.directory + "/metrics",
                 maximum: 4096, perFile: 4096, seconds: 10)
         }

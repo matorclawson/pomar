@@ -1,3 +1,4 @@
+mod exit_record;
 mod headless;
 mod ci_guest {
     include!("ci-guest.rs");
@@ -309,17 +310,31 @@ fn main() -> io::Result<()> {
             Ok(())
         });
     }
+    let oom_before = exit_record::read_oom_kills();
     let mut child = c.spawn()?;
     drop(listener);
     let result = monitor(&mut child, &mut agent);
     if result.is_err() {
         let _ = fs::remove_file("live");
-        if matches!(child.try_wait(), Ok(None)) {
+        let running = matches!(child.try_wait(), Ok(None));
+        if running {
             unsafe {
                 kill(child.id() as i32, 15);
             }
         }
-        let _ = child.wait();
+        if let Ok(end) = child.wait() {
+            // Before the agent socket goes, which is what the host notices.
+            let _ = fs::write(
+                "exit",
+                exit_record::line(
+                    end,
+                    running,
+                    exit_record::children_max_rss(),
+                    oom_before,
+                    exit_record::read_oom_kills(),
+                ),
+            );
+        }
     }
     result
 }
