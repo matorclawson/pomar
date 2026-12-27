@@ -77,6 +77,7 @@ pomar turn stream ID [--from-seq N]
 pomar turn wait ID [--timeout-ms MS]
 pomar turn cancel|status ID
 pomar turn list [--seat NAME] [--active]
+pomar turn incident ID --venue-id ID --seat NAME --incarnation INC
 pomar events [--seat NAME] [--since SEQ]
 
 Host-side Linux ARM64 harness staging (see docs/harnesses.md)
