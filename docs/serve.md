@@ -264,8 +264,8 @@ finished stops the seat but does not replace the provider's outcome, here or in
 `session/prompt`, or Claude's `result` for a single user message; another reply
 the selector matches is not. It also reports
 and `unconfirmed` for a stop the daemon could not confirm. Saved inbound frames are compacted to
-the newest, under its own frame number, and appear once the turn ends or a
-restart interrupts it. It reports no `clean` or `dirty` stop and no times, because the record does not establish
+the newest, under its own frame number, and are read once the turn ends or a
+restart interrupts it. A running turn is `unavailable`. It reports no `clean` or `dirty` stop and no times, because the record does not establish
 them. The answer is `unavailable` for a venue without an identifier, for turns
 recorded by an older daemon, when the provider's ending was seen but could not
 be saved, and once a turn leaves the 128-turn history.

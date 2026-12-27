@@ -345,11 +345,13 @@ fn incident_outlives_a_restart(h: &Arc<Hub>) -> Result {
     let mut stream = request(h, "turn.subscribe", query.clone())?;
     assert_eq!(next(&mut stream)?["seq"], 1);
     assert_eq!(next(&mut stream)?["seq"], 2);
+    let running = call(h, "turn.status", query.clone())?;
+    let scope = json!({"schema":"pomar.incident/v2","venue":venue,"seat":"test",
+        "incarnation":running["incarnation"],"turn":running["turn_id"]});
+    // While it runs, the saved frame is not in the record: no snapshot.
+    assert_eq!(call(h, "turn.incident", scope.clone())?["error"], "unavailable");
     let restarted = hub(h.home.clone());
     restarted.restore(&seats()?)?;
-    let turn = call(&restarted, "turn.status", query.clone())?;
-    let scope = json!({"schema":"pomar.incident/v2","venue":venue,"seat":"test",
-        "incarnation":turn["incarnation"],"turn":turn["turn_id"]});
     let seen = call(&restarted, "turn.incident", scope)?;
     assert_eq!(seen["cursor"], 2, "{seen}");
     assert_eq!(seen["events"][1]["frame"], 2, "{seen}");

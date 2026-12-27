@@ -299,6 +299,9 @@ impl Hub {
                     && t["incarnation"] == p["incarnation"]
             })
             .ok_or_else(unavailable)?;
+        // Frames saved by a running turn are not in the record yet; a snapshot
+        // without them would read as complete.
+        ensure(!active(t), "unavailable")?;
         incident::project(venue, t)
     }
     fn decorate(&self, mut row: Value) -> Value {
