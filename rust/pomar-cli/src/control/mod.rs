@@ -18,6 +18,7 @@ use std::{
 };
 pub(crate) mod acp;
 mod client;
+mod incident;
 mod wire;
 pub(crate) use client::cli;
 
@@ -92,7 +93,9 @@ fn active(t: &Value) -> bool {
 }
 fn summary(t: &Value) -> Value {
     let mut s = t.clone();
-    s.as_object_mut().unwrap().remove("key_hash");
+    let o = s.as_object_mut().unwrap();
+    o.remove("key_hash");
+    o.remove(incident::RECORDED);
     s
 }
 fn num(v: &Value, k: &str, default: u64, max: u64) -> Result<u64> {
@@ -251,6 +254,31 @@ impl Hub {
             s.last.insert(field(row, "id")?.to_owned(), Instant::now());
         }
         self.persist(&s)
+    }
+    /// Answers from the persisted record alone: no wake, no provider call and
+    /// no write. Every part of the scope must match it.
+    fn incident(&self, p: &Value) -> Result<Value> {
+        let unavailable = || io::Error::other("unavailable");
+        ensure(
+            p.as_object().is_some_and(|o| o.len() == 5)
+                && p["schema"] == "pomar.incident/v2",
+            "unavailable",
+        )?;
+        let root = self.home.parent().ok_or_else(unavailable)?;
+        let policy = crate::read(&root.join("venue.json"))?;
+        let venue = policy["venue_id"].as_str().ok_or_else(unavailable)?;
+        ensure(p["venue"] == venue, "unavailable")?;
+        let s = self.state.lock().unwrap();
+        let t = s
+            .turns
+            .iter()
+            .find(|t| {
+                t["turn_id"] == p["turn"]
+                    && t["seat"] == p["seat"]
+                    && t["incarnation"] == p["incarnation"]
+            })
+            .ok_or_else(unavailable)?;
+        incident::project(venue, t)
     }
     fn decorate(&self, mut row: Value) -> Value {
         let s = self.state.lock().unwrap();
@@ -451,7 +479,7 @@ impl Hub {
             let inc = field(&row, "incarnation")?;
             let writer = persistent::rpc_writer(&persistent::runtime(&dir, &row)?)?;
             let id = persistent::random("t")?;
-            let t = json!({"turn_id":id,"seat":name,"incarnation":inc,"status":"running","seq":0,"key_hash":key});
+            let t = json!({"turn_id":id,"seat":name,"incarnation":inc,"status":"running","seq":0,"key_hash":key,incident::RECORDED:2});
             let cancel = Arc::new(AtomicBool::new(false));
             let mut s = self.state.lock().unwrap();
             ensure(
@@ -769,6 +797,7 @@ impl Hub {
                     .collect(),
             ),
             "turn.status" => summary(self.state.lock().unwrap().find(id()?)?),
+            "turn.incident" => self.incident(p)?,
             "turn.cancel" => {
                 let s = self.state.lock().unwrap();
                 s.find(id()?)?;

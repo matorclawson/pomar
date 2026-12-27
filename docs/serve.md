@@ -245,3 +245,20 @@ python3 -B tools/check-serve.py "$KIT/pomar"
 
 The second gate uses a synthetic seat and local RPC listener. It requires a
 host that permits Unix socket creation. It never starts a VM.
+
+## Incident history of a turn
+
+The daemon method `turn.incident` returns a read-only `pomar.incident/v2`
+snapshot built from the persisted turn record. Its parameters are exactly
+`schema`, `venue`, `seat`, `incarnation` and `turn`, and all must match:
+
+```json
+{"method":"turn.incident","params":{"schema":"pomar.incident/v2","venue":"v-0123456789abcdef","seat":"demo","incarnation":"i-example","turn":"t-example"}}
+```
+
+This first version reports the start, a terminal outcome when the provider
+(`completed`, `failed`) or the engine (`cancelled`, `timed_out`) established one,
+and `unconfirmed` for a stop the daemon could not confirm. It reports no frames,
+no `clean` or `dirty` stop and no times, because the record does not establish
+them. The answer is `unavailable` for a venue without an identifier, for turns
+recorded by an older daemon, and once a turn leaves the 128-turn history.

@@ -278,6 +278,38 @@ fn failed_exchanges(h: &Arc<Hub>) -> Result {
     }
     Ok(())
 }
+/// The incident of a finished turn reads the same from a restarted daemon, and
+/// only under its whole scope.
+fn incident_outlives_a_restart(h: &Arc<Hub>) -> Result {
+    let venue = crate::read(&h.home.parent().unwrap().join("venue.json"))?["venue_id"].clone();
+    for (output, kind) in [
+        ("{\"id\":1,\"result\":{}}\n", Some("completed")),
+        ("{\"id\":1,\"error\":{}}\n", Some("failed")),
+        ("", None),
+    ] {
+        let (query, mut peer) = admitted(h)?;
+        peer.get_mut().write_all(output.as_bytes())?;
+        drop(peer);
+        let turn = call(h, "turn.wait", query)?;
+        let scope = json!({"schema":"pomar.incident/v2","venue":venue,"seat":"test",
+            "incarnation":turn["incarnation"],"turn":turn["turn_id"]});
+        let seen = call(h, "turn.incident", scope.clone())?;
+        let events = seen["events"].as_array().unwrap();
+        assert_eq!(events.len(), 1 + usize::from(kind.is_some()), "{seen}");
+        assert_eq!(events.last().unwrap()["kind"], kind.unwrap_or("start"));
+        let restarted = hub(h.home.clone());
+        restarted.restore(&seats()?)?;
+        assert_eq!(call(&restarted, "turn.incident", scope.clone())?, seen);
+        for key in ["schema", "venue", "seat", "incarnation", "turn"] {
+            let mut other = scope.clone();
+            other[key] = json!("other");
+            let answer = call(&restarted, "turn.incident", other)?;
+            assert_eq!(answer["error"], "unavailable", "{key}");
+        }
+        h.state.lock().unwrap().blocked.clear();
+    }
+    Ok(())
+}
 fn restart_in_flight(h: &Arc<Hub>) -> Result {
     let (query, mut peer) = admitted(h)?;
     write_line(peer.get_mut(), &json!({"method":SENTINEL}))?;
@@ -432,6 +464,7 @@ fn control_roundtrip() -> Result {
     assert_eq!(next(&mut stream)?["seq"], 4);
     assert_eq!(next(&mut stream)?["event"], "turn.completed");
     assert_eq!(call(&h, "turn.reply", reply)?["error"], "turn not running");
+    incident_outlives_a_restart(&h)?;
     failed_exchanges(&h)?;
     restart_in_flight(&h)?;
     let (a, _peer) = UnixStream::pair()?;
