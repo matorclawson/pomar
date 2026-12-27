@@ -162,8 +162,9 @@ interrupted or without a status, and a `session/prompt` answer whose
 
 A Codex `turn/completed` ends a turn only when it names the thread and the turn
 id of a `turn/start` or `review/start` sent in that turn. Another thread's or
-turn's is journaled and ignored. An answer naming a different `reviewThreadId`,
-or a request id used twice, binds nothing. When the request started no turn, the
+turn's is journaled and ignored. An answer that carries an error or names a
+different `reviewThreadId`, a request id used twice, or two answers naming
+different turns bind nothing. When the request started no turn, the
 completion is `unfinished_turn`. Only reason `provider_error` is the provider's own
 failure.
 

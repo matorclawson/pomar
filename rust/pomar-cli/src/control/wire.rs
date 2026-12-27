@@ -255,48 +255,63 @@ impl End {
     }
 }
 
-/// The Codex turns this request started: the thread asked for under each request
-/// id still unanswered, and the thread and turn of each answer that agreed.
+/// The Codex turns this request started. Every request id sent is kept, with
+/// its thread until it is answered, and each binding with the id it came from.
 #[derive(Default)]
 struct Started {
-    any: bool,
-    asked: Vec<(Value, Value)>,
-    turns: Vec<(Value, Value)>,
+    asked: Vec<(Value, Option<Value>)>,
+    turns: Vec<(Value, Value, Value)>,
 }
 impl Started {
+    /// An id used twice binds nothing, even if it was already answered.
     fn sent(&mut self, v: &Value) {
-        if matches!(v["method"].as_str(), Some("turn/start" | "review/start")) {
-            self.any = true;
-            self.asked
-                .push((v["id"].clone(), v["params"]["threadId"].clone()));
+        if !matches!(v["method"].as_str(), Some("turn/start" | "review/start")) {
+            return;
+        }
+        let id = &v["id"];
+        if let Some(used) = self.asked.iter_mut().find(|(asked, _)| asked == id) {
+            used.1 = None;
+            self.turns.retain(|(from, _, _)| from != id);
+        } else {
+            let thread = v["params"]["threadId"].clone();
+            self.asked.push((id.clone(), Some(thread)));
         }
     }
-    /// The first answer to a request settles it. An id used twice, or an
-    /// answer naming another thread, binds nothing.
+    /// Only a clean first answer binds: no error, and no other thread. A later
+    /// answer naming another turn takes the binding away.
     fn answered(&mut self, v: &Value) {
         if v.get("method").is_some() {
             return;
         }
-        let Some(id) = v.get("id") else { return };
-        let mut matching = self.asked.iter().filter(|(asked, _)| asked == id);
-        let (Some((_, thread)), None) = (matching.next(), matching.next()) else {
+        let Some((id, thread)) = self
+            .asked
+            .iter_mut()
+            .find(|(asked, _)| v.get("id") == Some(asked))
+        else {
             return;
         };
-        let thread = thread.clone();
-        self.asked.retain(|(asked, _)| asked != id);
         let turn = &v["result"]["turn"]["id"];
+        let Some(thread) = thread.take() else {
+            self.turns
+                .retain(|(from, _, bound)| from != id || bound == turn);
+            return;
+        };
         // Codex reviews run on the thread supplied to them.
         let review = v["result"].get("reviewThreadId");
-        if turn.is_string() && review.is_none_or(|r| *r == thread) {
-            self.turns.push((thread, turn.clone()));
+        if v["error"].is_null() && turn.is_string() && review.is_none_or(|r| *r == thread) {
+            self.turns.push((id.clone(), thread, turn.clone()));
         }
     }
     /// Whether a `turn/completed` is for one of these turns. `None` when the
     /// request started none, so nothing can say whose it is.
     fn owns(&self, v: &Value) -> Option<bool> {
         let (thread, turn) = (&v["params"]["threadId"], &v["params"]["turn"]["id"]);
-        self.any.then(|| {
-            thread.is_string() && self.turns.iter().any(|(a, b)| a == thread && b == turn)
+        (!self.asked.is_empty()).then(|| {
+            thread.is_string()
+                && self
+                    .turns
+                    .iter()
+                    .any(|(_, a, b)| a == thread && b == turn)
         })
     }
 }
@@ -487,4 +502,34 @@ fn journal_budget_is_shared() -> Result {
     assert_eq!(log.reserved, 0);
     assert!(log.bytes <= LIMIT);
     Ok(())
+}
+
+#[test]
+fn a_contradicted_start_binds_no_turn() {
+    let start = json!({"id":2,"method":"turn/start","params":{"threadId":"t"}});
+    let answer = |turn: &str| json!({"id":2,"result":{"turn":{"id":turn}}});
+    let completed = |turn: &str| json!({"params":{"threadId":"t","turn":{"id":turn}}});
+    let mut failed = Started::default();
+    failed.sent(&start);
+    failed.answered(&json!({"id":2,"error":{},"result":{"turn":{"id":"u"}}}));
+    failed.answered(&answer("u"));
+    assert_eq!(failed.owns(&completed("u")), Some(false));
+    let mut reused = Started::default();
+    reused.sent(&start);
+    reused.answered(&answer("u"));
+    assert_eq!(reused.owns(&completed("u")), Some(true));
+    reused.sent(&start);
+    reused.answered(&answer("w"));
+    for turn in ["u", "w"] {
+        assert_eq!(reused.owns(&completed(turn)), Some(false));
+    }
+    let mut answered_twice = Started::default();
+    answered_twice.sent(&start);
+    answered_twice.answered(&answer("u"));
+    answered_twice.answered(&answer("u"));
+    assert_eq!(answered_twice.owns(&completed("u")), Some(true));
+    answered_twice.answered(&answer("w"));
+    for turn in ["u", "w"] {
+        assert_eq!(answered_twice.owns(&completed(turn)), Some(false));
+    }
 }
