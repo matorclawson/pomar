@@ -76,12 +76,15 @@ pub(super) struct Journal<'a> {
     pub(super) seq: u64,
     bytes: usize,
     reserved: usize,
+    /// Why the provider's own failure frame could not be journaled.
+    pub(super) lost: Option<&'static str>,
 }
 impl<'a> Journal<'a> {
     pub(super) fn new(id: &'a str, sink: &'a mut dyn Write) -> Self {
         Self {
             id,
             sink,
+            lost: None,
             seq: 0,
             bytes: 0,
             reserved: 0,
@@ -369,7 +372,14 @@ pub(super) fn exchange(
                             let _ = batch.ack.send(Err(io::Error::other("turn already ended")));
                         }
                     }
-                    log.emit("in", &v)?;
+                    if let Err(e) = log.emit("in", &v) {
+                        // The provider has already said the turn failed: that
+                        // stands, and the journal's failure travels beside it.
+                        if done != Some("failed") {
+                            return Err(e);
+                        }
+                        log.lost = Some(reason(&e));
+                    }
                     if let Some(done) = done {
                         return Ok(done);
                     }
