@@ -33,8 +33,8 @@ cp "$bin/pomar-host" "$out/pomar-host"
 cp artifacts/pomar-guestd-aarch64 "$out/guestd"
 bash tools/build-rust-seat.sh "$out/launch"
 chmod 700 "$out/"{guestd,launch,pomar,pomar-host}
-sh tools/release-signature.sh local "$out/pomar" io.github.rodriveracom.pomar.pomar
-sh tools/release-signature.sh local "$out/pomar-host" io.github.rodriveracom.pomar.pomar-host host/pomar-host.entitlements
+sh tools/release-signature.sh local "$out/pomar" ac.zeo.pomar
+sh tools/release-signature.sh local "$out/pomar-host" ac.zeo.pomar.pomar-host host/pomar-host.entitlements
 (cd "$out"
  ./pomar version
  [[ $(./pomar version) == *" slice19" ]] || exit 1

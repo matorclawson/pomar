@@ -10,7 +10,7 @@ import Security
 public enum KeyProbe {
     /// A fixed message, so two signatures from the same key are comparable runs.
     static let message = Data("pomar key-probe v1".utf8)
-    static let keychainService = "io.github.rodriveracom.pomar.key-probe"
+    static let keychainService = "ac.zeo.pomar.key-probe"
 
     public struct Result {
         public var lines: [String] = []

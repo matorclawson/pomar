@@ -54,13 +54,13 @@ cp README.md LICENSE NOTICE DEPS.md THIRD-PARTY.md CARGO-LICENSES.tsv SWIFTPM-LI
 check_attribution "$dest"
 find "$dest" -type d -name __pycache__ -prune -exec rm -rf {} +
 sign(){ sh tools/release-signature.sh "$mode" "$@"; }
-id=io.github.rodriveracom.pomar
+id=ac.zeo.pomar
 team_id=""
 if [[ $mode == unsigned ]]; then
     sign "$dest/pomar"
     sign "$dest/pomar-host"
 else
-    sign "$dest/pomar" "$id.pomar"
+    sign "$dest/pomar" "$id"
     sign "$dest/pomar-host" "$id.pomar-host" host/pomar-host.entitlements
     if [[ $mode == developer-id ]]; then
         team_id=$(team "$dest/pomar")
@@ -102,10 +102,10 @@ class Pomar < Formula
   depends_on macos: :tahoe
   def install
     libexec.install Dir["*"]
-    bin.install_symlink libexec/"pomar"
+    bin.write_exec_script libexec/"pomar"
   end
   test do
-    assert_match "slice19", shell_output("#{bin}/pomar version")
+    assert_match "pomar #{version} ", shell_output("#{bin}/pomar version")
   end
 end
 RUBY
