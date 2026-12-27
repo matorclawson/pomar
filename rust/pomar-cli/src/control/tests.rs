@@ -187,20 +187,22 @@ fn failed_exchanges(h: &Arc<Hub>) -> Result {
         peer.get_mut().write_all(output.as_bytes())?;
         drop(peer);
         assert_eq!(call(h, "turn.wait", query.clone())?["reason"], reason);
-        // The provider's own failure is a clean end of the exchange.
-        if reason == "provider_error" {
-            assert!(h.state.lock().unwrap().blocked.is_empty());
-            let status = call(h, "turn.status", query)?;
-            assert_eq!(status["seq"], seq, "{status}");
-            assert!(!status.to_string().contains(SENTINEL));
-            continue;
-        }
-        assert_failed(h, &query, reason, seq)?;
-        assert_eq!(refusal(h)?, "restart interrupted incarnation");
+        // The provider's own failure is a clean end of the exchange, so only
+        // the other causes leave the incarnation refused.
+        let clean = reason == "provider_error";
+        let check = |h: &Arc<Hub>| -> Result {
+            assert_failed(h, &query, reason, seq)?;
+            if clean {
+                assert!(h.state.lock().unwrap().blocked.is_empty());
+            } else {
+                assert_eq!(refusal(h)?, "restart interrupted incarnation");
+            }
+            Ok(())
+        };
+        check(h)?;
         let restarted = hub(h.home.clone());
         restarted.restore(&seats()?)?;
-        assert_failed(&restarted, &query, reason, seq)?;
-        assert_eq!(refusal(&restarted)?, "restart interrupted incarnation");
+        check(&restarted)?;
         h.state.lock().unwrap().blocked.clear();
     }
     Ok(())
