@@ -425,7 +425,7 @@ fn control_roundtrip() -> Result {
         s.enter("test")?;
         s.turns.push_back(json!({"turn_id":"late","status":"running","seat":"test","incarnation":"i-old"}));
     }
-    h.finish("late","test","i-old","timed_out",None,0,Instant::now(),true,None);
+    h.finish("late","test","i-old","timed_out",(None,None),0,Instant::now(),true,None);
     assert_eq!(h.state.lock().unwrap().find("late")?["teardown"],"uncertain");
     assert!(!d.join("stop").exists());
     h.stopping.store(true, Ordering::Release);
@@ -834,6 +834,54 @@ fn failures_have_closed_reasons() -> Result {
     Ok(())
 }
 #[test]
+fn provider_error_outlives_a_failed_journal_write() -> Result {
+    // Takes the request, then refuses the provider's answer.
+    struct Once(bool);
+    impl Write for Once {
+        fn write(&mut self, bytes: &[u8]) -> Result<usize> {
+            if std::mem::replace(&mut self.0, true) {
+                return Err(io::Error::other("PRIVATE-SENTINEL"));
+            }
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> Result {
+            Ok(())
+        }
+    }
+    let run = |reply: &[u8]| -> Result<(Result<&'static str>, Option<&'static str>)> {
+        let (local, mut peer) = UnixStream::pair()?;
+        peer.write_all(reply)?;
+        let mut sink = Once(false);
+        let mut log = wire::Journal::new("test", &mut sink);
+        let outcome = wire::exchange(
+            local,
+            &[json!({"id":1})],
+            wire::End::Id(json!(1)),
+            Instant::now() + Duration::from_secs(2),
+            &AtomicBool::new(false),
+            std::sync::mpsc::sync_channel(1).1,
+            &mut log,
+        );
+        Ok((outcome, log.lost))
+    };
+    let (outcome, lost) = run(b"{\"id\":1,\"error\":{}}\n")?;
+    assert_eq!(
+        settle(outcome, lost, true),
+        ("failed", Some("provider_error"), Some("journal_write"), true)
+    );
+    // A success whose frame is lost is still a journal failure.
+    let (outcome, lost) = run(b"{\"id\":1,\"result\":{}}\n")?;
+    assert_eq!(
+        settle(outcome, lost, true),
+        ("failed", Some("journal_write"), None, true)
+    );
+    assert_eq!(
+        settle(Ok("failed"), None, false),
+        ("failed", Some("provider_error"), Some("journal_sync"), false)
+    );
+    Ok(())
+}
+#[test]
 fn verdict_separates_the_provider_from_the_path_to_it() {
     assert_eq!(verdict(Ok("completed"), true), ("completed", None));
     assert_eq!(
@@ -881,7 +929,8 @@ fn failure_reason_survives_status_wait_and_restart() -> Result {
             h.state.lock().unwrap().cancels.insert(id.into(), flag);
         }
         let ambiguous = status != "completed";
-        h.finish(id, "demo", "i-1", status, reason, 3, Instant::now(), ambiguous, None);
+        let cause = (reason, None);
+        h.finish(id, "demo", "i-1", status, cause, 3, Instant::now(), ambiguous, None);
     }
     let check = |h: &Arc<Hub>| -> Result {
         for method in ["turn.status", "turn.wait"] {
