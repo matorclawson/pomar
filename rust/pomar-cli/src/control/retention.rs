@@ -15,6 +15,9 @@ pub(super) struct Store {
     records: VecDeque<Value>,
     /// Until then, a record the age limit would still hold is missing.
     lost_until_ms: u64,
+    /// A turn history from before the store may have dropped an unconfirmed
+    /// stop. Those have no age limit, so no passage of time clears this.
+    prior_unknown: bool,
 }
 
 pub(super) fn now_ms() -> u64 {
@@ -53,6 +56,9 @@ impl Store {
         let lost_until_ms = v["lost_until_ms"]
             .as_u64()
             .ok_or_else(|| io::Error::other("invalid incident store"))?;
+        let prior_unknown = v["prior_unknown"]
+            .as_bool()
+            .ok_or_else(|| io::Error::other("invalid incident store"))?;
         ensure(
             records.len() <= COUNT && records.iter().map(size).sum::<usize>() <= BYTES,
             "invalid incident store",
@@ -60,12 +66,14 @@ impl Store {
         Ok(Self {
             records,
             lost_until_ms,
+            prior_unknown,
         })
     }
-    /// The store for an index written before there was one. Its history may
-    /// already have dropped turns, so coverage is incomplete for one age limit.
-    /// It does not say when turns ended: only unconfirmed stops, which have no
-    /// age limit, are carried over.
+    /// The store for an index written before there was one. It does not say
+    /// when turns ended, so only unconfirmed stops, which have no age limit,
+    /// are carried over and coverage is incomplete for one age limit. A history
+    /// that reached its limit may also have dropped turns. It drops one only to
+    /// admit another, so a shorter history never has.
     pub(super) fn migrate(history: &VecDeque<Value>, now: u64) -> Self {
         Self {
             records: history
@@ -74,10 +82,13 @@ impl Store {
                 .map(|t| record(t, None))
                 .collect(),
             lost_until_ms: now.saturating_add(AGE_MS),
+            // One short of the limit: a failed admission takes its turn back.
+            prior_unknown: history.len() >= HISTORY - 1,
         }
     }
     pub(super) fn snapshot(&self) -> Value {
-        json!({"records":self.records,"lost_until_ms":self.lost_until_ms})
+        json!({"records":self.records,"lost_until_ms":self.lost_until_ms,
+            "prior_unknown":self.prior_unknown})
     }
     /// Retains an ended turn's facts. A turn without any has nothing to keep.
     pub(super) fn add(&mut self, t: &Value, now: u64) {
@@ -112,9 +123,9 @@ impl Store {
         let (count, bytes) = held.fold((0, 0), |(n, b), r| (n + 1, b + size(r)));
         count + active < COUNT && bytes + (active + 1) * RECORD <= BYTES
     }
-    /// Whether a record younger than the age limit may be missing.
+    /// Whether a record that retention should still hold may be missing.
     pub(super) fn incomplete(&self, now: u64) -> bool {
-        now < self.lost_until_ms
+        self.prior_unknown || now < self.lost_until_ms
     }
 }
 
@@ -170,6 +181,17 @@ fn an_index_without_a_store_has_unknown_coverage_and_no_end_times() -> Result {
     );
     assert!(store.incomplete(4 + AGE_MS));
     assert!(!store.incomplete(5 + AGE_MS));
+    Ok(())
+}
+#[test]
+fn a_full_history_from_before_the_store_stays_incomplete() -> Result {
+    for (length, ever) in [(HISTORY - 2, false), (HISTORY - 1, true), (HISTORY, true)] {
+        let history = (0..length).map(|id| turn(id, "completed")).collect();
+        let mut store = Store::load(&Store::migrate(&history, 0).snapshot())?;
+        store.add(&turn(length, "completed"), 100 * AGE_MS);
+        let store = Store::load(&store.snapshot())?;
+        assert_eq!(store.incomplete(100 * AGE_MS), ever, "{length}");
+    }
     Ok(())
 }
 #[test]
