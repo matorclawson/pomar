@@ -204,7 +204,7 @@ impl Venue {
         if self.policy.get("venue_id").is_none() {
             let home = self.root.join(".control");
             let _offline = self.offline(&home)?;
-            self.back_up(&home)?;
+            self.back_up(&home, &sync)?;
             self.policy["venue_id"] = json!(persistent::random("v")?);
             let dir = self.root.join(IDENTIFY);
             if !dir.try_exists()? {
@@ -250,7 +250,7 @@ impl Venue {
     }
     /// Makes the policy's exact bytes durable in `home`. An earlier backup is
     /// never replaced.
-    fn back_up(&self, home: &Path) -> Result {
+    fn back_up(&self, home: &Path, sync: &impl Fn(&Path) -> Result) -> Result {
         let (locked, named) = (self.lock.metadata()?, self.root.symlink_metadata()?);
         ensure(
             locked.dev() == named.dev() && locked.ino() == named.ino(),
@@ -949,9 +949,23 @@ mod tests {
         fs::remove_dir_all(dir)?;
         let given = Venue::open(&root)?.report()?["venue_id"].clone();
         assert!(given.is_string() && given != id);
-        // A sync that fails after the rename is made good by the retry.
+        // A backup that cannot be made durable leaves the policy alone.
         record(&path, &policy)?;
-        let refuse = |_: &Path| Err(io::Error::other("sync"));
+        fs::remove_file(&backup)?;
+        for failing in [&home, &root] {
+            let refuse = |dir: &Path| {
+                ensure(dir != failing.as_path(), "sync")?;
+                sync(dir)
+            };
+            assert!(Venue::open(&root)?.identify_with(refuse).is_err());
+            assert_eq!(fs::read(&path)?, legacy);
+        }
+        // A sync that fails after the rename is made good by the retry.
+        let refuse = |dir: &Path| {
+            // Fail only once the identifier is in place.
+            ensure(dir != root.as_path() || fs::read(&path)? == legacy, "sync")?;
+            sync(dir)
+        };
         assert!(Venue::open(&root)?.identify_with(refuse).is_err());
         let renamed = Venue::open(&root)?.report()?["venue_id"].clone();
         assert!(renamed.is_string());
@@ -962,6 +976,7 @@ mod tests {
         })?;
         assert!(synced.get());
         assert_eq!(Venue::open(&root)?.report()?["venue_id"], renamed);
+        assert_eq!(fs::read(&backup)?, legacy);
         for bad in [
             json!(7),
             json!("../x"),
