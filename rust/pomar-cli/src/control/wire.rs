@@ -169,6 +169,8 @@ pub(super) fn frames(data: &[u8]) -> Result<Vec<Value>> {
 #[derive(Debug)]
 pub(super) enum End {
     Id(Value),
+    /// The id of an ACP `session/prompt`, whose answer must say why it stopped.
+    Prompt(Value),
     Field(String, String),
 }
 impl End {
@@ -190,7 +192,14 @@ impl End {
                 v.is_string() || v.is_i64() || v.is_u64(),
                 "invalid expected id",
             )?;
-            return Ok(Self::Id(v.clone()));
+            let prompt = frames
+                .iter()
+                .any(|f| f.get("id") == Some(v) && f["method"] == "session/prompt");
+            return Ok(if prompt {
+                Self::Prompt(v.clone())
+            } else {
+                Self::Id(v.clone())
+            });
         }
         Ok(Self::Field("type".into(), "result".into()))
     }
@@ -199,7 +208,7 @@ impl End {
             return None;
         }
         let matched = match self {
-            Self::Id(id) => {
+            Self::Id(id) | Self::Prompt(id) => {
                 v.get("id") == Some(id)
                     && v.get("method").is_none()
                     && (v.get("result").is_some() || v.get("error").is_some())
@@ -209,6 +218,18 @@ impl End {
             }),
         };
         if matched {
+            // A Codex turn and an ACP prompt finished only if they say so.
+            let status = v["params"]["turn"].get("status");
+            let finished = if v["method"] == "turn/completed" || status.is_some() {
+                status.is_some_and(|s| s == "completed")
+            } else if let Some(stop) = v["result"].get("stopReason") {
+                matches!(
+                    stop.as_str(),
+                    Some("end_turn" | "max_tokens" | "max_turn_requests" | "refusal")
+                )
+            } else {
+                !matches!(self, Self::Prompt(_))
+            };
             Some(
                 if !v["error"].is_null()
                     || v["is_error"] == true
@@ -216,14 +237,9 @@ impl End {
                     || v["params"]["turn"]["status"] == "failed"
                 {
                     "failed"
-                } else if v["result"]["stopReason"] == "cancelled"
-                    || v["params"]["turn"]
-                        .get("status")
-                        .is_some_and(|s| s != "completed")
-                {
-                    // Ended without finishing: neither a success nor a
-                    // failure the provider reported.
-                    "interrupted"
+                } else if !finished {
+                    // Neither a success nor a failure the provider reported.
+                    "unfinished"
                 } else {
                     "completed"
                 },

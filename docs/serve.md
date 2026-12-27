@@ -155,9 +155,10 @@ then refuses if still busy. It leaves detached owners running. A daemon
 restart reloads the ledger and marks interrupted turns failed. It never
 resubmits their input.
 
-A turn the provider ends as interrupted or cancelled, without Pomar having
-asked, is stored as `failed` with reason `provider_interrupted`. It is not
-recorded as completed. Only reason `provider_error` is the provider's own
+A turn whose terminal frame does not say it finished is stored as `failed` with
+reason `unfinished_turn`, not as completed. That covers a Codex turn that ends
+interrupted or without a status, and a `session/prompt` answer whose
+`stopReason` is `cancelled`, missing or unknown. Only reason `provider_error` is the provider's own
 failure.
 
 ## Refresh a seat to a landed base
