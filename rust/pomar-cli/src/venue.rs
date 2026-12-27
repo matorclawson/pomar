@@ -113,6 +113,9 @@ impl Venue {
         self.policy["rpc_only"] == true
     }
     pub(super) fn init(root: &Path, a: &Args) -> Result {
+        Self::init_with(root, a, sync)
+    }
+    fn init_with(root: &Path, a: &Args, sync: impl Fn(&Path) -> Result) -> Result {
         let mut host = hardware()?;
         if a.contains_key("cpus") || a.contains_key("memory-mib") {
             let n = |k| arg(a, k)?.parse::<i64>().map_err(io::Error::other);
@@ -130,7 +133,9 @@ impl Venue {
         let _lock = lock_root(root)?;
         if root.join(POLICY).try_exists()? {
             ensure(a.len() == 1 && a.contains_key("root"), "already initialized")?;
-            return Ok(());
+            // An earlier init may have renamed the policy into place and then
+            // failed to sync; do not report success until it is durable.
+            return sync(root);
         }
         ensure(
             root.read_dir()?.next().is_none(),
@@ -722,6 +727,18 @@ mod tests {
         let id = Venue::open(&root)?.report()?["venue_id"].clone();
         assert!(id.as_str().is_some_and(|s| s.starts_with("v-") && s.len() == 18));
         Venue::open(&root)?.identify()?;
+        assert_eq!(Venue::open(&root)?.report()?["venue_id"], id);
+        // Repeating init keeps the identifier and succeeds only once synced.
+        let text = root.to_str().unwrap().to_owned();
+        let again = Args::from([("root", text.as_str())]);
+        let refuse = |_: &Path| Err(io::Error::other("sync"));
+        assert!(Venue::init_with(&root, &again, refuse).is_err());
+        let synced = std::cell::Cell::new(false);
+        Venue::init_with(&root, &again, |dir| {
+            synced.set(dir == root);
+            Ok(())
+        })?;
+        assert!(synced.get());
         assert_eq!(Venue::open(&root)?.report()?["venue_id"], id);
         // A venue from before identifiers opens without one until asked.
         let path = root.join(POLICY);
