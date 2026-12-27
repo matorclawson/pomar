@@ -323,9 +323,9 @@ fn main() -> io::Result<()> {
             }
         }
         if let Ok(end) = child.wait() {
-            // Before the agent socket goes, which is what the host notices.
+            // Before the agent socket goes. Renamed into place: a check may be waiting for it.
             let _ = fs::write(
-                "exit",
+                "exit.tmp",
                 exit_record::line(
                     end,
                     running,
@@ -333,7 +333,8 @@ fn main() -> io::Result<()> {
                     oom_before,
                     exit_record::read_oom_kills(),
                 ),
-            );
+            )
+            .and_then(|()| fs::rename("exit.tmp", "exit"));
         }
     }
     result

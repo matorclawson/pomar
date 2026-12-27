@@ -15,7 +15,9 @@ final class TrialDiagnostic: Writer, @unchecked Sendable {
     }
     func close() throws {}
     // The launcher's record of the supervisor it reaped: six bounded integers, -1 where unavailable.
+    // `unavailable` when a failing check waited for the record and there was none.
     private static func process(_ line: Substring) -> [String: Int]? {
+        if line == "pomar-exit=unavailable" { return ["unavailable": 1] }
         let parts = line.dropFirst("pomar-exit=".count).split(separator: ",", omittingEmptySubsequences: false)
         let limits = [255, 128, 1 << 53, 1 << 53, 1 << 53, 1]
         let numbers = parts.compactMap { Int($0) }

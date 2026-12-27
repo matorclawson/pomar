@@ -504,6 +504,9 @@ pub fn stopping() -> bool {
 /// How the reaped guest supervisor ended. Only known names with bounded
 /// numbers pass, and the scopes are stated here rather than read.
 fn supervisor(v: &Value) -> Option<Value> {
+    if v["unavailable"] == 1 {
+        return Some(json!({"unavailable":true}));
+    }
     let mut out = serde_json::Map::new();
     for (name, max) in [
         ("exit_code", 255),
@@ -961,6 +964,10 @@ mod diagnostic_tests {
         assert_eq!(read["oom_kill_after"], 1);
         assert!(read.get("signal").is_none());
         assert!(!read.to_string().contains("PRIVATE"));
+        assert_eq!(
+            supervisor(&json!({"unavailable":1,"raw":"PRIVATE"})),
+            Some(json!({"unavailable":true}))
+        );
         for bad in [json!(null), json!({}), json!({"exit_code":256}), json!({"signal":"PRIVATE"})] {
             assert!(supervisor(&bad).is_none(), "{bad}");
         }
