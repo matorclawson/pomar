@@ -2,33 +2,33 @@
 //! the turn's record establishes; anything else stays absent.
 use super::*;
 
-/// Marks a turn record whose outcome was classified well enough to project.
-/// Records from older daemons read every unfailed ending as `completed`.
-pub(super) const RECORDED: &str = "incident";
+/// A turn record's facts, in the order they were observed. Records from older
+/// daemons have none.
+pub(super) const FACTS: &str = "incident";
 
-/// The provider's word for `completed` and `failed`, the engine's for
-/// `cancelled` and `timed_out`. A lost connection, a restart or a refused start
-/// establishes none of them.
-fn terminal(t: &Value) -> Option<&'static str> {
-    match t["status"].as_str()? {
-        "completed" => Some("completed"),
-        "failed" if t["reason"] == "provider_error" => Some("failed"),
+/// The terminal fact a finished turn establishes. `completed` and `failed` are
+/// the provider's word, so its terminal frame must be bound to the turn;
+/// `cancelled` and `timed_out` are the engine's. A lost connection, a restart
+/// or a refused start establishes none of them.
+pub(super) fn terminal(status: &str, reason: Option<&str>, bound: bool) -> Option<&'static str> {
+    match status {
+        "completed" if bound => Some("completed"),
+        "failed" if bound && reason == Some("provider_error") => Some("failed"),
         "cancelled" => Some("cancelled"),
         "timed_out" => Some("timed_out"),
         _ => None,
     }
 }
 
-/// The snapshot of turn `t` in `venue`. Facts are only ever appended, so a
-/// later snapshot extends an earlier one. Nothing records when a fact was
-/// observed or whether a confirmed stop was clean, so neither is claimed.
+/// The snapshot of turn `t` in `venue`: its stored facts, numbered. Nothing
+/// records when one was observed or whether a confirmed stop was clean, so
+/// neither is claimed.
 pub(super) fn project(venue: &str, t: &Value) -> Result<Value> {
-    ensure(t[RECORDED] == 2, "unavailable")?;
-    let unconfirmed = (t["teardown"] == "uncertain").then_some("unconfirmed");
-    let events: Vec<Value> = ["start"]
-        .into_iter()
-        .chain(unconfirmed)
-        .chain(terminal(t))
+    let facts = t[FACTS]
+        .as_array()
+        .ok_or_else(|| io::Error::other("unavailable"))?;
+    let events: Vec<Value> = facts
+        .iter()
         .enumerate()
         .map(|(i, kind)| json!({"seq":i+1,"at_ms":null,"kind":kind}))
         .collect();
@@ -44,23 +44,14 @@ pub(super) fn project(venue: &str, t: &Value) -> Result<Value> {
 }
 
 #[test]
-fn a_record_projects_only_what_it_establishes() -> Result {
-    let kinds = |status: &str, reason: Option<&str>, teardown: Option<&str>| -> Result<Vec<Value>> {
-        let t = json!({RECORDED:2,"status":status,"reason":reason,"teardown":teardown,
-            "seat":"s","incarnation":"i-a","turn_id":"t-a"});
-        Ok(project("v-0123456789abcdef", &t)?["events"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|e| e["kind"].clone())
-            .collect())
-    };
-    assert_eq!(kinds("running", None, None)?, ["start"]);
-    assert_eq!(kinds("completed", None, None)?, ["start", "completed"]);
+fn only_authority_makes_a_terminal_fact() {
+    assert_eq!(terminal("completed", None, true), Some("completed"));
     assert_eq!(
-        kinds("failed", Some("provider_error"), None)?,
-        ["start", "failed"]
+        terminal("failed", Some("provider_error"), true),
+        Some("failed")
     );
+    assert_eq!(terminal("completed", None, false), None);
+    assert_eq!(terminal("failed", Some("provider_error"), false), None);
     for reason in [
         "peer_eof",
         "daemon_restart",
@@ -68,17 +59,12 @@ fn a_record_projects_only_what_it_establishes() -> Result {
         "start_refused",
         "unfinished_turn",
     ] {
-        assert_eq!(kinds("failed", Some(reason), None)?, ["start"]);
+        assert_eq!(terminal("failed", Some(reason), true), None);
     }
-    assert_eq!(
-        kinds("cancelled", None, Some("stopped"))?,
-        ["start", "cancelled"]
-    );
-    assert_eq!(
-        kinds("timed_out", None, Some("uncertain"))?,
-        ["start", "unconfirmed", "timed_out"]
-    );
+    for engine in ["cancelled", "timed_out"] {
+        assert_eq!(terminal(engine, None, false), Some(engine));
+    }
+    assert_eq!(terminal("running", None, false), None);
     let old = json!({"status":"completed","seat":"s","incarnation":"i-a","turn_id":"t-a"});
     assert!(project("v-0123456789abcdef", &old).is_err());
-    Ok(())
 }

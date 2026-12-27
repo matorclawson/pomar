@@ -205,17 +205,16 @@ const SENTINEL: &str = "PRIVATE-SENTINEL";
 /// Starts a turn on the `test` seat through admission and the worker, and
 /// returns it once the request has reached the returned peer.
 fn admitted(h: &Arc<Hub>) -> Result<(Value, BufReader<UnixStream>)> {
+    admitted_with(h, json!({"id":1,"method":"ask"}))
+}
+fn admitted_with(h: &Arc<Hub>, payload: Value) -> Result<(Value, BufReader<UnixStream>)> {
     let (local, peer) = UnixStream::pair()?;
     peer.set_read_timeout(Some(Duration::from_secs(3)))?;
     let mut peer = BufReader::new(peer);
     *h.test_rpc.lock().unwrap() = Some(local);
-    let turn = call(
-        h,
-        "turn.start",
-        json!({"seat":"test","payload":{"id":1,"method":"ask"}}),
-    )?;
+    let turn = call(h, "turn.start", json!({"seat":"test","payload":payload}))?;
     assert_eq!(turn["status"], "running", "{turn}");
-    assert_eq!(next(&mut peer)?["method"], "ask");
+    assert_eq!(next(&mut peer)?, payload);
     Ok((json!({"turn_id":turn["turn_id"]}), peer))
 }
 /// A reconnecting watcher, status and wait must report the same failure, the
@@ -282,12 +281,28 @@ fn failed_exchanges(h: &Arc<Hub>) -> Result {
 /// only under its whole scope.
 fn incident_outlives_a_restart(h: &Arc<Hub>) -> Result {
     let venue = crate::read(&h.home.parent().unwrap().join("venue.json"))?["venue_id"].clone();
-    for (output, kind) in [
-        ("{\"id\":1,\"result\":{}}\n", Some("completed")),
-        ("{\"id\":1,\"error\":{}}\n", Some("failed")),
-        ("", None),
+    let prompt = json!({"id":1,"method":"session/prompt"});
+    let codex = json!({"id":1,"method":"turn/start","params":{"threadId":"t"}});
+    let claude = json!({"type":"user"});
+    let finished = "{\"id\":1,\"result\":{\"turn\":{\"id\":\"u\"}}}\n{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"t\",\"turn\":{\"id\":\"u\",\"status\":\"completed\"}}}\n";
+    for (payload, output, kind) in [
+        (
+            &prompt,
+            "{\"id\":1,\"result\":{\"stopReason\":\"end_turn\"}}\n",
+            Some("completed"),
+        ),
+        (&prompt, "{\"id\":1,\"error\":{}}\n", Some("failed")),
+        (&codex, finished, Some("completed")),
+        (&claude, "{\"type\":\"result\"}\n", Some("completed")),
+        // A reply the selector matches is not a provider's turn ending.
+        (
+            &json!({"id":1,"method":"ask"}),
+            "{\"id\":1,\"result\":{}}\n",
+            None,
+        ),
+        (&prompt, "", None),
     ] {
-        let (query, mut peer) = admitted(h)?;
+        let (query, mut peer) = admitted_with(h, payload.clone())?;
         peer.get_mut().write_all(output.as_bytes())?;
         drop(peer);
         let turn = call(h, "turn.wait", query)?;
@@ -529,7 +544,7 @@ fn control_roundtrip() -> Result {
         s.enter("test")?;
         s.turns.push_back(json!({"turn_id":"late","status":"running","seat":"test","incarnation":"i-old"}));
     }
-    h.finish("late","test","i-old","timed_out",(None,None),0,Instant::now(),true,None);
+    h.finish("late","test","i-old","timed_out",(None,None,false),0,Instant::now(),true,None);
     assert_eq!(h.state.lock().unwrap().find("late")?["teardown"],"uncertain");
     assert!(!d.join("stop").exists());
     h.stopping.store(true, Ordering::Release);
@@ -1039,7 +1054,7 @@ fn failure_reason_survives_status_wait_and_restart() -> Result {
         }
         let ambiguous = status != "completed";
         let cause = (reason, None);
-        h.finish(id, "demo", "i-1", status, cause, 3, Instant::now(), ambiguous, None);
+        h.finish(id, "demo", "i-1", status, (cause.0, cause.1, false), 3, Instant::now(), ambiguous, None);
     }
     let check = |h: &Arc<Hub>| -> Result {
         for method in ["turn.status", "turn.wait"] {

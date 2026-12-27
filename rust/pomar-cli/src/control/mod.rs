@@ -95,7 +95,7 @@ fn summary(t: &Value) -> Value {
     let mut s = t.clone();
     let o = s.as_object_mut().unwrap();
     o.remove("key_hash");
-    o.remove(incident::RECORDED);
+    o.remove(incident::FACTS);
     s
 }
 fn num(v: &Value, k: &str, default: u64, max: u64) -> Result<u64> {
@@ -259,6 +259,8 @@ impl Hub {
     /// no write. Every part of the scope must match it.
     fn incident(&self, p: &Value) -> Result<Value> {
         let unavailable = || io::Error::other("unavailable");
+        // A daemon that failed to persist may hold facts no restart will have.
+        ensure(!self.stopping.load(Ordering::Acquire), "unavailable")?;
         ensure(
             p.as_object().is_some_and(|o| o.len() == 5)
                 && p["schema"] == "pomar.incident/v2",
@@ -479,7 +481,7 @@ impl Hub {
             let inc = field(&row, "incarnation")?;
             let writer = persistent::rpc_writer(&persistent::runtime(&dir, &row)?)?;
             let id = persistent::random("t")?;
-            let t = json!({"turn_id":id,"seat":name,"incarnation":inc,"status":"running","seq":0,"key_hash":key,incident::RECORDED:2});
+            let t = json!({"turn_id":id,"seat":name,"incarnation":inc,"status":"running","seq":0,"key_hash":key,incident::FACTS:["start"]});
             let cancel = Arc::new(AtomicBool::new(false));
             let mut s = self.state.lock().unwrap();
             ensure(
@@ -535,10 +537,10 @@ impl Hub {
                     let deadline = start + Duration::from_millis(ms);
                     wire::exchange(sock, &input, end, deadline, &cancel, rx, &mut log)
                 })();
-                let (seq, lost) = (log.seq, log.lost);
+                let (seq, lost, bound) = (log.seq, log.lost, log.bound);
                 let (status, reason, journal_error, ambiguous) =
                     settle(outcome, lost, journal.sync_all().is_ok());
-                let cause = (reason, journal_error);
+                let cause = (reason, journal_error, bound);
                 hub.finish(&turn, &name, &inc, status, cause, seq, start, ambiguous, Some(writer));
             });
             if let Err(e) = spawn {
@@ -547,7 +549,7 @@ impl Hub {
                     field(&t, "seat")?,
                     field(&t, "incarnation")?,
                     "failed",
-                    (Some("spawn"), None),
+                    (Some("spawn"), None, false),
                     0,
                     Instant::now(),
                     false,
@@ -569,7 +571,7 @@ impl Hub {
         name: &str,
         inc: &str,
         status: &str,
-        (reason, journal_error): (Option<&'static str>, Option<&'static str>),
+        (reason, journal_error, bound): (Option<&'static str>, Option<&'static str>, bool),
         seq: u64,
         start: Instant,
         ambiguous: bool,
@@ -624,6 +626,13 @@ impl Hub {
             t["journal_error"] = json!(lost);
         }
         t["duration_ms"] = json!(elapsed);
+        // Facts are appended once, in the order observed: the stop came first.
+        if let Some(facts) = t.get_mut(incident::FACTS).and_then(Value::as_array_mut) {
+            if outcome == Some("uncertain") {
+                facts.push(json!("unconfirmed"));
+            }
+            facts.extend(incident::terminal(status, reason, bound).map(|k| json!(k)));
+        }
         s.event(&format!("turn.{status}"), name, &json!(inc), &json!(id));
         if self.persist(&s).is_err() {
             self.stopping.store(true, Ordering::Release);

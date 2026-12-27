@@ -257,7 +257,10 @@ snapshot built from the persisted turn record. Its parameters are exactly
 ```
 
 This first version reports the start, a terminal outcome when the provider
-(`completed`, `failed`) or the engine (`cancelled`, `timed_out`) established one,
+(`completed`, `failed`) or the engine (`cancelled`, `timed_out`) established one.
+The provider's word is a bound Codex `turn/completed`, the answer to an ACP
+`session/prompt`, or Claude's `result` for a single user message; another reply
+the selector matches is not. It also reports
 and `unconfirmed` for a stop the daemon could not confirm. It reports no frames,
 no `clean` or `dirty` stop and no times, because the record does not establish
 them. The answer is `unavailable` for a venue without an identifier, for turns
