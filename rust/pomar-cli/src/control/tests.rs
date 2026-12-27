@@ -327,7 +327,12 @@ fn incident_outlives_a_restart(h: &Arc<Hub>) -> Result {
     Ok(())
 }
 /// Ends a turn on a seat of its own, without a worker.
-fn finish_directly(h: &Arc<Hub>, id: &str, cancel: bool) -> Result<Value> {
+fn finish_directly(
+    h: &Arc<Hub>,
+    id: &str,
+    ended: &'static str,
+    cancel: bool,
+) -> Result<Value> {
     {
         let mut s = h.state.lock().unwrap();
         s.enter(id)?;
@@ -337,34 +342,60 @@ fn finish_directly(h: &Arc<Hub>, id: &str, cancel: bool) -> Result<Value> {
                 .insert(id.into(), Arc::new(AtomicBool::new(true)));
         }
     }
-    let cause = (None, None, true);
-    h.finish(id, id, "i-1", "completed", cause, 1, Instant::now(), false, None);
+    let cause = (None, None, ended == "completed");
+    h.finish(id, id, "i-1", ended, cause, 1, Instant::now(), false, None);
     let venue = crate::read(&h.home.parent().unwrap().join("venue.json"))?["venue_id"].clone();
     Ok(json!({"schema":"pomar.incident/v2","venue":venue,"seat":id,"incarnation":"i-1","turn":id}))
 }
 fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
-    let one = hub(h.home.clone());
-    let scope = finish_directly(&one, "late-cancel", true)?;
-    let seen = one.incident(&scope)?;
-    let kinds: Vec<&Value> = seen["events"].as_array().unwrap().iter().map(|e| &e["kind"]).collect();
-    // The stop of this made-up seat cannot be confirmed.
-    assert_eq!(kinds, ["start", "completed", "unconfirmed"]);
-    // An index that cannot be replaced: nothing uncommitted is served.
+    // The provider finishing first, and the cancel being seen first. The stop
+    // of these made-up seats cannot be confirmed.
+    for (id, ended, kinds) in [
+        ("late-cancel", "completed", ["start", "completed", "unconfirmed"]),
+        ("early-cancel", "cancelled", ["start", "unconfirmed", "cancelled"]),
+    ] {
+        let one = hub(h.home.clone());
+        let scope = finish_directly(&one, id, ended, true)?;
+        let restarted = hub(h.home.clone());
+        restarted.restore(&seats()?)?;
+        for reader in [&one, &restarted] {
+            let seen = reader.incident(&scope)?;
+            let events = seen["events"].as_array().unwrap();
+            assert!(events.iter().map(|e| &e["kind"]).eq(kinds.iter()), "{seen}");
+            let turn = call(reader, "turn.status", json!({"turn_id":id}))?;
+            assert_eq!(turn["status"], ended);
+            assert_eq!(turn["teardown"], "uncertain");
+        }
+        let s = one.state.lock().unwrap();
+        assert!(s.events.iter().any(|e| e["type"] == format!("turn.{ended}").as_str()
+            || e["event"] == format!("turn.{ended}").as_str()));
+    }
+    // An index that cannot be written or replaced: nothing uncommitted is served.
     let index = h.home.join("index");
     let durable = fs::read(&index)?;
-    fs::remove_file(&index)?;
-    owner::mkdir(&index)?;
-    owner::mkdir(&index.join("occupied"))?;
-    let two = hub(h.home.clone());
-    let scope = finish_directly(&two, "unsaved", false)?;
-    assert!(two.stopping.load(Ordering::Acquire));
-    assert!(two.incident(&scope).is_err());
-    fs::remove_dir_all(&index)?;
-    fs::write(&index, durable)?;
-    fs::set_permissions(&index, fs::Permissions::from_mode(0o600))?;
-    let restarted = hub(h.home.clone());
-    restarted.restore(&seats()?)?;
-    assert!(restarted.incident(&scope).is_err());
+    for (id, temporary) in [("no-temporary", true), ("no-rename", false)] {
+        if temporary {
+            fs::set_permissions(&h.home, fs::Permissions::from_mode(0o500))?;
+        } else {
+            fs::remove_file(&index)?;
+            owner::mkdir(&index)?;
+            owner::mkdir(&index.join("occupied"))?;
+        }
+        let one = hub(h.home.clone());
+        let scope = finish_directly(&one, id, "completed", false);
+        fs::set_permissions(&h.home, fs::Permissions::from_mode(0o700))?;
+        let scope = scope?;
+        assert!(one.stopping.load(Ordering::Acquire), "{id}");
+        assert!(one.incident(&scope).is_err());
+        if !temporary {
+            fs::remove_dir_all(&index)?;
+            fs::write(&index, &durable)?;
+            fs::set_permissions(&index, fs::Permissions::from_mode(0o600))?;
+        }
+        let restarted = hub(h.home.clone());
+        restarted.restore(&seats()?)?;
+        assert!(restarted.incident(&scope).is_err());
+    }
     Ok(())
 }
 fn restart_in_flight(h: &Arc<Hub>) -> Result {

@@ -585,12 +585,16 @@ impl Hub {
             .remove(id)
             .is_some_and(|c| c.load(Ordering::Acquire));
         // A cancel that arrives after the provider finished does not replace
-        // what the provider established.
+        // what the provider established. It still stops the machine.
         let provider = incident::terminal(status, reason, bound)
             .filter(|k| matches!(*k, "completed" | "failed"));
-        let status = if cancelled { "cancelled" } else { status };
+        let status = if cancelled && provider.is_none() {
+            "cancelled"
+        } else {
+            status
+        };
         let elapsed = start.elapsed().as_millis();
-        let teardown = matches!(status, "cancelled" | "timed_out");
+        let teardown = cancelled || matches!(status, "cancelled" | "timed_out");
         if ambiguous || cancelled || teardown {
             s.blocked.insert(name.into(), inc.into());
         }

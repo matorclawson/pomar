@@ -259,7 +259,8 @@ snapshot built from the persisted turn record. Its parameters are exactly
 This first version reports the start, a terminal outcome when the provider
 (`completed`, `failed`) or the engine (`cancelled`, `timed_out`) established one.
 A cancel that arrives after the provider
-finished does not replace the provider's outcome here. The provider's word is a bound Codex `turn/completed`, the answer to an ACP
+finished stops the seat but does not replace the provider's outcome, here or in
+`turn status`. The provider's word is a bound Codex `turn/completed`, the answer to an ACP
 `session/prompt`, or Claude's `result` for a single user message; another reply
 the selector matches is not. It also reports
 and `unconfirmed` for a stop the daemon could not confirm. It reports no frames,
