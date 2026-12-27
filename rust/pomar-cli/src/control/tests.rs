@@ -54,15 +54,36 @@ fn stream_result_and_error() -> Result {
     );
     Ok(())
 }
+fn completion(thread: &str, turn: &str) -> String {
+    format!(
+        "{}\n",
+        json!({"method":"turn/completed","params":{"threadId":thread,"turn":{"id":turn,"status":"completed"}}})
+    )
+}
 #[test]
 fn acknowledgement_before_completion() -> Result {
-    let (status, frames) = simulate(
-        b"{\"id\":1}\n{\"id\":2}\n",
-        json!({"until_field":"method=turn/completed"}),
-        b"{\"id\":2,\"result\":{}}\n{\"method\":\"text\"}\n{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"status\":\"completed\"}}}\n",
-    )?;
+    let selector = json!({"until_field":"method=turn/completed"});
+    let input = b"{\"id\":1}\n{\"id\":2,\"method\":\"turn/start\",\"params\":{\"threadId\":\"t\"}}\n";
+    let ack = "{\"id\":2,\"result\":{\"turn\":{\"id\":\"u\"}}}\n{\"method\":\"text\"}\n";
+    let own = completion("t", "u");
+    let (status, frames) = simulate(input, selector.clone(), format!("{ack}{own}").as_bytes())?;
     assert_eq!(status, "completed");
     assert_eq!(frames.len(), 5);
+    // Another thread's or turn's completion does not end this one.
+    let others = format!("{}{}", completion("other", "u"), completion("t", "other"));
+    let (status, frames) = simulate(
+        input,
+        selector.clone(),
+        format!("{ack}{others}{own}").as_bytes(),
+    )?;
+    assert_eq!(status, "completed");
+    assert_eq!(frames.len(), 7);
+    assert!(simulate(input, selector.clone(), format!("{ack}{others}").as_bytes()).is_err());
+    // A request that started no turn cannot claim one.
+    assert_eq!(
+        simulate(b"{\"id\":1}\n", selector, own.as_bytes())?.0,
+        "unfinished"
+    );
     Ok(())
 }
 #[test]

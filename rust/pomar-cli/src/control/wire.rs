@@ -253,6 +253,41 @@ impl End {
     }
 }
 
+/// The Codex turns this request started: what was asked for by request id, and
+/// the thread and turn the provider answered with.
+#[derive(Default)]
+struct Started {
+    asked: Vec<(Value, Value)>,
+    turns: Vec<(Value, Value)>,
+}
+impl Started {
+    fn sent(&mut self, v: &Value) {
+        if matches!(v["method"].as_str(), Some("turn/start" | "review/start")) {
+            self.asked
+                .push((v["id"].clone(), v["params"]["threadId"].clone()));
+        }
+    }
+    fn answered(&mut self, v: &Value) {
+        let turn = &v["result"]["turn"]["id"];
+        if v.get("method").is_some() || !turn.is_string() {
+            return;
+        }
+        for (_, thread) in self.asked.iter().filter(|(id, _)| v.get("id") == Some(id)) {
+            // A detached review runs on a thread of its own.
+            let thread = v["result"].get("reviewThreadId").unwrap_or(thread);
+            self.turns.push((thread.clone(), turn.clone()));
+        }
+    }
+    /// Whether a `turn/completed` is for one of these turns. `None` when the
+    /// request started none, so nothing can say whose it is.
+    fn owns(&self, v: &Value) -> Option<bool> {
+        let (thread, turn) = (&v["params"]["threadId"], &v["params"]["turn"]["id"]);
+        (!self.asked.is_empty()).then(|| {
+            thread.is_string() && self.turns.iter().any(|(a, b)| a == thread && b == turn)
+        })
+    }
+}
+
 // Keep incomplete lines across poll ticks. A silent peer or a blocked writer
 // cannot extend the turn deadline. Never allocate a line of unbounded size.
 pub(super) fn exchange(
@@ -269,6 +304,7 @@ pub(super) fn exchange(
     let mut pending = Vec::new();
     let mut reply: Option<Reply> = None;
     let mut initial = true;
+    let mut started = Started::default();
     let (mut index, mut sent) = (0, 0);
     loop {
         if cancel.load(Ordering::Acquire) {
@@ -337,6 +373,7 @@ pub(super) fn exchange(
                     sent += n;
                     if sent == pending.len() {
                         log.emit("out", &input[index])?;
+                        started.sent(&input[index]);
                         index += 1;
                         pending.clear();
                         sent = 0;
@@ -373,7 +410,16 @@ pub(super) fn exchange(
                         return Err(fault("invalid_frame"));
                     }
                     buf.clear();
-                    let done = end.terminal(&v);
+                    started.answered(&v);
+                    let mut done = end.terminal(&v);
+                    if v["method"] == "turn/completed" {
+                        done = match started.owns(&v) {
+                            Some(true) => done,
+                            // Another thread's or turn's: keep waiting.
+                            Some(false) => None,
+                            None => done.map(|_| "unfinished"),
+                        };
+                    }
                     if done.is_some() {
                         // An initial frame still unsent, or a reply partly
                         // written, makes the outcome ambiguous: fail the turn,
