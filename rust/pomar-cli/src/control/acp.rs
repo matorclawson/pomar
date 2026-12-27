@@ -322,14 +322,25 @@ impl Bridge {
         let v = self
             .call("turn.cancel", json!({"turn_id":t}))
             .map_err(|_| io::Error::other(CANCEL))?;
-        ensure(
-            v["turn_id"] == t
-                && v["incarnation"] == self.inc.as_deref().unwrap()
-                && v["teardown"] == "stopped"
-                && matches!(v["status"].as_str(), Some("cancelled" | "timed_out")),
-            CANCEL,
-        )
+        ensure(stopped(&v, t, self.inc.as_deref().unwrap()), CANCEL)
     }
+}
+
+/// Whether a `turn.cancel` answer confirms this turn's machine stopped. That
+/// confirms the cancel, whatever the provider had established before it.
+fn stopped(v: &Value, turn: &str, inc: &str) -> bool {
+    v["turn_id"] == turn && v["incarnation"] == inc && v["teardown"] == "stopped"
+}
+
+#[test]
+fn a_confirmed_stop_confirms_a_cancel() {
+    let answer = |status: &str, teardown: &str| json!({"turn_id":"t","incarnation":"i","status":status,"teardown":teardown});
+    for status in ["cancelled", "timed_out", "completed", "failed"] {
+        assert!(stopped(&answer(status, "stopped"), "t", "i"));
+        assert!(!stopped(&answer(status, "uncertain"), "t", "i"));
+    }
+    assert!(!stopped(&answer("cancelled", "stopped"), "other", "i"));
+    assert!(!stopped(&answer("cancelled", "stopped"), "t", "other"));
 }
 
 type Emit<'a> = dyn FnMut(&Value) -> Result + 'a;

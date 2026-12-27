@@ -20,6 +20,26 @@ pub(super) fn terminal(status: &str, reason: Option<&str>, bound: bool) -> Optio
     }
 }
 
+/// The fact standing for the inbound frames a journal holds: how many complete
+/// lines, and the frame number of the last. Outbound lines and a torn tail do
+/// not count. A complete line that cannot be read makes coverage unknown.
+pub(super) fn frames(journal: &[u8]) -> Result<Option<Value>> {
+    let (mut count, mut last) = (0u64, 0u64);
+    for line in journal
+        .split_inclusive(|b| *b == b'\n')
+        .filter(|line| line.ends_with(b"\n"))
+    {
+        let entry: Value = serde_json::from_slice(line)?;
+        if entry["direction"] == "in" {
+            count += 1;
+            last = entry["seq"]
+                .as_u64()
+                .ok_or_else(|| io::Error::other("invalid frame"))?;
+        }
+    }
+    Ok((count > 0).then(|| json!({"count":count,"frame":last})))
+}
+
 /// The snapshot of turn `t` in `venue`: its stored facts, numbered. Nothing
 /// records when one was observed or whether a confirmed stop was clean, so
 /// neither is claimed.
@@ -27,10 +47,20 @@ pub(super) fn project(venue: &str, t: &Value) -> Result<Value> {
     let facts = t[FACTS]
         .as_array()
         .ok_or_else(|| io::Error::other("unavailable"))?;
+    // Consecutive frames are compacted to the newest, under its own number.
+    let mut seq = 0;
     let events: Vec<Value> = facts
         .iter()
-        .enumerate()
-        .map(|(i, kind)| json!({"seq":i+1,"at_ms":null,"kind":kind}))
+        .map(|fact| match fact["frame"].as_u64() {
+            Some(frame) => {
+                seq += fact["count"].as_u64().unwrap_or(1);
+                json!({"seq":seq,"at_ms":null,"kind":"frame","frame":frame})
+            }
+            None => {
+                seq += 1;
+                json!({"seq":seq,"at_ms":null,"kind":fact})
+            }
+        })
         .collect();
     Ok(json!({
         "schema":"pomar.incident/v2",
@@ -38,7 +68,7 @@ pub(super) fn project(venue: &str, t: &Value) -> Result<Value> {
         "seat":t["seat"],
         "incarnation":t["incarnation"],
         "turn":t["turn_id"],
-        "cursor":events.len(),
+        "cursor":seq,
         "events":events,
     }))
 }
@@ -67,4 +97,22 @@ fn only_authority_makes_a_terminal_fact() {
     assert_eq!(terminal("running", None, false), None);
     let old = json!({"status":"completed","seat":"s","incarnation":"i-a","turn_id":"t-a"});
     assert!(project("v-0123456789abcdef", &old).is_err());
+}
+
+#[test]
+fn saved_inbound_frames_are_compacted_under_their_numbers() -> Result {
+    let journal = b"{\"seq\":1,\"direction\":\"out\"}\n{\"seq\":2,\"direction\":\"in\"}\n{\"seq\":3,\"direction\":\"out\"}\n{\"seq\":4,\"direction\":\"in\"}\n{\"seq\":5,\"direction\":\"in\"";
+    let saved = frames(journal)?.unwrap();
+    assert_eq!(saved, json!({"count":2,"frame":4}));
+    let t = json!({FACTS:["start", saved, "completed"],"seat":"s","incarnation":"i-a","turn_id":"t-a"});
+    let seen = project("v-0123456789abcdef", &t)?;
+    assert_eq!(seen["cursor"], 4);
+    assert_eq!(
+        seen["events"][1],
+        json!({"seq":3,"at_ms":null,"kind":"frame","frame":4})
+    );
+    assert_eq!(seen["events"][2]["seq"], 4);
+    assert!(frames(b"{\"seq\":1,\"direction\":\"out\"}\n")?.is_none());
+    assert!(frames(b"not json\n").is_err());
+    Ok(())
 }

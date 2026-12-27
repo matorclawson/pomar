@@ -237,6 +237,15 @@ impl Hub {
                 if active(&s.turns[i]) {
                     let t = &mut s.turns[i];
                     // A torn tail is never replayed as a frame.
+                    let frames = self.saved_frames(t);
+                    if let Some(facts) = t.get_mut(incident::FACTS).and_then(Value::as_array_mut) {
+                        match frames {
+                            Ok(saved) => facts.extend(saved),
+                            Err(_) => {
+                                t.as_object_mut().unwrap().remove(incident::FACTS);
+                            }
+                        }
+                    }
                     if let Ok(f) = self.journal(t).and_then(|path| owner::input(&path)) {
                         let mut data = Vec::new();
                         f.take(wire::LIMIT as u64).read_to_end(&mut data)?;
@@ -578,6 +587,19 @@ impl Hub {
         result
     }
 
+    /// The frame fact for a turn's journal, from what is synced to disk.
+    fn saved_frames(&self, t: &Value) -> Result<Option<Value>> {
+        let mut file = owner::input(&self.journal(t)?)?;
+        file.sync_all()?;
+        #[cfg(test)]
+        ensure(
+            !self.test_unsynced_journal.load(Ordering::Acquire),
+            "journal sync",
+        )?;
+        let mut data = Vec::new();
+        (&mut file).take(wire::LIMIT as u64).read_to_end(&mut data)?;
+        incident::frames(&data)
+    }
     fn finish(
         &self,
         id: &str,
@@ -591,6 +613,18 @@ impl Hub {
         ambiguous: bool,
         writer: Option<File>,
     ) {
+        // Read before taking the lock; a journal may be large.
+        let frames = if seq == 0 {
+            Ok(None)
+        } else {
+            let t = self.state.lock().unwrap().find(id).cloned();
+            t.and_then(|t| self.saved_frames(&t))
+        };
+        let journal = |e: &Option<&str>| e.is_some_and(|e| e.starts_with("journal_"));
+        let lost = ending == Some(false)
+            || frames.is_err()
+            || journal(&reason)
+            || journal(&journal_error);
         let mut s = self.state.lock().unwrap();
         s.replies.remove(id);
         let cancelled = s
@@ -651,7 +685,7 @@ impl Hub {
         t["duration_ms"] = json!(elapsed);
         // A lost observation leaves the history incomplete, which must not read
         // as a turn still open: drop it, so it is unavailable.
-        if ending == Some(false) {
+        if lost {
             t.as_object_mut().unwrap().remove(incident::FACTS);
         }
         // Facts are appended once, in the order observed. The provider's ending
@@ -662,6 +696,7 @@ impl Hub {
                 Some(end) => [Some(end), unconfirmed],
                 None => [unconfirmed, incident::terminal(status, reason, bound)],
             };
+            facts.extend(frames.ok().flatten());
             facts.extend(observed.into_iter().flatten().map(|k| json!(k)));
         }
         s.event(&format!("turn.{status}"), name, &json!(inc), &json!(id));

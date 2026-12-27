@@ -315,8 +315,19 @@ fn incident_outlives_a_restart(h: &Arc<Hub>) -> Result {
             "incarnation":turn["incarnation"],"turn":turn["turn_id"]});
         let seen = call(h, "turn.incident", scope.clone())?;
         let events = seen["events"].as_array().unwrap();
-        assert_eq!(events.len(), 1 + usize::from(kind.is_some()), "{seen}");
-        assert_eq!(events.last().unwrap()["kind"], kind.unwrap_or("start"));
+        // The request is frame 1; each reply is a saved inbound frame.
+        let replies = output.matches('\n').count();
+        let expected: Vec<&str> = ["start"]
+            .into_iter()
+            .chain((replies > 0).then_some("frame"))
+            .chain(kind)
+            .collect();
+        assert!(events.iter().map(|e| &e["kind"]).eq(expected.iter()), "{seen}");
+        assert_eq!(seen["cursor"], 1 + replies + usize::from(kind.is_some()));
+        if replies > 0 {
+            assert_eq!(events[1]["frame"], 1 + replies, "{seen}");
+            assert_eq!(events[1]["seq"], 1 + replies, "{seen}");
+        }
         let restarted = hub(h.home.clone());
         restarted.restore(&seats()?)?;
         assert_eq!(call(&restarted, "turn.incident", scope.clone())?, seen);
@@ -328,6 +339,23 @@ fn incident_outlives_a_restart(h: &Arc<Hub>) -> Result {
         }
         h.state.lock().unwrap().blocked.clear();
     }
+    // A restart that interrupts a turn keeps the frames it had saved.
+    let (query, mut peer) = admitted(h)?;
+    write_line(peer.get_mut(), &json!({"method":"progress"}))?;
+    let mut stream = request(h, "turn.subscribe", query.clone())?;
+    assert_eq!(next(&mut stream)?["seq"], 1);
+    assert_eq!(next(&mut stream)?["seq"], 2);
+    let restarted = hub(h.home.clone());
+    restarted.restore(&seats()?)?;
+    let turn = call(&restarted, "turn.status", query.clone())?;
+    let scope = json!({"schema":"pomar.incident/v2","venue":venue,"seat":"test",
+        "incarnation":turn["incarnation"],"turn":turn["turn_id"]});
+    let seen = call(&restarted, "turn.incident", scope)?;
+    assert_eq!(seen["cursor"], 2, "{seen}");
+    assert_eq!(seen["events"][1]["frame"], 2, "{seen}");
+    drop(peer);
+    call(h, "turn.wait", query)?;
+    h.state.lock().unwrap().blocked.clear();
     Ok(())
 }
 /// Ends a turn on a seat of its own, without a worker.
@@ -347,7 +375,7 @@ fn finish_directly(
         }
     }
     let cause = (None, None, (ended == "completed").then_some(true));
-    h.finish(id, id, "i-1", ended, cause, 1, Instant::now(), false, None);
+    h.finish(id, id, "i-1", ended, cause, 0, Instant::now(), false, None);
     let venue = crate::read(&h.home.parent().unwrap().join("venue.json"))?["venue_id"].clone();
     Ok(json!({"schema":"pomar.incident/v2","venue":venue,"seat":id,"incarnation":"i-1","turn":id}))
 }
