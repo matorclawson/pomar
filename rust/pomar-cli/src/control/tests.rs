@@ -109,7 +109,15 @@ fn acknowledgement_before_completion() -> Result {
     let refusal = b"{\"id\":2,\"error\":{}}\n";
     assert_eq!(
         simulate(input, json!({"expect_id":9}), refusal)?.0,
-        "failed"
+        "refused"
+    );
+    assert_eq!(
+        verdict(Ok("refused"), true),
+        ("failed", Some("start_refused"))
+    );
+    assert_eq!(
+        settle(Ok("refused"), None, false),
+        ("failed", Some("start_refused"), Some("journal_sync"), true)
     );
     // Another request's error, or a second answer to the start, is not this
     // turn's failure.

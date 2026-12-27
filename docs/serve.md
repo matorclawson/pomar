@@ -165,7 +165,8 @@ request in the turn uses. Anything else is refused before it is sent, in the
 input or in a reply. Once one is sent, the turn
 ends only on that turn's `turn/completed` or an error answering the start,
 whatever the selector. Neither the answer accepting the start nor another
-request's error ends it. A Codex `turn/completed` ends a turn only when it names the thread and the turn
+request's error ends it. A refused start is `failed` with reason
+`start_refused`, not `provider_error`: no turn ran. A Codex `turn/completed` ends a turn only when it names the thread and the turn
 id of a `turn/start` or `review/start` sent in that turn. Another thread's or
 turn's is journaled and ignored. An answer that carries an error or names a
 different `reviewThreadId`, a request id used twice, or two answers that

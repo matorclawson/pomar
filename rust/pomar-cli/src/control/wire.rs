@@ -500,7 +500,7 @@ pub(super) fn exchange(
                         // Only the started turn speaks for itself: besides
                         // its completion, just a refusal of the start ends it.
                         // Another request's answer, good or bad, does not.
-                        done = refused.then_some("failed");
+                        done = refused.then_some("refused");
                     }
                     if done.is_some() {
                         // An initial frame still unsent, or a reply partly
@@ -527,7 +527,7 @@ pub(super) fn exchange(
                     if let Err(e) = log.emit("in", &v) {
                         // The provider has already said the turn failed: that
                         // stands, and the journal's failure travels beside it.
-                        if done != Some("failed") {
+                        if !matches!(done, Some("failed" | "refused")) {
                             return Err(e);
                         }
                         log.lost = Some(reason(&e));
