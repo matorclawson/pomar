@@ -328,7 +328,7 @@ fn control_roundtrip() -> Result {
         s.enter("test")?;
         s.turns.push_back(json!({"turn_id":"late","status":"running","seat":"test","incarnation":"i-old"}));
     }
-    h.finish("late","test","i-old","timed_out",0,Instant::now(),true,None);
+    h.finish("late","test","i-old","timed_out",None,0,Instant::now(),true,None);
     assert_eq!(h.state.lock().unwrap().find("late")?["teardown"],"uncertain");
     assert!(!d.join("stop").exists());
     h.stopping.store(true, Ordering::Release);
@@ -616,7 +616,7 @@ fn partly_written_reply(at_budget_edge: bool) -> Result {
     ready.recv_timeout(Duration::from_secs(2)).unwrap();
     write_line(&mut vendor, &json!({"id":"1","result":"done"}))?;
     let (result, frames) = worker.join().unwrap()?;
-    assert_eq!(result.unwrap_err().to_string(), "early terminal frame");
+    assert_eq!(result.unwrap_err().to_string(), "early_terminal_frame");
     assert_eq!(frames.last().unwrap()["data"]["result"], "done");
     assert!(ack.recv_timeout(Duration::from_secs(2)).is_err());
     Ok(())
@@ -663,4 +663,143 @@ fn accepted_connection_is_blocking_and_delivers_a_large_reply() -> Result {
     assert_eq!(got, reply);
     fs::remove_dir_all(root)?;
     Ok(())
+}
+
+fn failure(replies: &[u8]) -> &'static str {
+    wire::reason(&simulate(b"{\"id\":1}", json!({}), replies).unwrap_err())
+}
+#[test]
+fn failures_have_closed_reasons() -> Result {
+    assert_eq!(failure(b""), "peer_eof");
+    assert_eq!(failure(b"{\"type\":\"PRIVATE-SENTINEL\""), "peer_eof");
+    assert_eq!(failure(b"PRIVATE-SENTINEL\n"), "invalid_frame");
+    assert_eq!(failure(b"[\"PRIVATE-SENTINEL\"]\n"), "invalid_frame");
+    // The limit counts the newline.
+    let frame = |len: usize| {
+        let mut line = format!("{{\"a\":\"{}\"}}", "x".repeat(len - 9));
+        line.push('\n');
+        assert_eq!(line.len(), len);
+        line.into_bytes()
+    };
+    let read = |bytes: Vec<u8>| -> Result<&'static str> {
+        let (local, mut peer) = UnixStream::pair()?;
+        let server = thread::spawn(move || {
+            let _ = peer.write_all(&bytes);
+            peer
+        });
+        let result = wire::exchange(
+            local,
+            &[json!({"id":1})],
+            wire::End::Id(json!(1)),
+            Instant::now() + Duration::from_secs(2),
+            &AtomicBool::new(false),
+            std::sync::mpsc::sync_channel(1).1,
+            &mut wire::Journal::new("test", &mut io::sink()),
+        );
+        drop(server.join().unwrap());
+        result
+    };
+    // A frame of exactly the limit is read; the terminal one after it ends the turn.
+    let terminal = b"{\"id\":1,\"result\":{}}\n".to_vec();
+    assert_eq!(
+        read([frame(rpc_call::MAX_LINE), terminal].concat())?,
+        "completed"
+    );
+    let error = read(frame(rpc_call::MAX_LINE + 1)).unwrap_err();
+    assert_eq!(wire::reason(&error), "frame_too_large");
+
+    struct Full;
+    impl Write for Full {
+        fn write(&mut self, _: &[u8]) -> Result<usize> {
+            Err(io::Error::other("PRIVATE-SENTINEL"))
+        }
+        fn flush(&mut self) -> Result {
+            Ok(())
+        }
+    }
+    for (preload, expected) in [(0, "journal_write"), (wire::LIMIT, "journal_limit")] {
+        let (local, _peer) = UnixStream::pair()?;
+        let mut sink = Full;
+        let mut log = wire::Journal::new("test", &mut sink);
+        log.preload(preload);
+        let error = wire::exchange(
+            local,
+            &[json!({})],
+            wire::End::Id(json!(1)),
+            Instant::now() + Duration::from_secs(2),
+            &AtomicBool::new(false),
+            std::sync::mpsc::sync_channel(1).1,
+            &mut log,
+        )
+        .unwrap_err();
+        assert_eq!(wire::reason(&error), expected);
+    }
+    Ok(())
+}
+#[test]
+fn verdict_separates_the_provider_from_the_path_to_it() {
+    assert_eq!(verdict(Ok("completed"), true), ("completed", None));
+    assert_eq!(
+        verdict(Ok("completed"), false),
+        ("failed", Some("journal_sync"))
+    );
+    // The earlier, more specific cause stands.
+    assert_eq!(
+        verdict(Ok("failed"), false),
+        ("failed", Some("provider_error"))
+    );
+    assert_eq!(
+        verdict(Err(wire::fault("frame_too_large")), false),
+        ("failed", Some("frame_too_large"))
+    );
+    assert_eq!(
+        verdict(Err(io::Error::other("PRIVATE-SENTINEL")), true),
+        ("failed", Some("transport"))
+    );
+    assert_eq!(verdict(Ok("timed_out"), false), ("timed_out", None));
+    assert_eq!(verdict(Ok("cancelled"), false), ("cancelled", None));
+}
+#[test]
+fn failure_reason_survives_status_wait_and_restart() -> Result {
+    let root = env::temp_dir()
+        .canonicalize()?
+        .join(persistent::random("reason")?);
+    owner::mkdir(&root)?;
+    let home = root.join(".control");
+    owner::mkdir(&home)?;
+    let h = hub(home.clone());
+    for (id, status, reason) in [
+        ("t-1", "failed", Some("invalid_frame")),
+        // A cancelled turn is not a failure, whatever the socket did.
+        ("t-2", "cancelled", Some("peer_eof")),
+        ("t-3", "completed", None),
+    ] {
+        {
+            let mut s = h.state.lock().unwrap();
+            s.enter("demo")?;
+            s.turns.push_back(json!({"turn_id":id,"seat":"demo","incarnation":"i-1","key_hash":"digest","status":"running","seq":0}));
+        }
+        if status == "cancelled" {
+            let flag = Arc::new(AtomicBool::new(true));
+            h.state.lock().unwrap().cancels.insert(id.into(), flag);
+        }
+        let ambiguous = status != "completed";
+        h.finish(id, "demo", "i-1", status, reason, 3, Instant::now(), ambiguous, None);
+    }
+    let check = |h: &Arc<Hub>| -> Result {
+        for method in ["turn.status", "turn.wait"] {
+            let failed = call(h, method, json!({"turn_id":"t-1"}))?;
+            assert_eq!(failed["reason"], "invalid_frame", "{method} {failed}");
+            for id in ["t-2", "t-3"] {
+                let other = call(h, method, json!({"turn_id":id}))?;
+                assert!(other.get("reason").is_none(), "{method} {other}");
+            }
+        }
+        Ok(())
+    };
+    check(&h)?;
+    let restarted = hub(home);
+    restarted.restore(&[])?;
+    check(&restarted)?;
+    fs::remove_dir_all(root)
 }

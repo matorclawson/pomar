@@ -47,6 +47,20 @@ struct Hub {
     stopping: AtomicBool,
 }
 
+/// The turn's status, and for a failed turn whose word that is: the provider's
+/// (`provider_error`) or the first thing that went wrong on the way to it.
+fn verdict(
+    outcome: Result<&'static str>,
+    journal_synced: bool,
+) -> (&'static str, Option<&'static str>) {
+    match outcome {
+        Ok(status @ ("timed_out" | "cancelled")) => (status, None),
+        Ok("failed") => ("failed", Some("provider_error")),
+        Ok(status) if journal_synced => (status, None),
+        Ok(_) => ("failed", Some("journal_sync")),
+        Err(e) => ("failed", Some(wire::reason(&e))),
+    }
+}
 fn active(t: &Value) -> bool {
     t["status"] == "running"
 }
@@ -461,20 +475,17 @@ impl Hub {
                 let start = Instant::now();
                 let mut log = wire::Journal::new(&turn, &mut journal);
                 let outcome = (|| {
-                    let path = persistent::rpc_socket(&name, &inc)?;
-                    let sock = hub.dial(&path)?;
+                    let sock = persistent::rpc_socket(&name, &inc)
+                        .and_then(|path| hub.dial(&path))
+                        .map_err(|_| wire::fault("connect"))?;
                     let deadline = start + Duration::from_millis(ms);
                     wire::exchange(sock, &input, end, deadline, &cancel, rx, &mut log)
                 })();
                 let seq = log.seq;
                 let ambiguous =
                     outcome.is_err() || matches!(outcome, Ok("cancelled" | "timed_out"));
-                let status = if journal.sync_all().is_ok() || matches!(outcome,Ok("timed_out" | "cancelled")) {
-                    outcome.unwrap_or("failed")
-                } else {
-                    "failed"
-                };
-                hub.finish(&turn, &name, &inc, status, seq, start, ambiguous, Some(writer));
+                let (status, reason) = verdict(outcome, journal.sync_all().is_ok());
+                hub.finish(&turn, &name, &inc, status, reason, seq, start, ambiguous, Some(writer));
             });
             if let Err(e) = spawn {
                 self.finish(
@@ -482,6 +493,7 @@ impl Hub {
                     field(&t, "seat")?,
                     field(&t, "incarnation")?,
                     "failed",
+                    Some("spawn"),
                     0,
                     Instant::now(),
                     false,
@@ -503,6 +515,7 @@ impl Hub {
         name: &str,
         inc: &str,
         status: &str,
+        reason: Option<&'static str>,
         seq: u64,
         start: Instant,
         ambiguous: bool,
@@ -550,6 +563,9 @@ impl Hub {
         }
         t["seq"] = json!(seq + 1);
         t["status"] = json!(status);
+        if let Some(reason) = reason.filter(|_| status == "failed") {
+            t["reason"] = json!(reason);
+        }
         t["duration_ms"] = json!(elapsed);
         s.event(&format!("turn.{status}"), name, &json!(inc), &json!(id));
         if self.persist(&s).is_err() {

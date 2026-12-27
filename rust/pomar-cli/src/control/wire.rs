@@ -45,6 +45,31 @@ impl Reply {
     }
 }
 
+/// Why a turn failed without the provider saying so. A closed set: nothing a
+/// peer sent can appear in it.
+#[derive(Debug)]
+struct Fault(&'static str);
+impl std::fmt::Display for Fault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+impl std::error::Error for Fault {}
+pub(super) fn fault(reason: &'static str) -> io::Error {
+    io::Error::other(Fault(reason))
+}
+pub(super) fn reason(e: &io::Error) -> &'static str {
+    if let Some(f) = e.get_ref().and_then(|e| e.downcast_ref::<Fault>()) {
+        return f.0;
+    }
+    match e.kind() {
+        io::ErrorKind::BrokenPipe
+        | io::ErrorKind::ConnectionReset
+        | io::ErrorKind::UnexpectedEof => "peer_eof",
+        _ => "transport",
+    }
+}
+
 pub(super) struct Journal<'a> {
     id: &'a str,
     sink: &'a mut dyn Write,
@@ -84,11 +109,12 @@ impl<'a> Journal<'a> {
         if dir == "out" && self.reserved != 0 {
             self.reserved -= self.cost(data);
         }
-        ensure(
-            self.bytes + self.reserved + line.len() <= LIMIT,
-            "journal limit",
-        )?;
-        self.sink.write_all(&line)?;
+        if self.bytes + self.reserved + line.len() > LIMIT {
+            return Err(fault("journal_limit"));
+        }
+        self.sink
+            .write_all(&line)
+            .map_err(|_| fault("journal_write"))?;
         self.bytes += line.len();
         self.seq += 1;
         Ok(())
@@ -242,7 +268,9 @@ pub(super) fn exchange(
         if index < input.len() && pending.is_empty() {
             pending = serde_json::to_vec(&input[index])?;
             pending.push(b'\n');
-            ensure(pending.len() <= rpc_call::MAX_LINE, "oversized frame")?;
+            if pending.len() > rpc_call::MAX_LINE {
+                return Err(fault("input_frame_too_large"));
+            }
         }
         let mut fd = libc::pollfd {
             fd: sock.as_raw_fd(),
@@ -277,7 +305,7 @@ pub(super) fn exchange(
         }
         if fd.revents & libc::POLLOUT != 0 {
             match sock.write(&pending[sent..]) {
-                Ok(0) => return Err(io::Error::other("closed")),
+                Ok(0) => return Err(fault("peer_eof")),
                 Ok(n) => {
                     sent += n;
                     if sent == pending.len() {
@@ -303,16 +331,20 @@ pub(super) fn exchange(
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
                 other => other?,
             };
-            ensure(n > 0, "disconnected")?;
+            if n == 0 {
+                return Err(fault("peer_eof"));
+            }
             for part in chunk[..n].split_inclusive(|b| *b == b'\n') {
-                ensure(
-                    buf.len() + part.len() <= rpc_call::MAX_LINE,
-                    "response too large",
-                )?;
+                if buf.len() + part.len() > rpc_call::MAX_LINE {
+                    return Err(fault("frame_too_large"));
+                }
                 buf.extend_from_slice(part);
                 if buf.ends_with(b"\n") {
-                    let v: Value = serde_json::from_slice(&buf)?;
-                    ensure(v.is_object(), "object required")?;
+                    let v: Value =
+                        serde_json::from_slice(&buf).map_err(|_| fault("invalid_frame"))?;
+                    if !v.is_object() {
+                        return Err(fault("invalid_frame"));
+                    }
                     buf.clear();
                     let done = end.terminal(&v);
                     if done.is_some() {
@@ -326,7 +358,7 @@ pub(super) fn exchange(
                             drop(reply.take());
                             log.reserved = 0;
                             let _ = log.emit("in", &v);
-                            return Err(io::Error::other("early terminal frame"));
+                            return Err(fault("early_terminal_frame"));
                         }
                         if let Some(batch) = reply.take() {
                             // A reply that lost the race and wrote no bytes
