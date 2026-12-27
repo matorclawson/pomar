@@ -56,11 +56,9 @@ fn venue_id(s: &str) -> bool {
         hex.len() == 16 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
     })
 }
-/// The temporary file of an `identify` that has not renamed it yet.
-fn identify_leftover(name: &str) -> bool {
-    name.strip_prefix(".identify-")
-        .is_some_and(|hex| venue_id(&format!("v-{hex}")))
-}
+/// Where `identify` writes before renaming. Accounting skips it, so a file an
+/// interrupted run leaves there blocks nothing and nothing has to be deleted.
+const IDENTIFY: &str = ".identify";
 const DIRS: [&str; 4] = ["volumes", "images", "bases", "ledger"];
 const POLICY: &str = "venue.json";
 pub struct Venue {
@@ -161,23 +159,18 @@ impl Venue {
         self.identify_with(sync)
     }
     fn identify_with(&mut self, sync: impl Fn(&Path) -> Result) -> Result {
-        // Only identify writes these and the venue lock is held, so each one is
-        // from a run that never finished. Left there it would block admission.
-        for entry in self.root.read_dir()? {
-            let entry = entry?;
-            if entry.file_name().to_str().is_some_and(identify_leftover)
-                && entry.file_type()?.is_file()
-            {
-                fs::remove_file(entry.path())?;
-            }
-        }
         if self.policy.get("venue_id").is_none() {
             self.policy["venue_id"] = json!(persistent::random("v")?);
-            // Its own temporary name: an interrupted run leaves a file nobody
-            // reads, which neither blocks a retry nor is another writer's.
-            let tmp = self.root.join(persistent::random(".identify")?);
+            let dir = self.root.join(IDENTIFY);
+            if !dir.try_exists()? {
+                owner::mkdir(&dir)?;
+            }
+            owner::private(&dir)?;
+            let tmp = dir.join(persistent::random("policy")?);
             save(&tmp, &self.policy)?;
             fs::rename(tmp, self.root.join(POLICY))?;
+            // Only an empty directory goes; an older CLI would not expect it.
+            let _ = fs::remove_dir(dir);
         }
         // Also when the identifier is already there: an earlier run may have
         // renamed it into place and then failed to sync.
@@ -262,7 +255,7 @@ impl Venue {
             let e = e?;
             let n = e.file_name();
             let n = n.to_string_lossy();
-            if n == ".control" || n == ".profiles" {
+            if n == ".control" || n == ".profiles" || n == IDENTIFY {
                 owner::private(&e.path())?;
                 continue;
             }
@@ -747,20 +740,21 @@ mod tests {
         record(&path, &policy)?;
         assert!(Venue::open(&root)?.report()?["venue_id"].is_null());
         // Interrupted writers leave files behind; neither stops a retry, and
-        // another writer's is left alone.
+        // none is deleted.
         let other = root.join(".pending");
         fs::write(&other, b"unrelated")?;
-        fs::write(root.join(".identify-0000000000000000"), b"{")?;
-        let unlike = root.join(".identify-keep");
-        fs::write(&unlike, b"unrelated")?;
+        owner::mkdir(&root.join(IDENTIFY))?;
+        let left = root.join(IDENTIFY).join("policy-0000000000000000");
+        fs::write(&left, b"")?;
         Venue::open(&root)?.identify()?;
-        for path in [other, unlike] {
-            assert_eq!(fs::read(&path)?, b"unrelated");
-            fs::remove_file(path)?;
+        for path in [&other, &left] {
+            assert!(path.try_exists()?);
         }
-        // Its own leftover is gone, so the venue can admit work again.
+        fs::remove_file(other)?;
+        // The interrupted run's file does not keep the venue from admitting work.
         assert_eq!(Venue::open(&root)?.report()?["unaccounted"], 0);
         Venue::open(&root)?.admit(0, 0, 0)?;
+        fs::remove_file(left)?;
         let given = Venue::open(&root)?.report()?["venue_id"].clone();
         assert!(given.is_string() && given != id);
         // A sync that fails after the rename is made good by the retry.
