@@ -10,6 +10,12 @@
 
   Then follow [Moving from the built-in bridge](https://github.com/rodriveracom/openagentinbox/blob/main/connectors/pomar/README.md#moving-from-the-built-in-bridge).
 
+### Changed
+- Code signing identifiers are `ac.zeo.pomar` for the CLI and `ac.zeo.pomar.pomar-host` for the host (#258, #259). The Keychain probe uses the service `ac.zeo.pomar.key-probe`.
+
+### Fixed
+- The formula written by `tools/package-macos.sh --homebrew` runs `pomar` through an exec script, so the CLI finds `pomar-host`, `guestd` and `launch`. Its test checks the CLI version (#260).
+
 ## v0.1.0-rc.2 · Source preview
 
 Covers Slices 20 to 30 and PRs #233-#252 on top of the Slice 19 cutover. Source preview only: signed macOS binaries are not published, and native Claude and Codex seat qualification is pending.
