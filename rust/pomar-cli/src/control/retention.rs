@@ -25,11 +25,10 @@ pub(super) fn now_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64)
 }
-/// A stop nobody could confirm is unresolved evidence: it is never removed.
+/// A stop nobody could confirm is unresolved evidence: it is never removed. It
+/// goes by the teardown's outcome, which stands when the history does not.
 fn protected(r: &Value) -> bool {
-    r[incident::FACTS]
-        .as_array()
-        .is_some_and(|f| f.iter().any(|k| k == "unconfirmed"))
+    r["teardown"] == "uncertain"
 }
 fn size(r: &Value) -> usize {
     r.to_string().len() + 1
@@ -45,6 +44,7 @@ fn record(t: &Value, ended: Option<u64>) -> Value {
         "turn_id":t["turn_id"],
         "seat":t["seat"],
         "incarnation":t["incarnation"],
+        "teardown":t["teardown"],
         incident::FACTS:t[incident::FACTS],
         "ended_ms":ended,
     })
@@ -90,9 +90,10 @@ impl Store {
         json!({"records":self.records,"lost_until_ms":self.lost_until_ms,
             "prior_unknown":self.prior_unknown})
     }
-    /// Retains an ended turn's facts. A turn without any has nothing to keep.
+    /// Retains an ended turn's facts, and any unconfirmed stop. Without facts
+    /// such a record reads as unavailable.
     pub(super) fn add(&mut self, t: &Value, now: u64) {
-        if t[incident::FACTS].is_array() {
+        if t[incident::FACTS].is_array() || protected(t) {
             self.records.push_back(record(t, Some(now)));
         }
         self.records.retain(|r| !expired(r, now));
@@ -131,7 +132,9 @@ impl Store {
 
 #[cfg(test)]
 fn turn(id: usize, last: &str) -> Value {
-    json!({"turn_id":format!("t-{id}"),"seat":"s","incarnation":"i-a",incident::FACTS:["start", last]})
+    let teardown = (last == "unconfirmed").then_some("uncertain");
+    json!({"turn_id":format!("t-{id}"),"seat":"s","incarnation":"i-a","teardown":teardown,
+        incident::FACTS:["start", last]})
 }
 #[cfg(test)]
 fn scope(id: usize) -> Value {

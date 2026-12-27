@@ -499,18 +499,70 @@ fn incident_outlives_the_turn_history(h: &Arc<Hub>) -> Result {
         let status = call(&upgraded, "daemon.status", json!({}))?;
         assert_eq!(status["incident_coverage"], "incomplete");
     }
+    // An unconfirmed stop is retained even when the ending was lost, so there is
+    // no history to show. So is one from before the store.
+    let lossy = hub(h.home.clone());
+    {
+        let mut s = lossy.state.lock().unwrap();
+        s.enter("lost")?;
+        s.turns.push_back(json!({"turn_id":"lost","seat":"lost","incarnation":"i-1","key_hash":null,"status":"running","seq":0,"incident":["start"]}));
+        s.cancels
+            .insert("lost".into(), Arc::new(AtomicBool::new(true)));
+    }
+    let cause = (None, None, Some(false));
+    let now = Instant::now();
+    lossy.finish(
+        "lost",
+        "lost",
+        "i-1",
+        "completed",
+        cause,
+        0,
+        now,
+        false,
+        None,
+    );
+    let venue = crate::read(&h.home.parent().unwrap().join("venue.json"))?["venue_id"].clone();
+    let scope = json!({"schema":"pomar.incident/v2","venue":venue,"seat":"lost","incarnation":"i-1","turn":"lost"});
+    for migrate in [false, true] {
+        if migrate {
+            let mut doc: Value = serde_json::from_slice(&fs::read(&index)?)?;
+            doc.as_object_mut().unwrap().remove("incidents");
+            fs::write(&index, serde_json::to_vec(&doc)?)?;
+        }
+        let reopened = hub(h.home.clone());
+        reopened.restore(&seats()?)?;
+        assert!(reopened.incident(&scope).is_err());
+        let s = reopened.state.lock().unwrap();
+        let kept = s
+            .incidents
+            .find(&scope, u64::MAX)
+            .expect("unconfirmed stop");
+        assert_eq!(kept["teardown"], "uncertain");
+    }
     // Unconfirmed records that fill the store close admission.
     let full = hub(h.home.clone());
     {
         let mut s = full.state.lock().unwrap();
         let mut id = 0;
-        while s.incidents.has_room(0) {
-            let t = json!({"turn_id":format!("t-{id}"),"seat":"s","incarnation":"i-a","incident":["start","unconfirmed"]});
+        // Room for one more turn, which another start has already claimed.
+        while s.incidents.has_room(1) {
+            let t = json!({"turn_id":format!("t-{id}"),"seat":"s","incarnation":"i-a","teardown":"uncertain","incident":["start","unconfirmed"]});
             s.incidents.add(&t, 0);
             id += 1;
         }
     }
-    assert_eq!(refusal(&full)?, "incident retention limit");
+    full.state
+        .lock()
+        .unwrap()
+        .starting
+        .insert("other".into(), Value::Null);
+    // Refused before the seat is so much as looked up, let alone woken.
+    let asleep = json!({"seat":"asleep","payload":{},"auto_wake":true});
+    assert_eq!(
+        call(&full, "turn.start", asleep)?["error"],
+        "incident retention limit"
+    );
     Ok(())
 }
 fn restart_in_flight(h: &Arc<Hub>) -> Result {

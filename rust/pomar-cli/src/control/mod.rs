@@ -473,6 +473,10 @@ impl Hub {
                 }
                 return Ok(previous);
             }
+            // Room is reserved before anything is woken: every turn running or
+            // being started may yet end with a stop nobody can confirm.
+            let others = s.turns.iter().filter(|t| active(t)).count() + s.starting.len();
+            ensure(s.incidents.has_room(others), "incident retention limit")?;
             s.enter(name)?;
             s.starting.insert(name.into(), key.clone());
             break;
@@ -506,11 +510,6 @@ impl Hub {
             ensure(
                 s.turns.len() < HISTORY || s.turns.iter().any(|t| !active(t)),
                 "turn limit",
-            )?;
-            ensure(
-                s.incidents
-                    .has_room(s.turns.iter().filter(|t| active(t)).count()),
-                "incident retention limit",
             )?;
             let mut journal = File::options()
                 .write(true)
