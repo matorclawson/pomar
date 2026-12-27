@@ -136,7 +136,17 @@ impl Venue {
         for key in ["idle_ttl","max_active_seats"] {
             if let Some(n)=a.get(key) { policy[key]=json!(n.parse::<u64>().map_err(io::Error::other)?); }
         }
+        policy["venue_id"] = json!(persistent::random("v")?);
         record(&root.join(POLICY),&policy)
+    }
+    /// Gives a venue made before identifiers one. An identifier never changes;
+    /// a copied venue directory carries its source's.
+    fn identify(&mut self) -> Result {
+        if self.policy.get("venue_id").is_none() {
+            self.policy["venue_id"] = json!(persistent::random("v")?);
+            record(&self.root.join(POLICY), &self.policy)?;
+        }
+        Ok(())
     }
     pub fn open(root: &Path) -> Result<Self> {
         let lock = lock_root(root)?;
@@ -144,7 +154,10 @@ impl Venue {
         ensure(
             ((policy["version"] == 1 && policy.get("rpc_only").is_none_or(|v| v == false))
                 || (policy["version"] == 2 && policy["rpc_only"] == true))
-                && (1..100).contains(&number(&policy, "percent")?),
+                && (1..100).contains(&number(&policy, "percent")?)
+                && policy
+                    .get("venue_id")
+                    .is_none_or(|v| v.as_str().is_some_and(valid)),
             "invalid venue policy",
         )?;
         for name in DIRS {
@@ -325,7 +338,7 @@ impl Venue {
             free.saturating_sub(floor).saturating_sub(future),
         ];
         Ok(
-            json!({"rpc_only":self.rpc_only(),"physical_disk_bytes":totals[0],"logical_disk_bytes":totals[1],"headroom_bytes":totals[2],"healthy":issues==0 && used[0]<=cpu && used[1]<=mem && free>=floor.saturating_add(future),"disk_promised_bytes":future,"unaccounted":issues,"cpu_slots":cpu,"memory_bytes":mem,"disk_free_bytes":free,"disk_percent":self.policy["percent"],"reserved":{"cpus":used[0],"memory":used[1],"disk":used[2]},"available":{"cpus":avail[0],"memory":avail[1],"disk":avail[2]},"objects":items}),
+            json!({"venue_id":self.policy["venue_id"],"rpc_only":self.rpc_only(),"physical_disk_bytes":totals[0],"logical_disk_bytes":totals[1],"headroom_bytes":totals[2],"healthy":issues==0 && used[0]<=cpu && used[1]<=mem && free>=floor.saturating_add(future),"disk_promised_bytes":future,"unaccounted":issues,"cpu_slots":cpu,"memory_bytes":mem,"disk_free_bytes":free,"disk_percent":self.policy["percent"],"reserved":{"cpus":used[0],"memory":used[1],"disk":used[2]},"available":{"cpus":avail[0],"memory":avail[1],"disk":avail[2]},"objects":items}),
         )
     }
     pub fn admit(&self, c: u64, m: u64, d: u64) -> Result {
@@ -508,7 +521,7 @@ pub fn command(args: &[&str]) -> Result {
     let (op, flags) = match args {
         [op @ ("doctor" | "health" | "status"), rest @ ..] => (*op, rest),
         ["attempt", "capacity", rest @ ..] => ("status", rest),
-        ["venue", op @ ("init" | "status" | "classify"), rest @ ..] => {
+        ["venue", op @ ("init" | "status" | "classify" | "identify"), rest @ ..] => {
             (if *op == "status" { "venue-status" } else { *op }, rest)
         }
         ["volume", op @ ("create" | "rm"), rest @ ..] => (*op, rest),
@@ -570,7 +583,10 @@ pub fn command(args: &[&str]) -> Result {
         ci_sockets(&root)?;
         Venue::init(&root, &a)?
     }
-    let v = Venue::open(&root)?;
+    let mut v = Venue::open(&root)?;
+    if op == "identify" {
+        v.identify()?;
+    }
     let r = match op {
         "classify" => {
             let kind = arg(&a, "kind")?;
@@ -668,6 +684,29 @@ mod tests {
         policy["version"] = json!(1);
         record(&path, &policy)?;
         assert!(!Venue::open(&root)?.rpc_only());
+        fs::remove_dir_all(root)
+    }
+    #[test]
+    fn venue_identifier_is_given_once() -> Result {
+        let root = dir("identity")?;
+        let id = Venue::open(&root)?.report()?["venue_id"].clone();
+        assert!(id.as_str().is_some_and(|s| s.starts_with("v-") && s.len() == 18));
+        Venue::open(&root)?.identify()?;
+        assert_eq!(Venue::open(&root)?.report()?["venue_id"], id);
+        // A venue from before identifiers opens without one until asked.
+        let path = root.join(POLICY);
+        let mut policy = read(&path)?;
+        policy.as_object_mut().unwrap().remove("venue_id");
+        record(&path, &policy)?;
+        assert!(Venue::open(&root)?.report()?["venue_id"].is_null());
+        Venue::open(&root)?.identify()?;
+        let given = Venue::open(&root)?.report()?["venue_id"].clone();
+        assert!(given.is_string() && given != id);
+        for bad in [json!(7), json!("../x"), Value::Null] {
+            policy["venue_id"] = bad;
+            record(&path, &policy)?;
+            assert!(Venue::open(&root).is_err());
+        }
         fs::remove_dir_all(root)
     }
     #[test]
