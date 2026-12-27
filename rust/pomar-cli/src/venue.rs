@@ -50,6 +50,12 @@ fn hardware() -> Result<Host> {
     ensure(cpus > 0 && mem > 0, "hardware unavailable")?;
     Ok(Host::from_hardware(cpus, mem))
 }
+/// `v-` and 16 lowercase hex digits, as `persistent::random` writes them.
+fn venue_id(s: &str) -> bool {
+    s.strip_prefix("v-").is_some_and(|hex| {
+        hex.len() == 16 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    })
+}
 const DIRS: [&str; 4] = ["volumes", "images", "bases", "ledger"];
 const POLICY: &str = "venue.json";
 pub struct Venue {
@@ -144,7 +150,12 @@ impl Venue {
     fn identify(&mut self) -> Result {
         if self.policy.get("venue_id").is_none() {
             self.policy["venue_id"] = json!(persistent::random("v")?);
-            record(&self.root.join(POLICY), &self.policy)?;
+            // Its own temporary name: an interrupted run leaves a file nobody
+            // reads, which neither blocks a retry nor is another writer's.
+            let tmp = self.root.join(persistent::random(".identify")?);
+            save(&tmp, &self.policy)?;
+            fs::rename(tmp, self.root.join(POLICY))?;
+            sync(&self.root)?;
         }
         Ok(())
     }
@@ -157,7 +168,7 @@ impl Venue {
                 && (1..100).contains(&number(&policy, "percent")?)
                 && policy
                     .get("venue_id")
-                    .is_none_or(|v| v.as_str().is_some_and(valid)),
+                    .is_none_or(|v| v.as_str().is_some_and(venue_id)),
             "invalid venue policy",
         )?;
         for name in DIRS {
@@ -699,10 +710,26 @@ mod tests {
         policy.as_object_mut().unwrap().remove("venue_id");
         record(&path, &policy)?;
         assert!(Venue::open(&root)?.report()?["venue_id"].is_null());
+        // Interrupted writers leave files behind; neither stops a retry, and
+        // another writer's is left alone.
+        let other = root.join(".pending");
+        fs::write(&other, b"unrelated")?;
+        fs::write(root.join(".identify-0000000000000000"), b"{")?;
         Venue::open(&root)?.identify()?;
+        assert_eq!(fs::read(&other)?, b"unrelated");
+        fs::remove_file(other)?;
         let given = Venue::open(&root)?.report()?["venue_id"].clone();
         assert!(given.is_string() && given != id);
-        for bad in [json!(7), json!("../x"), Value::Null] {
+        for bad in [
+            json!(7),
+            json!("../x"),
+            json!("x"),
+            json!("v-zzzzzzzzzzzzzzzz"),
+            json!("v-0123456789ABCDEF"),
+            json!("v-0123456789abcde"),
+            json!("v-0123456789abcdef0"),
+            Value::Null,
+        ] {
             policy["venue_id"] = bad;
             record(&path, &policy)?;
             assert!(Venue::open(&root).is_err());
