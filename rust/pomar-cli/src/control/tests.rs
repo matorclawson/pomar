@@ -1002,6 +1002,13 @@ fn only_a_finished_provider_turn_is_completed() -> Result {
     ] {
         assert_eq!(reply(result), Some("unfinished"));
     }
+    // Another protocol's field neither stands in nor is overruled.
+    let mixed = json!({"id":1,"result":{},"params":{"turn":{"status":"completed"}}});
+    assert_eq!(acp.terminal(&mixed), Some("unfinished"));
+    assert_eq!(
+        codex.terminal(&json!({"method":"turn/completed","params":{"turn":{"status":"completed"}},"result":{"stopReason":"cancelled"}})),
+        Some("unfinished")
+    );
     // A request that is not a prompt has no stop reason to give.
     let other = wire::End::parse(&json!({}), &[json!({"id":1,"method":"thread/start"})])?;
     assert_eq!(

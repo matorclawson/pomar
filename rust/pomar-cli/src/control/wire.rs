@@ -218,18 +218,20 @@ impl End {
             }),
         };
         if matched {
-            // A Codex turn and an ACP prompt finished only if they say so.
+            // Every field that speaks to the ending must agree that it
+            // finished, and a Codex turn and an ACP prompt must each have
+            // their own.
             let status = v["params"]["turn"].get("status");
-            let finished = if v["method"] == "turn/completed" || status.is_some() {
-                status.is_some_and(|s| s == "completed")
-            } else if let Some(stop) = v["result"].get("stopReason") {
-                matches!(
-                    stop.as_str(),
-                    Some("end_turn" | "max_tokens" | "max_turn_requests" | "refusal")
-                )
-            } else {
-                !matches!(self, Self::Prompt(_))
-            };
+            let stop = v["result"].get("stopReason");
+            let finished = status.is_none_or(|s| s == "completed")
+                && stop.is_none_or(|s| {
+                    matches!(
+                        s.as_str(),
+                        Some("end_turn" | "max_tokens" | "max_turn_requests" | "refusal")
+                    )
+                })
+                && (status.is_some() || v["method"] != "turn/completed")
+                && (stop.is_some() || !matches!(self, Self::Prompt(_)));
             Some(
                 if !v["error"].is_null()
                     || v["is_error"] == true
