@@ -96,6 +96,21 @@ fn acknowledgement_before_completion() -> Result {
         simulate(review, selector.clone(), replies.as_bytes())?.0,
         "completed"
     );
+    // Accepting the start ends nothing, under any selector.
+    for params in [json!({}), json!({"expect_id":2}), selector.clone()] {
+        assert!(simulate(input, params.clone(), ack.as_bytes()).is_err());
+        let replies = format!("{ack}{own}");
+        assert_eq!(
+            simulate(input, params, replies.as_bytes())?.0,
+            "completed"
+        );
+    }
+    // A refused start fails the turn even if the selector names another id.
+    let refusal = b"{\"id\":2,\"error\":{}}\n";
+    assert_eq!(
+        simulate(input, json!({"expect_id":9}), refusal)?.0,
+        "failed"
+    );
     // A request that started no turn cannot claim one.
     assert_eq!(
         simulate(b"{\"id\":1}\n", selector, own.as_bytes())?.0,

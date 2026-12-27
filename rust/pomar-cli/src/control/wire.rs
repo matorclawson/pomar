@@ -312,6 +312,12 @@ impl Started {
             self.turns.push((thread, turn.clone(), v.clone()));
         }
     }
+    /// Whether this is an error answer to one of the starts.
+    fn refused(&self, v: &Value) -> bool {
+        v.get("method").is_none()
+            && !v["error"].is_null()
+            && self.asked.iter().any(|(id, _)| v.get("id") == Some(id))
+    }
     /// Whether a `turn/completed` is for one of these turns. `None` when the
     /// request started none, so nothing can say whose it is.
     fn owns(&self, v: &Value) -> Option<bool> {
@@ -459,10 +465,22 @@ pub(super) fn exchange(
                     let mut done = end.terminal(&v);
                     if v["method"] == "turn/completed" {
                         done = match started.owns(&v) {
-                            Some(true) => done,
+                            // Its own completion ends the turn, whatever the
+                            // selector names.
+                            Some(true) => {
+                                End::Field("method".into(), "turn/completed".into()).terminal(&v)
+                            }
                             // Another thread's or turn's: keep waiting.
                             Some(false) => None,
                             None => done.map(|_| "unfinished"),
+                        };
+                    } else if !started.asked.is_empty() {
+                        // Accepting a start finishes nothing: until its own
+                        // completion, only a failure ends the turn.
+                        done = if started.refused(&v) {
+                            Some("failed")
+                        } else {
+                            done.filter(|d| *d == "failed")
                         };
                     }
                     if done.is_some() {
