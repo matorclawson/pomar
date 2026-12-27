@@ -79,6 +79,23 @@ fn acknowledgement_before_completion() -> Result {
     assert_eq!(status, "completed");
     assert_eq!(frames.len(), 7);
     assert!(simulate(input, selector.clone(), format!("{ack}{others}").as_bytes()).is_err());
+    // An answer cannot move the turn to another thread, and an id used twice
+    // binds nothing.
+    let moved = "{\"id\":2,\"result\":{\"turn\":{\"id\":\"u\"},\"reviewThreadId\":\"b\"}}\n";
+    for thread in ["t", "b"] {
+        let replies = format!("{moved}{}", completion(thread, "u"));
+        assert!(simulate(input, selector.clone(), replies.as_bytes()).is_err());
+    }
+    let twice = b"{\"id\":2,\"method\":\"turn/start\",\"params\":{\"threadId\":\"t\"}}\n{\"id\":2,\"method\":\"turn/start\",\"params\":{\"threadId\":\"b\"}}\n";
+    assert!(simulate(twice, selector.clone(), format!("{ack}{own}").as_bytes()).is_err());
+    // A review runs on the thread it was given.
+    let review = b"{\"id\":2,\"method\":\"review/start\",\"params\":{\"threadId\":\"t\"}}\n";
+    let answer = "{\"id\":2,\"result\":{\"turn\":{\"id\":\"u\"},\"reviewThreadId\":\"t\"}}\n";
+    let replies = format!("{answer}{own}");
+    assert_eq!(
+        simulate(review, selector.clone(), replies.as_bytes())?.0,
+        "completed"
+    );
     // A request that started no turn cannot claim one.
     assert_eq!(
         simulate(b"{\"id\":1}\n", selector, own.as_bytes())?.0,

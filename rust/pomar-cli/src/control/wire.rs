@@ -255,36 +255,47 @@ impl End {
     }
 }
 
-/// The Codex turns this request started: what was asked for by request id, and
-/// the thread and turn the provider answered with.
+/// The Codex turns this request started: the thread asked for under each request
+/// id still unanswered, and the thread and turn of each answer that agreed.
 #[derive(Default)]
 struct Started {
+    any: bool,
     asked: Vec<(Value, Value)>,
     turns: Vec<(Value, Value)>,
 }
 impl Started {
     fn sent(&mut self, v: &Value) {
         if matches!(v["method"].as_str(), Some("turn/start" | "review/start")) {
+            self.any = true;
             self.asked
                 .push((v["id"].clone(), v["params"]["threadId"].clone()));
         }
     }
+    /// The first answer to a request settles it. An id used twice, or an
+    /// answer naming another thread, binds nothing.
     fn answered(&mut self, v: &Value) {
-        let turn = &v["result"]["turn"]["id"];
-        if v.get("method").is_some() || !turn.is_string() {
+        if v.get("method").is_some() {
             return;
         }
-        for (_, thread) in self.asked.iter().filter(|(id, _)| v.get("id") == Some(id)) {
-            // A detached review runs on a thread of its own.
-            let thread = v["result"].get("reviewThreadId").unwrap_or(thread);
-            self.turns.push((thread.clone(), turn.clone()));
+        let Some(id) = v.get("id") else { return };
+        let mut matching = self.asked.iter().filter(|(asked, _)| asked == id);
+        let (Some((_, thread)), None) = (matching.next(), matching.next()) else {
+            return;
+        };
+        let thread = thread.clone();
+        self.asked.retain(|(asked, _)| asked != id);
+        let turn = &v["result"]["turn"]["id"];
+        // Codex reviews run on the thread supplied to them.
+        let review = v["result"].get("reviewThreadId");
+        if turn.is_string() && review.is_none_or(|r| *r == thread) {
+            self.turns.push((thread, turn.clone()));
         }
     }
     /// Whether a `turn/completed` is for one of these turns. `None` when the
     /// request started none, so nothing can say whose it is.
     fn owns(&self, v: &Value) -> Option<bool> {
         let (thread, turn) = (&v["params"]["threadId"], &v["params"]["turn"]["id"]);
-        (!self.asked.is_empty()).then(|| {
+        self.any.then(|| {
             thread.is_string() && self.turns.iter().any(|(a, b)| a == thread && b == turn)
         })
     }
