@@ -352,7 +352,7 @@ Screen and scrollback are sensitive JSON line arrays. The observer keeps up to 5
 
 ## Local host commands
 
-Use a fresh owner-private directory on the scratch filesystem. Keep it separate from the kit, seed and scratch. Every invocation that must share admission must use the same venue. The venue is a local ledger with a filesystem lock. No daemon is needed. This release does not coordinate distinct venues or hosts.
+Use a fresh owner-private directory on the scratch filesystem. Keep it separate from the kit, seed and scratch. Every invocation that must share admission must use the same venue. The venue is a local ledger with a filesystem lock. No daemon is needed. `venue init` gives it a `venue_id` (`v-` and 16 lowercase hex digits), which `venue status` reports. `venue identify` gives one to a venue made before that and never changes an existing one. A copied venue directory carries the same identifier. This release does not coordinate distinct venues or hosts.
 
 ```sh
 export POMAR_VENUE="$ROOT/venue"

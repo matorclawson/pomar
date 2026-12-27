@@ -11,6 +11,7 @@ Live requires at least one profile. Trials run in argument order. In view-only m
 Local owner commands (JSON output)
 pomar venue init [--rpc-only] -root DIR [-cpus N -memory-mib N] [-disk-percent 1..99]
 pomar venue status -root DIR
+pomar venue identify -root DIR
 pomar venue classify -root DIR -kind volume|image|base -id ID -class attempt|cache
 pomar status|doctor|health -root DIR
 pomar attempt capacity -root DIR

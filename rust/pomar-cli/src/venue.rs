@@ -50,6 +50,37 @@ fn hardware() -> Result<Host> {
     ensure(cpus > 0 && mem > 0, "hardware unavailable")?;
     Ok(Host::from_hardware(cpus, mem))
 }
+/// `v-` and 16 lowercase hex digits, as `persistent::random` writes them.
+fn venue_id(s: &str) -> bool {
+    s.strip_prefix("v-").is_some_and(|hex| {
+        hex.len() == 16 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    })
+}
+/// Where `identify` writes before renaming. What an interrupted run can leave
+/// there blocks nothing, so nothing has to be deleted.
+const IDENTIFY: &str = ".identify";
+const LEFTOVERS: usize = 16;
+const LEFTOVER_BYTES: u64 = 4096;
+/// The entries in `identify`'s directory that accounting cannot pass over: all
+/// but a few small regular files under the names it writes.
+fn strays(dir: &Path) -> Result<u64> {
+    let (mut left, mut strays) = (0usize, 0u64);
+    for entry in dir.read_dir()? {
+        let entry = entry?;
+        let named = entry
+            .file_name()
+            .to_str()
+            .and_then(|n| n.strip_prefix("policy-"))
+            .is_some_and(|hex| venue_id(&format!("v-{hex}")));
+        // Neither call follows a symlink.
+        if named && entry.file_type()?.is_file() && entry.metadata()?.len() <= LEFTOVER_BYTES {
+            left += 1;
+        } else {
+            strays += 1;
+        }
+    }
+    Ok(strays + left.saturating_sub(LEFTOVERS) as u64)
+}
 const DIRS: [&str; 4] = ["volumes", "images", "bases", "ledger"];
 const POLICY: &str = "venue.json";
 pub struct Venue {
@@ -102,6 +133,9 @@ impl Venue {
         self.policy["rpc_only"] == true
     }
     pub(super) fn init(root: &Path, a: &Args) -> Result {
+        Self::init_with(root, a, sync)
+    }
+    fn init_with(root: &Path, a: &Args, sync: impl Fn(&Path) -> Result) -> Result {
         let mut host = hardware()?;
         if a.contains_key("cpus") || a.contains_key("memory-mib") {
             let n = |k| arg(a, k)?.parse::<i64>().map_err(io::Error::other);
@@ -119,7 +153,9 @@ impl Venue {
         let _lock = lock_root(root)?;
         if root.join(POLICY).try_exists()? {
             ensure(a.len() == 1 && a.contains_key("root"), "already initialized")?;
-            return Ok(());
+            // An earlier init may have renamed the policy into place and then
+            // failed to sync; do not report success until it is durable.
+            return sync(root);
         }
         ensure(
             root.read_dir()?.next().is_none(),
@@ -136,7 +172,31 @@ impl Venue {
         for key in ["idle_ttl","max_active_seats"] {
             if let Some(n)=a.get(key) { policy[key]=json!(n.parse::<u64>().map_err(io::Error::other)?); }
         }
+        policy["venue_id"] = json!(persistent::random("v")?);
         record(&root.join(POLICY),&policy)
+    }
+    /// Gives a venue made before identifiers one. An identifier never changes;
+    /// a copied venue directory carries its source's.
+    fn identify(&mut self) -> Result {
+        self.identify_with(sync)
+    }
+    fn identify_with(&mut self, sync: impl Fn(&Path) -> Result) -> Result {
+        if self.policy.get("venue_id").is_none() {
+            self.policy["venue_id"] = json!(persistent::random("v")?);
+            let dir = self.root.join(IDENTIFY);
+            if !dir.try_exists()? {
+                owner::mkdir(&dir)?;
+            }
+            owner::private(&dir)?;
+            let tmp = dir.join(persistent::random("policy")?);
+            save(&tmp, &self.policy)?;
+            fs::rename(tmp, self.root.join(POLICY))?;
+            // Only an empty directory goes; an older CLI would not expect it.
+            let _ = fs::remove_dir(dir);
+        }
+        // Also when the identifier is already there: an earlier run may have
+        // renamed it into place and then failed to sync.
+        sync(&self.root)
     }
     pub fn open(root: &Path) -> Result<Self> {
         let lock = lock_root(root)?;
@@ -144,7 +204,10 @@ impl Venue {
         ensure(
             ((policy["version"] == 1 && policy.get("rpc_only").is_none_or(|v| v == false))
                 || (policy["version"] == 2 && policy["rpc_only"] == true))
-                && (1..100).contains(&number(&policy, "percent")?),
+                && (1..100).contains(&number(&policy, "percent")?)
+                && policy
+                    .get("venue_id")
+                    .is_none_or(|v| v.as_str().is_some_and(venue_id)),
             "invalid venue policy",
         )?;
         for name in DIRS {
@@ -214,6 +277,11 @@ impl Venue {
             let e = e?;
             let n = e.file_name();
             let n = n.to_string_lossy();
+            if n == IDENTIFY {
+                owner::private(&e.path())?;
+                issues += strays(&e.path())?;
+                continue;
+            }
             if n == ".control" || n == ".profiles" {
                 owner::private(&e.path())?;
                 continue;
@@ -325,7 +393,7 @@ impl Venue {
             free.saturating_sub(floor).saturating_sub(future),
         ];
         Ok(
-            json!({"rpc_only":self.rpc_only(),"physical_disk_bytes":totals[0],"logical_disk_bytes":totals[1],"headroom_bytes":totals[2],"healthy":issues==0 && used[0]<=cpu && used[1]<=mem && free>=floor.saturating_add(future),"disk_promised_bytes":future,"unaccounted":issues,"cpu_slots":cpu,"memory_bytes":mem,"disk_free_bytes":free,"disk_percent":self.policy["percent"],"reserved":{"cpus":used[0],"memory":used[1],"disk":used[2]},"available":{"cpus":avail[0],"memory":avail[1],"disk":avail[2]},"objects":items}),
+            json!({"venue_id":self.policy["venue_id"],"rpc_only":self.rpc_only(),"physical_disk_bytes":totals[0],"logical_disk_bytes":totals[1],"headroom_bytes":totals[2],"healthy":issues==0 && used[0]<=cpu && used[1]<=mem && free>=floor.saturating_add(future),"disk_promised_bytes":future,"unaccounted":issues,"cpu_slots":cpu,"memory_bytes":mem,"disk_free_bytes":free,"disk_percent":self.policy["percent"],"reserved":{"cpus":used[0],"memory":used[1],"disk":used[2]},"available":{"cpus":avail[0],"memory":avail[1],"disk":avail[2]},"objects":items}),
         )
     }
     pub fn admit(&self, c: u64, m: u64, d: u64) -> Result {
@@ -508,7 +576,7 @@ pub fn command(args: &[&str]) -> Result {
     let (op, flags) = match args {
         [op @ ("doctor" | "health" | "status"), rest @ ..] => (*op, rest),
         ["attempt", "capacity", rest @ ..] => ("status", rest),
-        ["venue", op @ ("init" | "status" | "classify"), rest @ ..] => {
+        ["venue", op @ ("init" | "status" | "classify" | "identify"), rest @ ..] => {
             (if *op == "status" { "venue-status" } else { *op }, rest)
         }
         ["volume", op @ ("create" | "rm"), rest @ ..] => (*op, rest),
@@ -570,7 +638,10 @@ pub fn command(args: &[&str]) -> Result {
         ci_sockets(&root)?;
         Venue::init(&root, &a)?
     }
-    let v = Venue::open(&root)?;
+    let mut v = Venue::open(&root)?;
+    if op == "identify" {
+        v.identify()?;
+    }
     let r = match op {
         "classify" => {
             let kind = arg(&a, "kind")?;
@@ -668,6 +739,104 @@ mod tests {
         policy["version"] = json!(1);
         record(&path, &policy)?;
         assert!(!Venue::open(&root)?.rpc_only());
+        fs::remove_dir_all(root)
+    }
+    #[test]
+    fn venue_identifier_is_given_once() -> Result {
+        let root = dir("identity")?;
+        let id = Venue::open(&root)?.report()?["venue_id"].clone();
+        assert!(id.as_str().is_some_and(|s| s.starts_with("v-") && s.len() == 18));
+        Venue::open(&root)?.identify()?;
+        assert_eq!(Venue::open(&root)?.report()?["venue_id"], id);
+        // Repeating init keeps the identifier and succeeds only once synced.
+        let text = root.to_str().unwrap().to_owned();
+        let again = Args::from([("root", text.as_str())]);
+        let refuse = |_: &Path| Err(io::Error::other("sync"));
+        assert!(Venue::init_with(&root, &again, refuse).is_err());
+        let synced = std::cell::Cell::new(false);
+        Venue::init_with(&root, &again, |dir| {
+            synced.set(dir == root);
+            Ok(())
+        })?;
+        assert!(synced.get());
+        assert_eq!(Venue::open(&root)?.report()?["venue_id"], id);
+        // A venue from before identifiers opens without one until asked.
+        let path = root.join(POLICY);
+        let mut policy = read(&path)?;
+        policy.as_object_mut().unwrap().remove("venue_id");
+        record(&path, &policy)?;
+        assert!(Venue::open(&root)?.report()?["venue_id"].is_null());
+        // Interrupted writers leave files behind; neither stops a retry, and
+        // none is deleted.
+        let other = root.join(".pending");
+        fs::write(&other, b"unrelated")?;
+        owner::mkdir(&root.join(IDENTIFY))?;
+        let left = root.join(IDENTIFY).join("policy-0000000000000000");
+        fs::write(&left, b"")?;
+        Venue::open(&root)?.identify()?;
+        for path in [&other, &left] {
+            assert!(path.try_exists()?);
+        }
+        fs::remove_file(other)?;
+        // The interrupted run's file does not keep the venue from admitting work.
+        assert_eq!(Venue::open(&root)?.report()?["unaccounted"], 0);
+        Venue::open(&root)?.admit(0, 0, 0)?;
+        // Anything an interrupted run could not have left is counted and kept.
+        let unaccounted = || -> Result<Value> {
+            Ok(Venue::open(&root)?.report()?["unaccounted"].clone())
+        };
+        let dir = root.join(IDENTIFY);
+        let large = dir.join("policy-1111111111111111");
+        fs::write(&large, vec![0; LEFTOVER_BYTES as usize + 1])?;
+        let named = dir.join("notes");
+        fs::write(&named, b"x")?;
+        let nested = dir.join("policy-2222222222222222");
+        owner::mkdir(&nested)?;
+        let link = dir.join("policy-3333333333333333");
+        std::os::unix::fs::symlink(&named, &link)?;
+        assert_eq!(unaccounted()?, 4);
+        assert!(Venue::open(&root)?.admit(0, 0, 0).is_err());
+        for path in [&large, &named, &link] {
+            assert!(path.symlink_metadata().is_ok());
+            fs::remove_file(path)?;
+        }
+        fs::remove_dir(nested)?;
+        for i in 0..LEFTOVERS {
+            fs::write(dir.join(format!("policy-{i:016x}")), b"")?;
+        }
+        assert_eq!(unaccounted()?, 0);
+        fs::write(dir.join(format!("policy-{LEFTOVERS:016x}")), b"")?;
+        assert_eq!(unaccounted()?, 1);
+        fs::remove_dir_all(dir)?;
+        let given = Venue::open(&root)?.report()?["venue_id"].clone();
+        assert!(given.is_string() && given != id);
+        // A sync that fails after the rename is made good by the retry.
+        record(&path, &policy)?;
+        let refuse = |_: &Path| Err(io::Error::other("sync"));
+        assert!(Venue::open(&root)?.identify_with(refuse).is_err());
+        let renamed = Venue::open(&root)?.report()?["venue_id"].clone();
+        assert!(renamed.is_string());
+        let synced = std::cell::Cell::new(false);
+        Venue::open(&root)?.identify_with(|dir| {
+            synced.set(dir == root);
+            Ok(())
+        })?;
+        assert!(synced.get());
+        assert_eq!(Venue::open(&root)?.report()?["venue_id"], renamed);
+        for bad in [
+            json!(7),
+            json!("../x"),
+            json!("x"),
+            json!("v-zzzzzzzzzzzzzzzz"),
+            json!("v-0123456789ABCDEF"),
+            json!("v-0123456789abcde"),
+            json!("v-0123456789abcdef0"),
+            Value::Null,
+        ] {
+            policy["venue_id"] = bad;
+            record(&path, &policy)?;
+            assert!(Venue::open(&root).is_err());
+        }
         fs::remove_dir_all(root)
     }
     #[test]
