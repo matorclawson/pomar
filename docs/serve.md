@@ -160,8 +160,9 @@ reason `unfinished_turn`, not as completed. That covers a Codex turn that ends
 interrupted or without a status, and a `session/prompt` answer whose
 `stopReason` is `cancelled`, missing or unknown.
 
-A turn carries at most one `turn/start` or `review/start`. A second is refused
-before it is sent, in the input or in a reply. Once one is sent, the turn
+A turn carries at most one `turn/start` or `review/start`, under an id no other
+request in the turn uses. Anything else is refused before it is sent, in the
+input or in a reply. Once one is sent, the turn
 ends only on that turn's `turn/completed` or an error answering the start,
 whatever the selector. Neither the answer accepting the start nor another
 request's error ends it. A Codex `turn/completed` ends a turn only when it names the thread and the turn

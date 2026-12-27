@@ -1071,12 +1071,23 @@ fn a_turn_carries_one_codex_start() -> Result {
         let frames = [start(1, "turn/start"), start(2, second)];
         assert!(wire::End::parse(&json!({}), &frames).is_err());
     }
+    // Nor can a start share its id with another request, or go without one.
+    let other = json!({"id":1,"method":"thread/read"});
+    for frames in [
+        vec![other.clone(), start(1, "turn/start")],
+        vec![start(1, "turn/start"), other.clone()],
+        vec![json!({"method":"turn/start"})],
+    ] {
+        assert!(wire::End::parse(&json!({}), &frames).is_err());
+    }
     // A reply cannot add one either, and the running turn goes on.
     let frames = [start(1, "turn/start")];
     let end = wire::End::parse(&json!({"until_field":"method=turn/completed"}), &frames)?;
-    let (batch, refused) = wire::Reply::parse(&json!({"payload":[start(2, "turn/start")]}))?;
-    let (replies, inbox) = std::sync::mpsc::sync_channel(1);
-    replies.send(batch).unwrap();
+    let (second, refused) = wire::Reply::parse(&json!({"payload":[start(2, "turn/start")]}))?;
+    let (reuse, reused) = wire::Reply::parse(&json!({"payload":[other]}))?;
+    let (replies, inbox) = std::sync::mpsc::sync_channel(2);
+    replies.send(second).unwrap();
+    replies.send(reuse).unwrap();
     let (local, peer) = UnixStream::pair()?;
     let server = thread::spawn(move || -> Result {
         let mut peer = BufReader::new(peer);
@@ -1101,6 +1112,7 @@ fn a_turn_carries_one_codex_start() -> Result {
     server.join().unwrap()?;
     assert_eq!(done, "completed");
     assert!(refused.recv().unwrap().is_err());
+    assert!(reused.recv().unwrap().is_err());
     assert_eq!(wire::frames(&journal)?.len(), 3);
     Ok(())
 }

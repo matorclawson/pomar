@@ -171,6 +171,20 @@ pub(super) fn frames(data: &[u8]) -> Result<Vec<Value>> {
 fn starts(v: &Value) -> bool {
     matches!(v["method"].as_str(), Some("turn/start" | "review/start"))
 }
+/// Whether the requests already sent and the ones about to be hold at most one
+/// start, under an id of its own: answers are told apart by id alone.
+fn one_start(sent: &[Value], next: &[Value]) -> bool {
+    let requests = || sent.iter().chain(next).filter(|v| v.get("method").is_some());
+    let mut found = requests().filter(|v| starts(v));
+    let Some(start) = found.next() else {
+        return true;
+    };
+    let id = &start["id"];
+    found.next().is_none()
+        && (id.is_string() || id.is_number())
+        && requests().filter(|v| v.get("id") == Some(id)).count() == 1
+}
+const ONE_START: &str = "one turn/start per turn, under an id of its own";
 #[derive(Debug)]
 pub(super) enum End {
     Id(Value),
@@ -180,10 +194,7 @@ pub(super) enum End {
 }
 impl End {
     pub(super) fn parse(p: &Value, frames: &[Value]) -> Result<Self> {
-        ensure(
-            frames.iter().filter(|v| starts(v)).count() <= 1,
-            "one turn/start per turn",
-        )?;
+        ensure(one_start(&[], frames), ONE_START)?;
         if let Some(v) = p.get("until_field") {
             ensure(p.get("expect_id").is_none(), "choose one terminal selector")?;
             let (k, w) = v
@@ -268,6 +279,8 @@ impl End {
 /// its thread until it is answered, and each binding with the answer that made it.
 #[derive(Default)]
 struct Started {
+    /// The method and id of every request sent, starts or not.
+    requests: Vec<Value>,
     asked: Vec<(Value, Option<Value>)>,
     /// The thread, the turn and the whole answer, which carries its id.
     turns: Vec<(Value, Value, Value)>,
@@ -275,6 +288,13 @@ struct Started {
 impl Started {
     /// An id used twice binds nothing, even if it was already answered.
     fn sent(&mut self, v: &Value) {
+        if let Some(method) = v.get("method") {
+            let mut request = json!({ "method": method });
+            if let Some(id) = v.get("id") {
+                request["id"] = id.clone();
+            }
+            self.requests.push(request);
+        }
         if !starts(v) {
             return;
         }
@@ -363,11 +383,8 @@ pub(super) fn exchange(
         }
         if !initial && reply.is_none() {
             if let Ok(batch) = replies.try_recv() {
-                let asked = usize::from(!started.asked.is_empty());
-                if asked + batch.frames.iter().filter(|v| starts(v)).count() > 1 {
-                    let _ = batch
-                        .ack
-                        .send(Err(io::Error::other("one turn/start per turn")));
+                if !one_start(&started.requests, &batch.frames) {
+                    let _ = batch.ack.send(Err(io::Error::other(ONE_START)));
                     continue;
                 }
                 if let Err(e) = log.admit(&batch) {
