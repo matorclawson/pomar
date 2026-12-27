@@ -59,7 +59,7 @@ fn acknowledgement_before_completion() -> Result {
     let (status, frames) = simulate(
         b"{\"id\":1}\n{\"id\":2}\n",
         json!({"until_field":"method=turn/completed"}),
-        b"{\"id\":2,\"result\":{}}\n{\"method\":\"text\"}\n{\"method\":\"turn/completed\"}\n",
+        b"{\"id\":2,\"result\":{}}\n{\"method\":\"text\"}\n{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"status\":\"completed\"}}}\n",
     )?;
     assert_eq!(status, "completed");
     assert_eq!(frames.len(), 5);
@@ -953,4 +953,50 @@ fn failure_reason_survives_status_wait_and_restart() -> Result {
     restarted.restore(&[])?;
     check(&restarted)?;
     fs::remove_dir_all(root)
+}
+
+#[test]
+fn only_a_finished_provider_turn_is_completed() -> Result {
+    let codex = wire::End::Field("method".into(), "turn/completed".into());
+    let turn = |turn: Value| {
+        codex.terminal(&json!({"method":"turn/completed","params":{"turn":turn}}))
+    };
+    assert_eq!(turn(json!({"status":"completed"})), Some("completed"));
+    assert_eq!(turn(json!({"status":"failed"})), Some("failed"));
+    for status in ["interrupted", "inProgress", "unknown"] {
+        assert_eq!(turn(json!({ "status": status })), Some("unfinished"));
+    }
+    assert_eq!(turn(json!({})), Some("unfinished"));
+    let prompt = [json!({"id":1,"method":"session/prompt"})];
+    let acp = wire::End::parse(&json!({}), &prompt)?;
+    let reply = |result: Value| acp.terminal(&json!({"id":1,"result":result}));
+    for stop in ["end_turn", "max_tokens", "max_turn_requests", "refusal"] {
+        assert_eq!(reply(json!({ "stopReason": stop })), Some("completed"));
+    }
+    for result in [
+        json!({"stopReason":"cancelled"}),
+        json!({"stopReason":"unknown"}),
+        json!({"stopReason":null}),
+        json!({}),
+    ] {
+        assert_eq!(reply(result), Some("unfinished"));
+    }
+    // Another protocol's field neither stands in nor is overruled.
+    let mixed = json!({"id":1,"result":{},"params":{"turn":{"status":"completed"}}});
+    assert_eq!(acp.terminal(&mixed), Some("unfinished"));
+    assert_eq!(
+        codex.terminal(&json!({"method":"turn/completed","params":{"turn":{"status":"completed"}},"result":{"stopReason":"cancelled"}})),
+        Some("unfinished")
+    );
+    // A request that is not a prompt has no stop reason to give.
+    let other = wire::End::parse(&json!({}), &[json!({"id":1,"method":"thread/start"})])?;
+    assert_eq!(
+        other.terminal(&json!({"id":1,"result":{}})),
+        Some("completed")
+    );
+    assert_eq!(
+        verdict(Ok("unfinished"), true),
+        ("failed", Some("unfinished_turn"))
+    );
+    Ok(())
 }

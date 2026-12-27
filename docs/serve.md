@@ -155,6 +155,12 @@ then refuses if still busy. It leaves detached owners running. A daemon
 restart reloads the ledger and marks interrupted turns failed. It never
 resubmits their input.
 
+A turn whose terminal frame does not say it finished is stored as `failed` with
+reason `unfinished_turn`, not as completed. That covers a Codex turn that ends
+interrupted or without a status, and a `session/prompt` answer whose
+`stopReason` is `cancelled`, missing or unknown. Only reason `provider_error` is the provider's own
+failure.
+
 ## Refresh a seat to a landed base
 
 A retained seat stays on the source it was created with. After its patch has
