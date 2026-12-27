@@ -466,6 +466,34 @@ fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
     }
     Ok(())
 }
+/// Only an affirmed clean stop is recorded, in the order it was observed.
+fn incident_records_a_clean_stop(h: &Arc<Hub>) -> Result {
+    for (id, ended, clean, kinds) in [
+        ("clean-late", "completed", true, &["start", "completed", "clean"][..]),
+        ("clean-early", "cancelled", true, &["start", "clean", "cancelled"][..]),
+        ("unsaid", "cancelled", false, &["start", "cancelled"][..]),
+    ] {
+        let venue = persistent::open()?;
+        let dir = venue.object("seat", id)?;
+        owner::mkdir(&dir)?;
+        let m = std::os::unix::fs::MetadataExt::ino(&dir.metadata()?);
+        let dev = std::os::unix::fs::MetadataExt::dev(&dir.metadata()?);
+        venue.put(&json!({"state":"ready","kind":"seat","class":"retained","id":id,"incarnation":"i-1","phase":"stopped","clean":clean,"environment":format!("seat-{id}"),"session":"s-test","ino":m,"dev":dev,"memory":0,"cpus":0,"disk":0}))?;
+        drop(venue);
+        let one = hub(h.home.clone());
+        let scope = finish_directly(&one, id, ended, true)?;
+        let restarted = hub(h.home.clone());
+        restarted.restore(&seats().unwrap_or_default())?;
+        for reader in [&one, &restarted] {
+            let seen = reader.incident(&scope)?;
+            let events = seen["events"].as_array().unwrap();
+            assert!(events.iter().map(|e| &e["kind"]).eq(kinds.iter()), "{seen}");
+        }
+        persistent::open()?.remove(&format!("seat-{id}"))?;
+        fs::remove_dir(dir)?;
+    }
+    Ok(())
+}
 fn restart_in_flight(h: &Arc<Hub>) -> Result {
     let (query, mut peer) = admitted(h)?;
     write_line(peer.get_mut(), &json!({"method":SENTINEL}))?;
@@ -622,6 +650,7 @@ fn control_roundtrip() -> Result {
     assert_eq!(call(&h, "turn.reply", reply)?["error"], "turn not running");
     incident_outlives_a_restart(&h)?;
     incident_keeps_the_first_durable_fact(&h)?;
+    incident_records_a_clean_stop(&h)?;
     failed_exchanges(&h)?;
     restart_in_flight(&h)?;
     let (a, _peer) = UnixStream::pair()?;

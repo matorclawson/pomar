@@ -646,18 +646,22 @@ impl Hub {
         // The turn remains active and owns busy until its specific VM stops.
         // Do not hold either the hub or venue lock across the owner's wait.
         let mut outcome = None;
+        // Only an affirmative flag says how a stop went: false is also what a
+        // lost or failed owner leaves behind.
+        let mut clean = false;
         if teardown {
             drop(s);
-            let stopped = (|| -> Result {
-                let (dir, row) = persistent::current(&persistent::open()?, name)?;
+            let stopped = (|| -> Result<bool> {
+                let (dir, mut row) = persistent::current(&persistent::open()?, name)?;
                 ensure(row["incarnation"] == inc, "stale incarnation")?;
                 if row["phase"] != "stopped" {
                     let d = persistent::runtime(&dir, &row)?;
-                    persistent::stop(name, &row, &d)?;
+                    row = persistent::stop(name, &row, &d)?;
                 }
-                Ok(())
+                Ok(row["clean"] == true)
             })();
             s = self.state.lock().unwrap();
+            clean = matches!(stopped, Ok(true));
             if stopped.is_ok() {
                 s.blocked.remove(name);
                 outcome = Some("stopped");
@@ -688,10 +692,12 @@ impl Hub {
         // Facts are appended once, in the order observed. The provider's ending
         // came before any teardown; the engine's comes after its own.
         if let Some(facts) = t.get_mut(incident::FACTS).and_then(Value::as_array_mut) {
-            let unconfirmed = (outcome == Some("uncertain")).then_some("unconfirmed");
+            let stop = (outcome == Some("uncertain"))
+                .then_some("unconfirmed")
+                .or(clean.then_some("clean"));
             let observed = match provider {
-                Some(end) => [Some(end), unconfirmed],
-                None => [unconfirmed, incident::terminal(status, reason, bound)],
+                Some(end) => [Some(end), stop],
+                None => [stop, incident::terminal(status, reason, bound)],
             };
             facts.extend(frames.ok().flatten());
             facts.extend(observed.into_iter().flatten().map(|k| json!(k)));
