@@ -257,13 +257,7 @@ impl Hub {
             }
             match doc.get("incidents") {
                 Some(store) => s.incidents = retention::Store::load(store)?,
-                // An index from before the store: keep what its history holds.
-                None => {
-                    let now = retention::now_ms();
-                    for t in s.turns.clone() {
-                        s.incidents.add(&t, now);
-                    }
-                }
+                None => s.incidents = retention::Store::migrate(&s.turns, retention::now_ms()),
             }
         }
         s.blocked.retain(|name, inc| {

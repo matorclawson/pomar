@@ -32,7 +32,19 @@ fn size(r: &Value) -> usize {
     r.to_string().len() + 1
 }
 fn expired(r: &Value, now: u64) -> bool {
-    !protected(r) && now.saturating_sub(r["ended_ms"].as_u64().unwrap_or(0)) >= AGE_MS
+    !protected(r)
+        && r["ended_ms"]
+            .as_u64()
+            .is_some_and(|ended| now.saturating_sub(ended) >= AGE_MS)
+}
+fn record(t: &Value, ended: Option<u64>) -> Value {
+    json!({
+        "turn_id":t["turn_id"],
+        "seat":t["seat"],
+        "incarnation":t["incarnation"],
+        incident::FACTS:t[incident::FACTS],
+        "ended_ms":ended,
+    })
 }
 
 impl Store {
@@ -41,11 +53,28 @@ impl Store {
         let lost_until_ms = v["lost_until_ms"]
             .as_u64()
             .ok_or_else(|| io::Error::other("invalid incident store"))?;
-        ensure(records.len() <= COUNT, "invalid incident store")?;
+        ensure(
+            records.len() <= COUNT && records.iter().map(size).sum::<usize>() <= BYTES,
+            "invalid incident store",
+        )?;
         Ok(Self {
             records,
             lost_until_ms,
         })
+    }
+    /// The store for an index written before there was one. Its history may
+    /// already have dropped turns, so coverage is incomplete for one age limit.
+    /// It does not say when turns ended: only unconfirmed stops, which have no
+    /// age limit, are carried over.
+    pub(super) fn migrate(history: &VecDeque<Value>, now: u64) -> Self {
+        Self {
+            records: history
+                .iter()
+                .filter(|t| protected(t))
+                .map(|t| record(t, None))
+                .collect(),
+            lost_until_ms: now.saturating_add(AGE_MS),
+        }
     }
     pub(super) fn snapshot(&self) -> Value {
         json!({"records":self.records,"lost_until_ms":self.lost_until_ms})
@@ -53,13 +82,7 @@ impl Store {
     /// Retains an ended turn's facts. A turn without any has nothing to keep.
     pub(super) fn add(&mut self, t: &Value, now: u64) {
         if t[incident::FACTS].is_array() {
-            self.records.push_back(json!({
-                "turn_id":t["turn_id"],
-                "seat":t["seat"],
-                "incarnation":t["incarnation"],
-                incident::FACTS:t[incident::FACTS],
-                "ended_ms":now,
-            }));
+            self.records.push_back(record(t, Some(now)));
         }
         self.records.retain(|r| !expired(r, now));
         let mut bytes: usize = self.records.iter().map(size).sum();
@@ -89,7 +112,7 @@ impl Store {
         let (count, bytes) = held.fold((0, 0), |(n, b), r| (n + 1, b + size(r)));
         count + active < COUNT && bytes + (active + 1) * RECORD <= BYTES
     }
-    /// Whether retention pressure removed a record before its age limit.
+    /// Whether a record younger than the age limit may be missing.
     pub(super) fn incomplete(&self, now: u64) -> bool {
         now < self.lost_until_ms
     }
@@ -135,6 +158,19 @@ fn age_expires_only_confirmed_records_and_is_not_pressure() {
     assert_eq!(store.records.len(), 1);
     assert!(store.find(&scope(0), 2 * AGE_MS).is_some());
     assert!(!store.incomplete(AGE_MS));
+}
+#[test]
+fn an_index_without_a_store_has_unknown_coverage_and_no_end_times() -> Result {
+    let history = VecDeque::from([turn(0, "completed"), turn(1, "unconfirmed")]);
+    let store = Store::load(&Store::migrate(&history, 5).snapshot())?;
+    assert!(store.find(&scope(0), 5).is_none());
+    assert_eq!(
+        store.find(&scope(1), 9 * AGE_MS).unwrap()["ended_ms"],
+        Value::Null
+    );
+    assert!(store.incomplete(4 + AGE_MS));
+    assert!(!store.incomplete(5 + AGE_MS));
+    Ok(())
 }
 #[test]
 fn unconfirmed_records_close_admission_rather_than_be_dropped() {

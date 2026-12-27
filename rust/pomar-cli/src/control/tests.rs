@@ -483,15 +483,34 @@ fn incident_outlives_the_turn_history(h: &Arc<Hub>) -> Result {
         call(&restarted, "daemon.status", json!({}))?["incident_coverage"],
         "complete"
     );
-    // An index written before the store keeps what its history holds.
+    // An index written before the store cannot vouch for its coverage, also
+    // after the next restart.
     let index = h.home.join("index");
-    let scope = finish_directly(&one, "from-history", "completed", false)?;
+    let confirmed = finish_directly(&one, "confirmed-before", "completed", false)?;
+    let unconfirmed = finish_directly(&one, "unconfirmed-before", "completed", true)?;
     let mut doc: Value = serde_json::from_slice(&fs::read(&index)?)?;
     doc.as_object_mut().unwrap().remove("incidents");
     fs::write(&index, serde_json::to_vec(&doc)?)?;
-    let upgraded = hub(h.home.clone());
-    upgraded.restore(&seats()?)?;
-    assert!(upgraded.incident(&scope).is_ok());
+    for _ in 0..2 {
+        let upgraded = hub(h.home.clone());
+        upgraded.restore(&seats()?)?;
+        assert!(upgraded.incident(&confirmed).is_err());
+        assert!(upgraded.incident(&unconfirmed).is_ok());
+        let status = call(&upgraded, "daemon.status", json!({}))?;
+        assert_eq!(status["incident_coverage"], "incomplete");
+    }
+    // Unconfirmed records that fill the store close admission.
+    let full = hub(h.home.clone());
+    {
+        let mut s = full.state.lock().unwrap();
+        let mut id = 0;
+        while s.incidents.has_room(0) {
+            let t = json!({"turn_id":format!("t-{id}"),"seat":"s","incarnation":"i-a","incident":["start","unconfirmed"]});
+            s.incidents.add(&t, 0);
+            id += 1;
+        }
+    }
+    assert_eq!(refusal(&full)?, "incident retention limit");
     Ok(())
 }
 fn restart_in_flight(h: &Arc<Hub>) -> Result {
