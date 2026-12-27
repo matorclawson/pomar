@@ -56,6 +56,7 @@ fn verdict(
     match outcome {
         Ok(status @ ("timed_out" | "cancelled")) => (status, None),
         Ok("failed") => ("failed", Some("provider_error")),
+        Ok("interrupted") => ("failed", Some("provider_interrupted")),
         Ok(status) if journal_synced => (status, None),
         Ok(_) => ("failed", Some("journal_sync")),
         Err(e) => ("failed", Some(wire::reason(&e))),

@@ -216,6 +216,14 @@ impl End {
                     || v["params"]["turn"]["status"] == "failed"
                 {
                     "failed"
+                } else if v["result"]["stopReason"] == "cancelled"
+                    || v["params"]["turn"]
+                        .get("status")
+                        .is_some_and(|s| s != "completed")
+                {
+                    // Ended without finishing: neither a success nor a
+                    // failure the provider reported.
+                    "interrupted"
                 } else {
                     "completed"
                 },

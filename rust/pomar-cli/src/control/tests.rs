@@ -954,3 +954,25 @@ fn failure_reason_survives_status_wait_and_restart() -> Result {
     check(&restarted)?;
     fs::remove_dir_all(root)
 }
+
+#[test]
+fn only_a_finished_provider_turn_is_completed() -> Result {
+    let codex = wire::End::Field("method".into(), "turn/completed".into());
+    let turn = |status: &str| {
+        codex.terminal(&json!({"method":"turn/completed","params":{"turn":{"status":status}}}))
+    };
+    assert_eq!(turn("completed"), Some("completed"));
+    assert_eq!(turn("failed"), Some("failed"));
+    for status in ["interrupted", "inProgress", "unknown"] {
+        assert_eq!(turn(status), Some("interrupted"));
+    }
+    let acp = wire::End::Id(json!(1));
+    let reply = |stop: &str| acp.terminal(&json!({"id":1,"result":{"stopReason":stop}}));
+    assert_eq!(reply("end_turn"), Some("completed"));
+    assert_eq!(reply("cancelled"), Some("interrupted"));
+    assert_eq!(
+        verdict(Ok("interrupted"), true),
+        ("failed", Some("provider_interrupted"))
+    );
+    Ok(())
+}
