@@ -266,4 +266,5 @@ the selector matches is not. It also reports
 and `unconfirmed` for a stop the daemon could not confirm. It reports no frames,
 no `clean` or `dirty` stop and no times, because the record does not establish
 them. The answer is `unavailable` for a venue without an identifier, for turns
-recorded by an older daemon, and once a turn leaves the 128-turn history.
+recorded by an older daemon, when the provider's ending was seen but could not
+be saved, and once a turn leaves the 128-turn history.

@@ -78,8 +78,9 @@ pub(super) struct Journal<'a> {
     reserved: usize,
     /// Why the provider's own failure frame could not be journaled.
     pub(super) lost: Option<&'static str>,
-    /// Whether the frame that ended the turn is the provider's word on it.
-    pub(super) bound: bool,
+    /// Set when the frame that ended the turn was the provider's word on it:
+    /// whether that frame was written.
+    pub(super) ending: Option<bool>,
 }
 impl<'a> Journal<'a> {
     pub(super) fn new(id: &'a str, sink: &'a mut dyn Write) -> Self {
@@ -87,7 +88,7 @@ impl<'a> Journal<'a> {
             id,
             sink,
             lost: None,
-            bound: false,
+            ending: None,
             seq: 0,
             bytes: 0,
             reserved: 0,
@@ -551,8 +552,9 @@ pub(super) fn exchange(
                     }
                     let bound = done.is_some() && started.authoritative(&end, &v);
                     let saved = log.emit("in", &v);
-                    // A frame that was not written is no evidence.
-                    log.bound = bound && saved.is_ok();
+                    if bound {
+                        log.ending = Some(saved.is_ok());
+                    }
                     if let Err(e) = saved {
                         // The provider has already said the turn failed: that
                         // stands, and the journal's failure travels beside it.

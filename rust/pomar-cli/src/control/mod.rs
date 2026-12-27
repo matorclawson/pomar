@@ -40,6 +40,10 @@ struct State {
 struct Hub {
     #[cfg(test)]
     test_rpc: Mutex<Option<UnixStream>>,
+    #[cfg(test)]
+    test_unsynced_journal: AtomicBool,
+    #[cfg(test)]
+    test_unsynced_home: AtomicBool,
     home: PathBuf,
     ttl: u64,
     max: usize,
@@ -205,6 +209,11 @@ impl Hub {
             &json!({"turns":s.turns,"events":s.events,"blocked":s.blocked}),
         )?;
         fs::rename(tmp, self.home.join("index"))?;
+        #[cfg(test)]
+        ensure(
+            !self.test_unsynced_home.load(Ordering::Acquire),
+            "directory sync",
+        )?;
         File::open(&self.home)?.sync_all()
     }
     fn restore(&self, rows: &[Value]) -> Result {
@@ -538,11 +547,13 @@ impl Hub {
                     let deadline = start + Duration::from_millis(ms);
                     wire::exchange(sock, &input, end, deadline, &cancel, rx, &mut log)
                 })();
-                let (seq, lost, bound) = (log.seq, log.lost, log.bound);
+                let (seq, lost, ending) = (log.seq, log.lost, log.ending);
                 let synced = journal.sync_all().is_ok();
+                #[cfg(test)]
+                let synced = synced && !hub.test_unsynced_journal.load(Ordering::Acquire);
                 let (status, reason, journal_error, ambiguous) = settle(outcome, lost, synced);
                 // An incident fact needs its frame saved, not merely seen.
-                let cause = (reason, journal_error, bound && synced);
+                let cause = (reason, journal_error, ending.map(|written| written && synced));
                 hub.finish(&turn, &name, &inc, status, cause, seq, start, ambiguous, Some(writer));
             });
             if let Err(e) = spawn {
@@ -551,7 +562,7 @@ impl Hub {
                     field(&t, "seat")?,
                     field(&t, "incarnation")?,
                     "failed",
-                    (Some("spawn"), None, false),
+                    (Some("spawn"), None, None),
                     0,
                     Instant::now(),
                     false,
@@ -573,7 +584,8 @@ impl Hub {
         name: &str,
         inc: &str,
         status: &str,
-        (reason, journal_error, bound): (Option<&'static str>, Option<&'static str>, bool),
+        // The last part is the provider's ending: saved, or seen and lost.
+        (reason, journal_error, ending): (Option<&'static str>, Option<&'static str>, Option<bool>),
         seq: u64,
         start: Instant,
         ambiguous: bool,
@@ -587,6 +599,7 @@ impl Hub {
             .is_some_and(|c| c.load(Ordering::Acquire));
         // A cancel that arrives after the provider finished does not replace
         // what the provider established. It still stops the machine.
+        let bound = ending == Some(true);
         let provider = incident::terminal(status, reason, bound)
             .filter(|k| matches!(*k, "completed" | "failed"));
         let status = if cancelled && provider.is_none() {
@@ -636,6 +649,11 @@ impl Hub {
             t["journal_error"] = json!(lost);
         }
         t["duration_ms"] = json!(elapsed);
+        // A lost observation leaves the history incomplete, which must not read
+        // as a turn still open: drop it, so it is unavailable.
+        if ending == Some(false) {
+            t.as_object_mut().unwrap().remove(incident::FACTS);
+        }
         // Facts are appended once, in the order observed. The provider's ending
         // came before any teardown; the engine's comes after its own.
         if let Some(facts) = t.get_mut(incident::FACTS).and_then(Value::as_array_mut) {
@@ -953,6 +971,10 @@ fn serve(path: &Path, p: &Value) -> Result {
     let hub = Arc::new(Hub {
         #[cfg(test)]
         test_rpc: Mutex::new(None),
+        #[cfg(test)]
+        test_unsynced_journal: AtomicBool::new(false),
+        #[cfg(test)]
+        test_unsynced_home: AtomicBool::new(false),
         home,
         ttl: num(p, "idle_ttl", num(&policy,"idle_ttl",0,31536000)?, 31536000)?,
         max: num(p, "max_active_seats", num(&policy,"max_active_seats",128,HISTORY as u64)?, HISTORY as u64)? as usize,

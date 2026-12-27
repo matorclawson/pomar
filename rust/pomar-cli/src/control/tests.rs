@@ -181,6 +181,10 @@ fn hub(home: PathBuf) -> Arc<Hub> {
         state: Mutex::new(State::default()),
         stopping: AtomicBool::new(false),
         test_rpc: Mutex::new(None),
+        #[cfg(test)]
+        test_unsynced_journal: AtomicBool::new(false),
+        #[cfg(test)]
+        test_unsynced_home: AtomicBool::new(false),
     })
 }
 fn request(h: &Arc<Hub>, method: &str, p: Value) -> Result<BufReader<UnixStream>> {
@@ -342,7 +346,7 @@ fn finish_directly(
                 .insert(id.into(), Arc::new(AtomicBool::new(true)));
         }
     }
-    let cause = (None, None, ended == "completed");
+    let cause = (None, None, (ended == "completed").then_some(true));
     h.finish(id, id, "i-1", ended, cause, 1, Instant::now(), false, None);
     let venue = crate::read(&h.home.parent().unwrap().join("venue.json"))?["venue_id"].clone();
     Ok(json!({"schema":"pomar.incident/v2","venue":venue,"seat":id,"incarnation":"i-1","turn":id}))
@@ -395,6 +399,31 @@ fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
         let restarted = hub(h.home.clone());
         restarted.restore(&seats()?)?;
         assert!(restarted.incident(&scope).is_err());
+    }
+    // A directory that cannot be synced is as uncommitted as the rest.
+    let one = hub(h.home.clone());
+    one.test_unsynced_home.store(true, Ordering::Release);
+    let scope = finish_directly(&one, "no-directory-sync", "completed", false)?;
+    assert!(one.stopping.load(Ordering::Acquire));
+    assert!(one.incident(&scope).is_err());
+    // An ending seen but not synced to the journal is lost, not still to come.
+    let one = hub(h.home.clone());
+    one.test_unsynced_journal.store(true, Ordering::Release);
+    let venue = crate::read(&h.home.parent().unwrap().join("venue.json"))?["venue_id"].clone();
+    for reply in ["result\":{\"stopReason\":\"end_turn\"}", "error\":{}"] {
+        let (query, mut peer) = admitted_with(&one, json!({"id":1,"method":"session/prompt"}))?;
+        peer.get_mut()
+            .write_all(format!("{{\"id\":1,\"{reply}}}\n").as_bytes())?;
+        drop(peer);
+        let turn = call(&one, "turn.wait", query)?;
+        assert_eq!(turn["status"], "failed");
+        let scope = json!({"schema":"pomar.incident/v2","venue":venue,"seat":"test",
+            "incarnation":turn["incarnation"],"turn":turn["turn_id"]});
+        assert!(one.incident(&scope).is_err(), "{turn}");
+        let restarted = hub(h.home.clone());
+        restarted.restore(&seats()?)?;
+        assert!(restarted.incident(&scope).is_err());
+        one.state.lock().unwrap().blocked.clear();
     }
     Ok(())
 }
@@ -618,7 +647,7 @@ fn control_roundtrip() -> Result {
         s.enter("test")?;
         s.turns.push_back(json!({"turn_id":"late","status":"running","seat":"test","incarnation":"i-old"}));
     }
-    h.finish("late","test","i-old","timed_out",(None,None,false),0,Instant::now(),true,None);
+    h.finish("late","test","i-old","timed_out",(None,None,None),0,Instant::now(),true,None);
     assert_eq!(h.state.lock().unwrap().find("late")?["teardown"],"uncertain");
     assert!(!d.join("stop").exists());
     h.stopping.store(true, Ordering::Release);
@@ -1080,7 +1109,7 @@ fn provider_error_outlives_a_failed_journal_write() -> Result {
             &mut log,
         )?;
         assert_eq!(done, "failed");
-        assert_eq!(log.bound, !fails);
+        assert_eq!(log.ending, Some(!fails));
     }
     // A success whose frame is lost is still a journal failure.
     let (outcome, lost) = run(b"{\"id\":1,\"result\":{}}\n")?;
@@ -1148,7 +1177,7 @@ fn failure_reason_survives_status_wait_and_restart() -> Result {
         }
         let ambiguous = status != "completed";
         let cause = (reason, None);
-        h.finish(id, "demo", "i-1", status, (cause.0, cause.1, false), 3, Instant::now(), ambiguous, None);
+        h.finish(id, "demo", "i-1", status, (cause.0, cause.1, None), 3, Instant::now(), ambiguous, None);
     }
     let check = |h: &Arc<Hub>| -> Result {
         for method in ["turn.status", "turn.wait"] {
