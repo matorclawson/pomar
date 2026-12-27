@@ -259,8 +259,6 @@ impl Hub {
     /// no write. Every part of the scope must match it.
     fn incident(&self, p: &Value) -> Result<Value> {
         let unavailable = || io::Error::other("unavailable");
-        // A daemon that failed to persist may hold facts no restart will have.
-        ensure(!self.stopping.load(Ordering::Acquire), "unavailable")?;
         ensure(
             p.as_object().is_some_and(|o| o.len() == 5)
                 && p["schema"] == "pomar.incident/v2",
@@ -271,6 +269,9 @@ impl Hub {
         let venue = policy["venue_id"].as_str().ok_or_else(unavailable)?;
         ensure(p["venue"] == venue, "unavailable")?;
         let s = self.state.lock().unwrap();
+        // A daemon that failed to persist may hold facts no restart will have.
+        // The flag is raised under this lock, so read it under it too.
+        ensure(!self.stopping.load(Ordering::Acquire), "unavailable")?;
         let t = s
             .turns
             .iter()
@@ -583,6 +584,10 @@ impl Hub {
             .cancels
             .remove(id)
             .is_some_and(|c| c.load(Ordering::Acquire));
+        // A cancel that arrives after the provider finished does not replace
+        // what the provider established.
+        let provider = incident::terminal(status, reason, bound)
+            .filter(|k| matches!(*k, "completed" | "failed"));
         let status = if cancelled { "cancelled" } else { status };
         let elapsed = start.elapsed().as_millis();
         let teardown = matches!(status, "cancelled" | "timed_out");
@@ -626,12 +631,15 @@ impl Hub {
             t["journal_error"] = json!(lost);
         }
         t["duration_ms"] = json!(elapsed);
-        // Facts are appended once, in the order observed: the stop came first.
+        // Facts are appended once, in the order observed. The provider's ending
+        // came before any teardown; the engine's comes after its own.
         if let Some(facts) = t.get_mut(incident::FACTS).and_then(Value::as_array_mut) {
-            if outcome == Some("uncertain") {
-                facts.push(json!("unconfirmed"));
-            }
-            facts.extend(incident::terminal(status, reason, bound).map(|k| json!(k)));
+            let unconfirmed = (outcome == Some("uncertain")).then_some("unconfirmed");
+            let observed = match provider {
+                Some(end) => [Some(end), unconfirmed],
+                None => [unconfirmed, incident::terminal(status, reason, bound)],
+            };
+            facts.extend(observed.into_iter().flatten().map(|k| json!(k)));
         }
         s.event(&format!("turn.{status}"), name, &json!(inc), &json!(id));
         if self.persist(&s).is_err() {
