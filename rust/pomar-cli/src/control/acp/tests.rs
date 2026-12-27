@@ -8,6 +8,10 @@ fn hub(home: PathBuf) -> Arc<Hub> {
         state: Mutex::new(State::default()),
         stopping: AtomicBool::new(false),
         test_rpc: Mutex::new(None),
+        #[cfg(test)]
+        test_unsynced_journal: AtomicBool::new(false),
+        #[cfg(test)]
+        test_unsynced_home: AtomicBool::new(false),
     })
 }
 #[test]

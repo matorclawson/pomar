@@ -1,4 +1,5 @@
 use super::*;
+use std::os::unix::fs::PermissionsExt;
 
 fn simulate(input: &[u8], params: Value, replies: &[u8]) -> Result<(&'static str, Vec<String>)> {
     let frames = wire::frames(input)?;
@@ -180,6 +181,10 @@ fn hub(home: PathBuf) -> Arc<Hub> {
         state: Mutex::new(State::default()),
         stopping: AtomicBool::new(false),
         test_rpc: Mutex::new(None),
+        #[cfg(test)]
+        test_unsynced_journal: AtomicBool::new(false),
+        #[cfg(test)]
+        test_unsynced_home: AtomicBool::new(false),
     })
 }
 fn request(h: &Arc<Hub>, method: &str, p: Value) -> Result<BufReader<UnixStream>> {
@@ -205,17 +210,16 @@ const SENTINEL: &str = "PRIVATE-SENTINEL";
 /// Starts a turn on the `test` seat through admission and the worker, and
 /// returns it once the request has reached the returned peer.
 fn admitted(h: &Arc<Hub>) -> Result<(Value, BufReader<UnixStream>)> {
+    admitted_with(h, json!({"id":1,"method":"ask"}))
+}
+fn admitted_with(h: &Arc<Hub>, payload: Value) -> Result<(Value, BufReader<UnixStream>)> {
     let (local, peer) = UnixStream::pair()?;
     peer.set_read_timeout(Some(Duration::from_secs(3)))?;
     let mut peer = BufReader::new(peer);
     *h.test_rpc.lock().unwrap() = Some(local);
-    let turn = call(
-        h,
-        "turn.start",
-        json!({"seat":"test","payload":{"id":1,"method":"ask"}}),
-    )?;
+    let turn = call(h, "turn.start", json!({"seat":"test","payload":payload}))?;
     assert_eq!(turn["status"], "running", "{turn}");
-    assert_eq!(next(&mut peer)?["method"], "ask");
+    assert_eq!(next(&mut peer)?, payload);
     Ok((json!({"turn_id":turn["turn_id"]}), peer))
 }
 /// A reconnecting watcher, status and wait must report the same failure, the
@@ -275,6 +279,190 @@ fn failed_exchanges(h: &Arc<Hub>) -> Result {
         restarted.restore(&seats()?)?;
         check(&restarted)?;
         h.state.lock().unwrap().blocked.clear();
+    }
+    Ok(())
+}
+/// The incident of a finished turn reads the same from a restarted daemon, and
+/// only under its whole scope.
+fn incident_outlives_a_restart(h: &Arc<Hub>) -> Result {
+    let venue = crate::read(&h.home.parent().unwrap().join("venue.json"))?["venue_id"].clone();
+    let prompt = json!({"id":1,"method":"session/prompt"});
+    let codex = json!({"id":1,"method":"turn/start","params":{"threadId":"t"}});
+    let claude = json!({"type":"user"});
+    let finished = "{\"id\":1,\"result\":{\"turn\":{\"id\":\"u\"}}}\n{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"t\",\"turn\":{\"id\":\"u\",\"status\":\"completed\"}}}\n";
+    for (payload, output, kind) in [
+        (
+            &prompt,
+            "{\"id\":1,\"result\":{\"stopReason\":\"end_turn\"}}\n",
+            Some("completed"),
+        ),
+        (&prompt, "{\"id\":1,\"error\":{}}\n", Some("failed")),
+        (&codex, finished, Some("completed")),
+        (&claude, "{\"type\":\"result\"}\n", Some("completed")),
+        // A reply the selector matches is not a provider's turn ending.
+        (
+            &json!({"id":1,"method":"ask"}),
+            "{\"id\":1,\"result\":{}}\n",
+            None,
+        ),
+        (&prompt, "", None),
+    ] {
+        let (query, mut peer) = admitted_with(h, payload.clone())?;
+        peer.get_mut().write_all(output.as_bytes())?;
+        drop(peer);
+        let turn = call(h, "turn.wait", query)?;
+        let scope = json!({"schema":"pomar.incident/v2","venue":venue,"seat":"test",
+            "incarnation":turn["incarnation"],"turn":turn["turn_id"]});
+        let seen = call(h, "turn.incident", scope.clone())?;
+        let events = seen["events"].as_array().unwrap();
+        // The request is frame 1; each reply is a saved inbound frame.
+        let replies = output.matches('\n').count();
+        let expected: Vec<&str> = ["start"]
+            .into_iter()
+            .chain((replies > 0).then_some("frame"))
+            .chain(kind)
+            .collect();
+        assert!(events.iter().map(|e| &e["kind"]).eq(expected.iter()), "{seen}");
+        assert_eq!(seen["cursor"], 1 + replies + usize::from(kind.is_some()));
+        if replies > 0 {
+            assert_eq!(events[1]["frame"], 1 + replies, "{seen}");
+            assert_eq!(events[1]["seq"], 1 + replies, "{seen}");
+        }
+        let restarted = hub(h.home.clone());
+        restarted.restore(&seats()?)?;
+        assert_eq!(call(&restarted, "turn.incident", scope.clone())?, seen);
+        for key in ["schema", "venue", "seat", "incarnation", "turn"] {
+            let mut other = scope.clone();
+            other[key] = json!("other");
+            let answer = call(&restarted, "turn.incident", other)?;
+            assert_eq!(answer["error"], "unavailable", "{key}");
+        }
+        h.state.lock().unwrap().blocked.clear();
+    }
+    // A daemon that dies between saving a turn's ending and recording it cannot
+    // tell what it missed: the interrupted turn is unavailable.
+    let (query, mut peer) = admitted(h)?;
+    write_line(peer.get_mut(), &json!({"method":"progress"}))?;
+    let mut stream = request(h, "turn.subscribe", query.clone())?;
+    assert_eq!(next(&mut stream)?["seq"], 1);
+    assert_eq!(next(&mut stream)?["seq"], 2);
+    let running = call(h, "turn.status", query.clone())?;
+    let scope = json!({"schema":"pomar.incident/v2","venue":venue,"seat":"test",
+        "incarnation":running["incarnation"],"turn":running["turn_id"]});
+    // While it runs, the saved frame is not in the record: no snapshot.
+    assert_eq!(call(h, "turn.incident", scope.clone())?["error"], "unavailable");
+    // The ending reaches the journal and is synced while the index still says
+    // running: the state a daemon dying there leaves behind.
+    let mut journal = File::options().append(true).open(h.journal(&running)?)?;
+    journal.write_all(b"{\"seq\":3,\"direction\":\"in\",\"data\":{\"id\":1,\"result\":{}}}\n")?;
+    journal.sync_all()?;
+    let index = fs::read_to_string(h.home.join("index"))?;
+    assert!(index.contains("\"running\""));
+    for _ in 0..2 {
+        let restarted = hub(h.home.clone());
+        restarted.restore(&seats()?)?;
+        let answer = call(&restarted, "turn.incident", scope.clone())?;
+        assert_eq!(answer["error"], "unavailable", "{answer}");
+    }
+    drop(peer);
+    call(h, "turn.wait", query)?;
+    h.state.lock().unwrap().blocked.clear();
+    Ok(())
+}
+/// Ends a turn on a seat of its own, without a worker.
+fn finish_directly(
+    h: &Arc<Hub>,
+    id: &str,
+    ended: &'static str,
+    cancel: bool,
+) -> Result<Value> {
+    {
+        let mut s = h.state.lock().unwrap();
+        s.enter(id)?;
+        s.turns.push_back(json!({"turn_id":id,"seat":id,"incarnation":"i-1","key_hash":null,"status":"running","seq":0,"incident":["start"]}));
+        if cancel {
+            s.cancels
+                .insert(id.into(), Arc::new(AtomicBool::new(true)));
+        }
+    }
+    let cause = (None, None, (ended == "completed").then_some(true));
+    h.finish(id, id, "i-1", ended, cause, 0, Instant::now(), false, None);
+    let venue = crate::read(&h.home.parent().unwrap().join("venue.json"))?["venue_id"].clone();
+    Ok(json!({"schema":"pomar.incident/v2","venue":venue,"seat":id,"incarnation":"i-1","turn":id}))
+}
+fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
+    // The provider finishing first, and the cancel being seen first. The stop
+    // of these made-up seats cannot be confirmed.
+    for (id, ended, kinds) in [
+        ("late-cancel", "completed", ["start", "completed", "unconfirmed"]),
+        ("early-cancel", "cancelled", ["start", "unconfirmed", "cancelled"]),
+    ] {
+        let one = hub(h.home.clone());
+        let scope = finish_directly(&one, id, ended, true)?;
+        let restarted = hub(h.home.clone());
+        restarted.restore(&seats()?)?;
+        for reader in [&one, &restarted] {
+            let seen = reader.incident(&scope)?;
+            let events = seen["events"].as_array().unwrap();
+            assert!(events.iter().map(|e| &e["kind"]).eq(kinds.iter()), "{seen}");
+            let turn = call(reader, "turn.status", json!({"turn_id":id}))?;
+            assert_eq!(turn["status"], ended);
+            assert_eq!(turn["teardown"], "uncertain");
+        }
+        let s = one.state.lock().unwrap();
+        assert!(s.events.iter().any(|e| e["type"] == format!("turn.{ended}").as_str()
+            || e["event"] == format!("turn.{ended}").as_str()));
+    }
+    // An index that cannot be written or replaced: nothing uncommitted is served.
+    let index = h.home.join("index");
+    let durable = fs::read(&index)?;
+    for (id, temporary) in [("no-temporary", true), ("no-rename", false)] {
+        if temporary {
+            fs::set_permissions(&h.home, fs::Permissions::from_mode(0o500))?;
+        } else {
+            fs::remove_file(&index)?;
+            owner::mkdir(&index)?;
+            owner::mkdir(&index.join("occupied"))?;
+        }
+        let one = hub(h.home.clone());
+        let scope = finish_directly(&one, id, "completed", false);
+        fs::set_permissions(&h.home, fs::Permissions::from_mode(0o700))?;
+        let scope = scope?;
+        assert!(one.stopping.load(Ordering::Acquire), "{id}");
+        assert!(one.incident(&scope).is_err());
+        if !temporary {
+            fs::remove_dir_all(&index)?;
+            fs::write(&index, &durable)?;
+            fs::set_permissions(&index, fs::Permissions::from_mode(0o600))?;
+        }
+        let restarted = hub(h.home.clone());
+        restarted.restore(&seats()?)?;
+        assert!(restarted.incident(&scope).is_err());
+    }
+    // A directory that cannot be synced is as uncommitted as the rest.
+    let one = hub(h.home.clone());
+    one.test_unsynced_home.store(true, Ordering::Release);
+    let scope = finish_directly(&one, "no-directory-sync", "completed", false)?;
+    assert!(one.stopping.load(Ordering::Acquire));
+    assert!(one.incident(&scope).is_err());
+    // An ending seen but not synced to the journal is lost, not still to come.
+    let one = hub(h.home.clone());
+    one.test_unsynced_journal.store(true, Ordering::Release);
+    let venue = crate::read(&h.home.parent().unwrap().join("venue.json"))?["venue_id"].clone();
+    for reply in ["result\":{\"stopReason\":\"end_turn\"}", "error\":{}"] {
+        let (query, mut peer) = admitted_with(&one, json!({"id":1,"method":"session/prompt"}))?;
+        peer.get_mut()
+            .write_all(format!("{{\"id\":1,\"{reply}}}\n").as_bytes())?;
+        drop(peer);
+        let turn = call(&one, "turn.wait", query)?;
+        assert_eq!(turn["status"], "failed");
+        let scope = json!({"schema":"pomar.incident/v2","venue":venue,"seat":"test",
+            "incarnation":turn["incarnation"],"turn":turn["turn_id"]});
+        assert!(one.incident(&scope).is_err(), "{turn}");
+        let restarted = hub(h.home.clone());
+        restarted.restore(&seats()?)?;
+        assert!(restarted.incident(&scope).is_err());
+        one.state.lock().unwrap().blocked.clear();
     }
     Ok(())
 }
@@ -432,6 +620,8 @@ fn control_roundtrip() -> Result {
     assert_eq!(next(&mut stream)?["seq"], 4);
     assert_eq!(next(&mut stream)?["event"], "turn.completed");
     assert_eq!(call(&h, "turn.reply", reply)?["error"], "turn not running");
+    incident_outlives_a_restart(&h)?;
+    incident_keeps_the_first_durable_fact(&h)?;
     failed_exchanges(&h)?;
     restart_in_flight(&h)?;
     let (a, _peer) = UnixStream::pair()?;
@@ -496,7 +686,7 @@ fn control_roundtrip() -> Result {
         s.enter("test")?;
         s.turns.push_back(json!({"turn_id":"late","status":"running","seat":"test","incarnation":"i-old"}));
     }
-    h.finish("late","test","i-old","timed_out",(None,None),0,Instant::now(),true,None);
+    h.finish("late","test","i-old","timed_out",(None,None,None),0,Instant::now(),true,None);
     assert_eq!(h.state.lock().unwrap().find("late")?["teardown"],"uncertain");
     assert!(!d.join("stop").exists());
     h.stopping.store(true, Ordering::Release);
@@ -940,6 +1130,26 @@ fn provider_error_outlives_a_failed_journal_write() -> Result {
         settle(outcome, lost, true),
         ("failed", Some("provider_error"), Some("journal_write"), true)
     );
+    // The diagnostic stands, but an unsaved frame establishes no incident fact.
+    let prompt = [json!({"id":1,"method":"session/prompt"})];
+    for fails in [true, false] {
+        let (local, mut peer) = UnixStream::pair()?;
+        peer.write_all(b"{\"id\":1,\"error\":{}}\n")?;
+        let (mut broken, mut whole) = (Once(false), Vec::new());
+        let sink: &mut dyn Write = if fails { &mut broken } else { &mut whole };
+        let mut log = wire::Journal::new("test", sink);
+        let done = wire::exchange(
+            local,
+            &prompt,
+            wire::End::parse(&json!({}), &prompt)?,
+            Instant::now() + Duration::from_secs(2),
+            &AtomicBool::new(false),
+            std::sync::mpsc::sync_channel(1).1,
+            &mut log,
+        )?;
+        assert_eq!(done, "failed");
+        assert_eq!(log.ending, Some(!fails));
+    }
     // A success whose frame is lost is still a journal failure.
     let (outcome, lost) = run(b"{\"id\":1,\"result\":{}}\n")?;
     assert_eq!(
@@ -1006,7 +1216,7 @@ fn failure_reason_survives_status_wait_and_restart() -> Result {
         }
         let ambiguous = status != "completed";
         let cause = (reason, None);
-        h.finish(id, "demo", "i-1", status, cause, 3, Instant::now(), ambiguous, None);
+        h.finish(id, "demo", "i-1", status, (cause.0, cause.1, None), 3, Instant::now(), ambiguous, None);
     }
     let check = |h: &Arc<Hub>| -> Result {
         for method in ["turn.status", "turn.wait"] {

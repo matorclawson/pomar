@@ -78,6 +78,9 @@ pub(super) struct Journal<'a> {
     reserved: usize,
     /// Why the provider's own failure frame could not be journaled.
     pub(super) lost: Option<&'static str>,
+    /// Set when the frame that ended the turn was the provider's word on it:
+    /// whether that frame was written.
+    pub(super) ending: Option<bool>,
 }
 impl<'a> Journal<'a> {
     pub(super) fn new(id: &'a str, sink: &'a mut dyn Write) -> Self {
@@ -85,6 +88,7 @@ impl<'a> Journal<'a> {
             id,
             sink,
             lost: None,
+            ending: None,
             seq: 0,
             bytes: 0,
             reserved: 0,
@@ -279,6 +283,8 @@ impl End {
 /// its thread until it is answered, and each binding with the answer that made it.
 #[derive(Default)]
 struct Started {
+    /// Claude user messages sent.
+    users: usize,
     /// The method and id of every request sent, starts or not.
     requests: Vec<Value>,
     asked: Vec<(Value, Option<Value>)>,
@@ -288,6 +294,7 @@ struct Started {
 impl Started {
     /// An id used twice binds nothing, even if it was already answered.
     fn sent(&mut self, v: &Value) {
+        self.users += usize::from(v["type"] == "user");
         if let Some(method) = v.get("method") {
             let mut request = json!({ "method": method });
             if let Some(id) = v.get("id") {
@@ -341,6 +348,25 @@ impl Started {
                 .asked
                 .iter()
                 .any(|(id, thread)| thread.is_some() && v.get("id") == Some(id))
+    }
+    /// Whether a terminal frame is the provider's own word on the turn this
+    /// request asked for, not merely what the selector matched: a bound Codex
+    /// completion, the answer to an ACP prompt, or Claude's result for its
+    /// one user message.
+    fn authoritative(&self, end: &End, v: &Value) -> bool {
+        if v["method"] == "turn/completed" {
+            return self.owns(v) == Some(true);
+        }
+        if !self.asked.is_empty() {
+            return false;
+        }
+        if let End::Prompt(id) = end {
+            let same = self.requests.iter().filter(|r| r.get("id") == Some(id));
+            if v.get("method").is_none() && v.get("id") == Some(id) {
+                return same.count() == 1;
+            }
+        }
+        v["type"] == "result" && self.users == 1
     }
     /// Whether a `turn/completed` is for one of these turns. `None` when the
     /// request started none, so nothing can say whose it is.
@@ -524,7 +550,12 @@ pub(super) fn exchange(
                             let _ = batch.ack.send(Err(io::Error::other("turn already ended")));
                         }
                     }
-                    if let Err(e) = log.emit("in", &v) {
+                    let bound = done.is_some() && started.authoritative(&end, &v);
+                    let saved = log.emit("in", &v);
+                    if bound {
+                        log.ending = Some(saved.is_ok());
+                    }
+                    if let Err(e) = saved {
                         // The provider has already said the turn failed: that
                         // stands, and the journal's failure travels beside it.
                         if !matches!(done, Some("failed" | "refused")) {
