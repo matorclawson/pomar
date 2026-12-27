@@ -256,10 +256,11 @@ impl End {
 }
 
 /// The Codex turns this request started. Every request id sent is kept, with
-/// its thread until it is answered, and each binding with the id it came from.
+/// its thread until it is answered, and each binding with the answer that made it.
 #[derive(Default)]
 struct Started {
     asked: Vec<(Value, Option<Value>)>,
+    /// The thread, the turn and the whole answer, which carries its id.
     turns: Vec<(Value, Value, Value)>,
 }
 impl Started {
@@ -271,14 +272,14 @@ impl Started {
         let id = &v["id"];
         if let Some(used) = self.asked.iter_mut().find(|(asked, _)| asked == id) {
             used.1 = None;
-            self.turns.retain(|(from, _, _)| from != id);
+            self.turns.retain(|(_, _, answer)| answer["id"] != *id);
         } else {
             let thread = v["params"]["threadId"].clone();
             self.asked.push((id.clone(), Some(thread)));
         }
     }
     /// Only a clean first answer binds: no error, and no other thread. A later
-    /// answer naming another turn takes the binding away.
+    /// answer that differs in anything takes the binding away.
     fn answered(&mut self, v: &Value) {
         if v.get("method").is_some() {
             return;
@@ -293,13 +294,13 @@ impl Started {
         let turn = &v["result"]["turn"]["id"];
         let Some(thread) = thread.take() else {
             self.turns
-                .retain(|(from, _, bound)| from != id || bound == turn);
+                .retain(|(_, _, first)| first["id"] != *id || first == v);
             return;
         };
         // Codex reviews run on the thread supplied to them.
         let review = v["result"].get("reviewThreadId");
         if v["error"].is_null() && turn.is_string() && review.is_none_or(|r| *r == thread) {
-            self.turns.push((id.clone(), thread, turn.clone()));
+            self.turns.push((thread, turn.clone(), v.clone()));
         }
     }
     /// Whether a `turn/completed` is for one of these turns. `None` when the
@@ -311,7 +312,7 @@ impl Started {
                 && self
                     .turns
                     .iter()
-                    .any(|(_, a, b)| a == thread && b == turn)
+                    .any(|(a, b, _)| a == thread && b == turn)
         })
     }
 }
@@ -531,5 +532,17 @@ fn a_contradicted_start_binds_no_turn() {
     answered_twice.answered(&answer("w"));
     for turn in ["u", "w"] {
         assert_eq!(answered_twice.owns(&completed(turn)), Some(false));
+    }
+    // Any other difference contradicts the first answer just as much.
+    for second in [
+        json!({"id":2,"result":{"turn":{"id":"u"},"reviewThreadId":"b"}}),
+        json!({"id":2,"error":{},"result":{"turn":{"id":"u"}}}),
+        json!({"id":2,"result":{}}),
+    ] {
+        let mut contradicted = Started::default();
+        contradicted.sent(&start);
+        contradicted.answered(&answer("u"));
+        contradicted.answered(&second);
+        assert_eq!(contradicted.owns(&completed("u")), Some(false));
     }
 }
