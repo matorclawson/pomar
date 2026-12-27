@@ -877,8 +877,13 @@ fn provider_error_outlives_a_failed_journal_write() -> Result {
     );
     assert_eq!(
         settle(Ok("failed"), None, false),
-        ("failed", Some("provider_error"), Some("journal_sync"), false)
+        ("failed", Some("provider_error"), Some("journal_sync"), true)
     );
+    assert_eq!(
+        settle(Ok("completed"), None, false),
+        ("failed", Some("journal_sync"), None, true)
+    );
+    assert!(!settle(Ok("failed"), None, true).3);
     Ok(())
 }
 #[test]

@@ -73,8 +73,11 @@ fn settle(
     Option<&'static str>,
     bool,
 ) {
-    let ambiguous =
-        outcome.is_err() || lost.is_some() || matches!(outcome, Ok("cancelled" | "timed_out"));
+    // A journal that is short or unsynced cannot vouch for what the seat did.
+    let ambiguous = outcome.is_err()
+        || lost.is_some()
+        || !journal_synced
+        || matches!(outcome, Ok("cancelled" | "timed_out"));
     let (status, reason) = verdict(outcome, journal_synced);
     let unsynced = !journal_synced && reason == Some("provider_error");
     let journal_error = lost.or(unsynced.then_some("journal_sync"));
