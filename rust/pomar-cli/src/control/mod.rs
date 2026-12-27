@@ -539,9 +539,10 @@ impl Hub {
                     wire::exchange(sock, &input, end, deadline, &cancel, rx, &mut log)
                 })();
                 let (seq, lost, bound) = (log.seq, log.lost, log.bound);
-                let (status, reason, journal_error, ambiguous) =
-                    settle(outcome, lost, journal.sync_all().is_ok());
-                let cause = (reason, journal_error, bound);
+                let synced = journal.sync_all().is_ok();
+                let (status, reason, journal_error, ambiguous) = settle(outcome, lost, synced);
+                // An incident fact needs its frame saved, not merely seen.
+                let cause = (reason, journal_error, bound && synced);
                 hub.finish(&turn, &name, &inc, status, cause, seq, start, ambiguous, Some(writer));
             });
             if let Err(e) = spawn {

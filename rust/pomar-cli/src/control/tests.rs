@@ -1062,6 +1062,26 @@ fn provider_error_outlives_a_failed_journal_write() -> Result {
         settle(outcome, lost, true),
         ("failed", Some("provider_error"), Some("journal_write"), true)
     );
+    // The diagnostic stands, but an unsaved frame establishes no incident fact.
+    let prompt = [json!({"id":1,"method":"session/prompt"})];
+    for fails in [true, false] {
+        let (local, mut peer) = UnixStream::pair()?;
+        peer.write_all(b"{\"id\":1,\"error\":{}}\n")?;
+        let (mut broken, mut whole) = (Once(false), Vec::new());
+        let sink: &mut dyn Write = if fails { &mut broken } else { &mut whole };
+        let mut log = wire::Journal::new("test", sink);
+        let done = wire::exchange(
+            local,
+            &prompt,
+            wire::End::parse(&json!({}), &prompt)?,
+            Instant::now() + Duration::from_secs(2),
+            &AtomicBool::new(false),
+            std::sync::mpsc::sync_channel(1).1,
+            &mut log,
+        )?;
+        assert_eq!(done, "failed");
+        assert_eq!(log.bound, !fails);
+    }
     // A success whose frame is lost is still a journal failure.
     let (outcome, lost) = run(b"{\"id\":1,\"result\":{}}\n")?;
     assert_eq!(

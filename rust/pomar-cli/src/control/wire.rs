@@ -549,10 +549,11 @@ pub(super) fn exchange(
                             let _ = batch.ack.send(Err(io::Error::other("turn already ended")));
                         }
                     }
-                    if done.is_some() {
-                        log.bound = started.authoritative(&end, &v);
-                    }
-                    if let Err(e) = log.emit("in", &v) {
+                    let bound = done.is_some() && started.authoritative(&end, &v);
+                    let saved = log.emit("in", &v);
+                    // A frame that was not written is no evidence.
+                    log.bound = bound && saved.is_ok();
+                    if let Err(e) = saved {
                         // The provider has already said the turn failed: that
                         // stands, and the journal's failure travels beside it.
                         if !matches!(done, Some("failed" | "refused")) {
