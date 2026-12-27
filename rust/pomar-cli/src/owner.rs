@@ -501,6 +501,33 @@ pub fn signals() {
 pub fn stopping() -> bool {
     STOP.load(Ordering::Relaxed)
 }
+/// How the reaped guest supervisor ended. Only known names with bounded
+/// numbers pass, and the scopes are stated here rather than read.
+fn supervisor(v: &Value) -> Option<Value> {
+    if v["unavailable"] == 1 {
+        return Some(json!({"unavailable":true}));
+    }
+    let mut out = serde_json::Map::new();
+    for (name, max) in [
+        ("exit_code", 255),
+        ("signal", 128),
+        ("max_rss_kib", 1 << 53),
+        ("oom_kill_before", 1 << 53),
+        ("oom_kill_after", 1 << 53),
+        ("terminated_by_launcher", 1),
+    ] {
+        if let Some(n) = v[name].as_u64().filter(|n| *n <= max) {
+            out.insert(name.into(), json!(n));
+        }
+    }
+    if out.is_empty() {
+        return None;
+    }
+    out.insert("reaped".into(), json!("guestd"));
+    out.insert("max_rss_scope".into(), json!("launcher_children"));
+    out.insert("oom_scope".into(), json!("guest"));
+    Some(Value::Object(out))
+}
 fn classified(d: &Path) -> Option<Value> {
     if let Ok(v) = read(&d.join("diagnostic.json")) {
         let stage = v["stage"].as_str().unwrap_or("");
@@ -546,7 +573,11 @@ fn classified(d: &Path) -> Option<Value> {
                 Some(x @ ("permission" | "missing" | "exists" | "digest" | "timeout" | "git")) => x,
                 _ => "failed",
             };
-            return Some(json!({"stage":stage,"reason":reason,"exit":code,"detail":detail}));
+            let mut found = json!({"stage":stage,"reason":reason,"exit":code,"detail":detail});
+            if let Some(process) = supervisor(&v["process"]) {
+                found["process"] = process;
+            }
+            return Some(found);
         }
     }
     None
@@ -915,5 +946,30 @@ fn disk_sync_is_optional_and_only_full() {
     for bad in [json!("fsync"), json!("none"), json!(true), json!(null)] {
         o["diskSync"] = bad;
         assert!(validate_profile(&o).is_err());
+    }
+}
+
+#[cfg(test)]
+mod diagnostic_tests {
+    use super::*;
+
+    #[test]
+    fn supervisor_evidence_is_numbers_with_stated_scopes() {
+        let read = supervisor(&json!({"exit_code":1,"signal":null,"max_rss_kib":2048,
+            "oom_kill_before":0,"oom_kill_after":1,"terminated_by_launcher":0,
+            "reaped":"PRIVATE","raw":"PRIVATE"}))
+        .unwrap();
+        assert_eq!(read["reaped"], "guestd");
+        assert_eq!(read["oom_scope"], "guest");
+        assert_eq!(read["oom_kill_after"], 1);
+        assert!(read.get("signal").is_none());
+        assert!(!read.to_string().contains("PRIVATE"));
+        assert_eq!(
+            supervisor(&json!({"unavailable":1,"raw":"PRIVATE"})),
+            Some(json!({"unavailable":true}))
+        );
+        for bad in [json!(null), json!({}), json!({"exit_code":256}), json!({"signal":"PRIVATE"})] {
+            assert!(supervisor(&bad).is_none(), "{bad}");
+        }
     }
 }
