@@ -265,10 +265,7 @@ finished stops the seat but does not replace the provider's outcome, here or in
 the selector matches is not. It also reports
 and `unconfirmed` for a stop the daemon could not confirm. Saved inbound frames are compacted to
 the newest, under its own frame number, and are read when the turn ends. A
-running turn, or one a daemon restart interrupted, is `unavailable`. A stop that the turn's own teardown
-asked for and the seat affirms as clean is `clean`; an earlier or manual stop is
-not attributed to the turn; no stop is reported as `dirty`, which nothing establishes, and
-it reports no times, because the record does not establish
+running turn, or one a daemon restart interrupted, is `unavailable`. It reports no `clean` or `dirty` stop and no times, because the record does not establish
 them. The answer is `unavailable` for a venue without an identifier, for turns
 recorded by an older daemon, when the provider's ending was seen but could not
 be saved, and once a turn leaves the 128-turn history.

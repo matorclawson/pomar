@@ -23,7 +23,6 @@ mod wire;
 pub(crate) use client::cli;
 
 const HISTORY: usize = 128;
-const STOP_INTENT: &str = "stop_intent";
 const MAX_EVENTS: usize = 256;
 
 #[derive(Default)]
@@ -101,7 +100,6 @@ fn summary(t: &Value) -> Value {
     let o = s.as_object_mut().unwrap();
     o.remove("key_hash");
     o.remove(incident::FACTS);
-    o.remove(STOP_INTENT);
     s
 }
 fn num(v: &Value, k: &str, default: u64, max: u64) -> Result<u64> {
@@ -586,20 +584,6 @@ impl Hub {
         result
     }
 
-    /// Durably notes that this turn's teardown is about to ask for a stop, in
-    /// the record that names its seat and incarnation. A daemon that dies from
-    /// here on finds the turn still active, which makes it unavailable.
-    fn intend_stop(&self, id: &str) -> Result {
-        let mut s = self.state.lock().unwrap();
-        let t = s
-            .turns
-            .iter_mut()
-            .find(|t| t["turn_id"] == id)
-            .ok_or_else(|| io::Error::other("unknown turn"))?;
-        t[STOP_INTENT] = json!(true);
-        self.persist(&s)
-            .inspect_err(|_| self.stopping.store(true, Ordering::Release))
-    }
     /// The frame fact for a turn's journal, from what is synced to disk.
     fn saved_frames(&self, t: &Value) -> Result<Option<Value>> {
         let mut file = owner::input(&self.journal(t)?)?;
@@ -662,27 +646,18 @@ impl Hub {
         // The turn remains active and owns busy until its specific VM stops.
         // Do not hold either the hub or venue lock across the owner's wait.
         let mut outcome = None;
-        // Only an affirmative flag says how a stop went: false is also what a
-        // lost or failed owner leaves behind.
-        let mut clean = false;
         if teardown {
             drop(s);
-            let stopped = (|| -> Result<bool> {
-                let (dir, mut row) = persistent::current(&persistent::open()?, name)?;
+            let stopped = (|| -> Result {
+                let (dir, row) = persistent::current(&persistent::open()?, name)?;
                 ensure(row["incarnation"] == inc, "stale incarnation")?;
-                // A stop is this turn's only if this teardown asked for it: a
-                // seat already stopped or stopping was someone else's doing.
-                let mut ours = false;
                 if row["phase"] != "stopped" {
                     let d = persistent::runtime(&dir, &row)?;
-                    let intended = self.intend_stop(id).is_ok();
-                    ours = File::create_new(d.join("stop")).is_ok() && intended;
-                    row = persistent::stop(name, &row, &d)?;
+                    persistent::stop(name, &row, &d)?;
                 }
-                Ok(ours && row["clean"] == true)
+                Ok(())
             })();
             s = self.state.lock().unwrap();
-            clean = matches!(stopped, Ok(true));
             if stopped.is_ok() {
                 s.blocked.remove(name);
                 outcome = Some("stopped");
@@ -713,12 +688,10 @@ impl Hub {
         // Facts are appended once, in the order observed. The provider's ending
         // came before any teardown; the engine's comes after its own.
         if let Some(facts) = t.get_mut(incident::FACTS).and_then(Value::as_array_mut) {
-            let stop = (outcome == Some("uncertain"))
-                .then_some("unconfirmed")
-                .or(clean.then_some("clean"));
+            let unconfirmed = (outcome == Some("uncertain")).then_some("unconfirmed");
             let observed = match provider {
-                Some(end) => [Some(end), stop],
-                None => [stop, incident::terminal(status, reason, bound)],
+                Some(end) => [Some(end), unconfirmed],
+                None => [unconfirmed, incident::terminal(status, reason, bound)],
             };
             facts.extend(frames.ok().flatten());
             facts.extend(observed.into_iter().flatten().map(|k| json!(k)));
