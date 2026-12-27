@@ -72,6 +72,12 @@ pub(crate) fn cli(args: &[&str]) -> Result<bool> {
             ("turn.reply".into(), r, "input expect-seq")
         }
         ["turn", "list", r @ ..] => ("turn.list".into(), r, "active seat"),
+        // The whole scope is named by the caller; none of it is looked up.
+        ["turn", "incident", id, r @ ..] => {
+            p["schema"] = json!("pomar.incident/v2");
+            p["turn"] = json!(id);
+            ("turn.incident".into(), r, "venue-id seat incarnation")
+        }
         ["turn", op @ ("stream" | "wait" | "cancel" | "status"), id, r @ ..] => {
             p["turn_id"] = json!(id);
             let (op, flags) = match *op {
@@ -123,6 +129,15 @@ pub(crate) fn cli(args: &[&str]) -> Result<bool> {
             _ => json!(val),
         };
         rest = more;
+    }
+    if method == "turn.incident" {
+        let o = p.as_object_mut().unwrap();
+        let venue = o.remove("venue_id");
+        ensure(
+            venue.is_some() && o.contains_key("seat") && o.contains_key("incarnation"),
+            "turn incident needs --venue-id, --seat and --incarnation",
+        )?;
+        p["venue"] = venue.unwrap_or_default();
     }
     if serving {
         serve(&path, &p)?;
@@ -191,4 +206,45 @@ pub(crate) fn cli(args: &[&str]) -> Result<bool> {
         }
     }
     Ok(true)
+}
+
+#[test]
+fn turn_incident_sends_exactly_the_scope_it_was_given() -> Result {
+    let dir = env::temp_dir()
+        .canonicalize()?
+        .join(persistent::random("cli")?);
+    owner::mkdir(&dir)?;
+    let path = dir.join("s");
+    let socket = path.to_str().unwrap();
+    let scope = [
+        "--venue-id",
+        "v-1",
+        "--seat",
+        "demo",
+        "--incarnation",
+        "i-1",
+    ];
+    let mut args = vec!["turn", "incident", "t-1", "--socket", socket];
+    // A partial scope is refused before anything is dialled.
+    args.extend(&scope[..4]);
+    assert!(cli(&args)
+        .unwrap_err()
+        .to_string()
+        .contains("--incarnation"));
+    args.extend(&scope[4..]);
+    let listener = UnixListener::bind(&path)?;
+    let daemon = thread::spawn(move || -> Result<Value> {
+        let (mut wire, _) = listener.accept()?;
+        let mut line = String::new();
+        BufReader::new(&wire).read_line(&mut line)?;
+        write_line(&mut wire, &json!({"error":"unavailable"}))?;
+        Ok(serde_json::from_str(&line)?)
+    });
+    assert_eq!(cli(&args).unwrap_err().to_string(), "unavailable");
+    assert_eq!(
+        daemon.join().unwrap()?,
+        json!({"method":"turn.incident","params":{"schema":"pomar.incident/v2",
+            "venue":"v-1","seat":"demo","incarnation":"i-1","turn":"t-1"}})
+    );
+    fs::remove_dir_all(dir)
 }
