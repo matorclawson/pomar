@@ -1038,3 +1038,44 @@ fn only_a_finished_provider_turn_is_completed() -> Result {
     );
     Ok(())
 }
+
+#[test]
+fn a_turn_carries_one_codex_start() -> Result {
+    let start = |id: u64, method: &str| json!({"id":id,"method":method,"params":{"threadId":"t"}});
+    for second in ["turn/start", "review/start"] {
+        let frames = [start(1, "turn/start"), start(2, second)];
+        assert!(wire::End::parse(&json!({}), &frames).is_err());
+    }
+    // A reply cannot add one either, and the running turn goes on.
+    let frames = [start(1, "turn/start")];
+    let end = wire::End::parse(&json!({"until_field":"method=turn/completed"}), &frames)?;
+    let (batch, refused) = wire::Reply::parse(&json!({"payload":[start(2, "turn/start")]}))?;
+    let (replies, inbox) = std::sync::mpsc::sync_channel(1);
+    replies.send(batch).unwrap();
+    let (local, peer) = UnixStream::pair()?;
+    let server = thread::spawn(move || -> Result {
+        let mut peer = BufReader::new(peer);
+        assert!(peer.read_line(&mut String::new())? > 0);
+        let answers = format!(
+            "{}\n{}",
+            json!({"id":1,"result":{"turn":{"id":"u"}}}),
+            completion("t", "u")
+        );
+        peer.get_mut().write_all(answers.as_bytes())
+    });
+    let mut journal = Vec::new();
+    let done = wire::exchange(
+        local,
+        &frames,
+        end,
+        Instant::now() + Duration::from_secs(2),
+        &AtomicBool::new(false),
+        inbox,
+        &mut wire::Journal::new("test", &mut journal),
+    )?;
+    server.join().unwrap()?;
+    assert_eq!(done, "completed");
+    assert!(refused.recv().unwrap().is_err());
+    assert_eq!(wire::frames(&journal)?.len(), 3);
+    Ok(())
+}

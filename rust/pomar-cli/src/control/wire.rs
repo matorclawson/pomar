@@ -166,6 +166,11 @@ pub(super) fn frames(data: &[u8]) -> Result<Vec<Value>> {
     Ok(frames)
 }
 
+/// Whether a frame asks Codex to start a turn. One Pomar turn carries one at
+/// most, so that its completion cannot leave another turn running.
+fn starts(v: &Value) -> bool {
+    matches!(v["method"].as_str(), Some("turn/start" | "review/start"))
+}
 #[derive(Debug)]
 pub(super) enum End {
     Id(Value),
@@ -175,6 +180,10 @@ pub(super) enum End {
 }
 impl End {
     pub(super) fn parse(p: &Value, frames: &[Value]) -> Result<Self> {
+        ensure(
+            frames.iter().filter(|v| starts(v)).count() <= 1,
+            "one turn/start per turn",
+        )?;
         if let Some(v) = p.get("until_field") {
             ensure(p.get("expect_id").is_none(), "choose one terminal selector")?;
             let (k, w) = v
@@ -266,7 +275,7 @@ struct Started {
 impl Started {
     /// An id used twice binds nothing, even if it was already answered.
     fn sent(&mut self, v: &Value) {
-        if !matches!(v["method"].as_str(), Some("turn/start" | "review/start")) {
+        if !starts(v) {
             return;
         }
         let id = &v["id"];
@@ -344,6 +353,13 @@ pub(super) fn exchange(
         }
         if !initial && reply.is_none() {
             if let Ok(batch) = replies.try_recv() {
+                let asked = usize::from(!started.asked.is_empty());
+                if asked + batch.frames.iter().filter(|v| starts(v)).count() > 1 {
+                    let _ = batch
+                        .ack
+                        .send(Err(io::Error::other("one turn/start per turn")));
+                    continue;
+                }
                 if let Err(e) = log.admit(&batch) {
                     let _ = batch.ack.send(Err(e));
                     continue;
