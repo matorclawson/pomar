@@ -158,7 +158,20 @@ resubmits their input.
 A turn whose terminal frame does not say it finished is stored as `failed` with
 reason `unfinished_turn`, not as completed. That covers a Codex turn that ends
 interrupted or without a status, and a `session/prompt` answer whose
-`stopReason` is `cancelled`, missing or unknown. Only reason `provider_error` is the provider's own
+`stopReason` is `cancelled`, missing or unknown.
+
+A turn carries at most one `turn/start` or `review/start`, under an id no other
+request in the turn uses. Anything else is refused before it is sent, in the
+input or in a reply. Once one is sent, the turn
+ends only on that turn's `turn/completed` or an error answering the start,
+whatever the selector. Neither the answer accepting the start nor another
+request's error ends it. A refused start is `failed` with reason
+`start_refused`, not `provider_error`: no turn ran. A Codex `turn/completed` ends a turn only when it names the thread and the turn
+id of a `turn/start` or `review/start` sent in that turn. Another thread's or
+turn's is journaled and ignored. An answer that carries an error or names a
+different `reviewThreadId`, a request id used twice, or two answers that
+differ bind nothing. When the request started no turn, the
+completion is `unfinished_turn`. Only reason `provider_error` is the provider's own
 failure.
 
 ## Refresh a seat to a landed base

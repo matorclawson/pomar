@@ -56,6 +56,8 @@ fn verdict(
     match outcome {
         Ok(status @ ("timed_out" | "cancelled")) => (status, None),
         Ok("failed") => ("failed", Some("provider_error")),
+        // No turn ran, so this is not the provider's verdict on one.
+        Ok("refused") => ("failed", Some("start_refused")),
         Ok("unfinished") => ("failed", Some("unfinished_turn")),
         Ok(status) if journal_synced => (status, None),
         Ok(_) => ("failed", Some("journal_sync")),
@@ -80,7 +82,8 @@ fn settle(
         || !journal_synced
         || matches!(outcome, Ok("cancelled" | "timed_out"));
     let (status, reason) = verdict(outcome, journal_synced);
-    let unsynced = !journal_synced && reason == Some("provider_error");
+    let unsynced =
+        !journal_synced && matches!(reason, Some("provider_error" | "start_refused"));
     let journal_error = lost.or(unsynced.then_some("journal_sync"));
     (status, reason, journal_error, ambiguous)
 }

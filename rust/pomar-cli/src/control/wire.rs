@@ -166,6 +166,25 @@ pub(super) fn frames(data: &[u8]) -> Result<Vec<Value>> {
     Ok(frames)
 }
 
+/// Whether a frame asks Codex to start a turn. One Pomar turn carries one at
+/// most, so that its completion cannot leave another turn running.
+fn starts(v: &Value) -> bool {
+    matches!(v["method"].as_str(), Some("turn/start" | "review/start"))
+}
+/// Whether the requests already sent and the ones about to be hold at most one
+/// start, under an id of its own: answers are told apart by id alone.
+fn one_start(sent: &[Value], next: &[Value]) -> bool {
+    let requests = || sent.iter().chain(next).filter(|v| v.get("method").is_some());
+    let mut found = requests().filter(|v| starts(v));
+    let Some(start) = found.next() else {
+        return true;
+    };
+    let id = &start["id"];
+    found.next().is_none()
+        && (id.is_string() || id.is_number())
+        && requests().filter(|v| v.get("id") == Some(id)).count() == 1
+}
+const ONE_START: &str = "one turn/start per turn, under an id of its own";
 #[derive(Debug)]
 pub(super) enum End {
     Id(Value),
@@ -175,6 +194,7 @@ pub(super) enum End {
 }
 impl End {
     pub(super) fn parse(p: &Value, frames: &[Value]) -> Result<Self> {
+        ensure(one_start(&[], frames), ONE_START)?;
         if let Some(v) = p.get("until_field") {
             ensure(p.get("expect_id").is_none(), "choose one terminal selector")?;
             let (k, w) = v
@@ -255,6 +275,87 @@ impl End {
     }
 }
 
+/// The Codex turns this request started. Every request id sent is kept, with
+/// its thread until it is answered, and each binding with the answer that made it.
+#[derive(Default)]
+struct Started {
+    /// The method and id of every request sent, starts or not.
+    requests: Vec<Value>,
+    asked: Vec<(Value, Option<Value>)>,
+    /// The thread, the turn and the whole answer, which carries its id.
+    turns: Vec<(Value, Value, Value)>,
+}
+impl Started {
+    /// An id used twice binds nothing, even if it was already answered.
+    fn sent(&mut self, v: &Value) {
+        if let Some(method) = v.get("method") {
+            let mut request = json!({ "method": method });
+            if let Some(id) = v.get("id") {
+                request["id"] = id.clone();
+            }
+            self.requests.push(request);
+        }
+        if !starts(v) {
+            return;
+        }
+        let id = &v["id"];
+        if let Some(used) = self.asked.iter_mut().find(|(asked, _)| asked == id) {
+            used.1 = None;
+            self.turns.retain(|(_, _, answer)| answer["id"] != *id);
+        } else {
+            let thread = v["params"]["threadId"].clone();
+            self.asked.push((id.clone(), Some(thread)));
+        }
+    }
+    /// Only a clean first answer binds: no error, and no other thread. A later
+    /// answer that differs in anything takes the binding away.
+    fn answered(&mut self, v: &Value) {
+        if v.get("method").is_some() {
+            return;
+        }
+        let Some((id, thread)) = self
+            .asked
+            .iter_mut()
+            .find(|(asked, _)| v.get("id") == Some(asked))
+        else {
+            return;
+        };
+        let turn = &v["result"]["turn"]["id"];
+        let Some(thread) = thread.take() else {
+            self.turns
+                .retain(|(_, _, first)| first["id"] != *id || first == v);
+            return;
+        };
+        // Codex reviews run on the thread supplied to them.
+        let review = v["result"].get("reviewThreadId");
+        if v["error"].is_null() && turn.is_string() && review.is_none_or(|r| *r == thread) {
+            self.turns.push((thread, turn.clone(), v.clone()));
+        }
+    }
+    /// Whether this is the first answer to a start and an error. Ask before
+    /// `answered` records it.
+    fn refused(&self, v: &Value) -> bool {
+        v.get("method").is_none()
+            && !v["error"].is_null()
+            && self
+                .asked
+                .iter()
+                .any(|(id, thread)| thread.is_some() && v.get("id") == Some(id))
+    }
+    /// Whether a `turn/completed` is for one of these turns. `None` when the
+    /// request started none, so nothing can say whose it is.
+    fn owns(&self, v: &Value) -> Option<bool> {
+        let (thread, turn) = (&v["params"]["threadId"], &v["params"]["turn"]["id"]);
+        (!self.asked.is_empty()).then(|| {
+            thread.is_string()
+                && self
+                    .turns
+                    .iter()
+                    .any(|(a, b, _)| a == thread && b == turn)
+        })
+    }
+}
+
 // Keep incomplete lines across poll ticks. A silent peer or a blocked writer
 // cannot extend the turn deadline. Never allocate a line of unbounded size.
 pub(super) fn exchange(
@@ -271,6 +372,7 @@ pub(super) fn exchange(
     let mut pending = Vec::new();
     let mut reply: Option<Reply> = None;
     let mut initial = true;
+    let mut started = Started::default();
     let (mut index, mut sent) = (0, 0);
     loop {
         if cancel.load(Ordering::Acquire) {
@@ -281,6 +383,10 @@ pub(super) fn exchange(
         }
         if !initial && reply.is_none() {
             if let Ok(batch) = replies.try_recv() {
+                if !one_start(&started.requests, &batch.frames) {
+                    let _ = batch.ack.send(Err(io::Error::other(ONE_START)));
+                    continue;
+                }
                 if let Err(e) = log.admit(&batch) {
                     let _ = batch.ack.send(Err(e));
                     continue;
@@ -339,6 +445,7 @@ pub(super) fn exchange(
                     sent += n;
                     if sent == pending.len() {
                         log.emit("out", &input[index])?;
+                        started.sent(&input[index]);
                         index += 1;
                         pending.clear();
                         sent = 0;
@@ -375,7 +482,26 @@ pub(super) fn exchange(
                         return Err(fault("invalid_frame"));
                     }
                     buf.clear();
-                    let done = end.terminal(&v);
+                    let refused = started.refused(&v);
+                    started.answered(&v);
+                    let mut done = end.terminal(&v);
+                    if v["method"] == "turn/completed" {
+                        done = match started.owns(&v) {
+                            // Its own completion ends the turn, whatever the
+                            // selector names.
+                            Some(true) => {
+                                End::Field("method".into(), "turn/completed".into()).terminal(&v)
+                            }
+                            // Another thread's or turn's: keep waiting.
+                            Some(false) => None,
+                            None => done.map(|_| "unfinished"),
+                        };
+                    } else if !started.asked.is_empty() {
+                        // Only the started turn speaks for itself: besides
+                        // its completion, just a refusal of the start ends it.
+                        // Another request's answer, good or bad, does not.
+                        done = refused.then_some("refused");
+                    }
                     if done.is_some() {
                         // An initial frame still unsent, or a reply partly
                         // written, makes the outcome ambiguous: fail the turn,
@@ -401,7 +527,7 @@ pub(super) fn exchange(
                     if let Err(e) = log.emit("in", &v) {
                         // The provider has already said the turn failed: that
                         // stands, and the journal's failure travels beside it.
-                        if done != Some("failed") {
+                        if !matches!(done, Some("failed" | "refused")) {
                             return Err(e);
                         }
                         log.lost = Some(reason(&e));
@@ -430,4 +556,46 @@ fn journal_budget_is_shared() -> Result {
     assert_eq!(log.reserved, 0);
     assert!(log.bytes <= LIMIT);
     Ok(())
+}
+
+#[test]
+fn a_contradicted_start_binds_no_turn() {
+    let start = json!({"id":2,"method":"turn/start","params":{"threadId":"t"}});
+    let answer = |turn: &str| json!({"id":2,"result":{"turn":{"id":turn}}});
+    let completed = |turn: &str| json!({"params":{"threadId":"t","turn":{"id":turn}}});
+    let mut failed = Started::default();
+    failed.sent(&start);
+    failed.answered(&json!({"id":2,"error":{},"result":{"turn":{"id":"u"}}}));
+    failed.answered(&answer("u"));
+    assert_eq!(failed.owns(&completed("u")), Some(false));
+    let mut reused = Started::default();
+    reused.sent(&start);
+    reused.answered(&answer("u"));
+    assert_eq!(reused.owns(&completed("u")), Some(true));
+    reused.sent(&start);
+    reused.answered(&answer("w"));
+    for turn in ["u", "w"] {
+        assert_eq!(reused.owns(&completed(turn)), Some(false));
+    }
+    let mut answered_twice = Started::default();
+    answered_twice.sent(&start);
+    answered_twice.answered(&answer("u"));
+    answered_twice.answered(&answer("u"));
+    assert_eq!(answered_twice.owns(&completed("u")), Some(true));
+    answered_twice.answered(&answer("w"));
+    for turn in ["u", "w"] {
+        assert_eq!(answered_twice.owns(&completed(turn)), Some(false));
+    }
+    // Any other difference contradicts the first answer just as much.
+    for second in [
+        json!({"id":2,"result":{"turn":{"id":"u"},"reviewThreadId":"b"}}),
+        json!({"id":2,"error":{},"result":{"turn":{"id":"u"}}}),
+        json!({"id":2,"result":{}}),
+    ] {
+        let mut contradicted = Started::default();
+        contradicted.sent(&start);
+        contradicted.answered(&answer("u"));
+        contradicted.answered(&second);
+        assert_eq!(contradicted.owns(&completed("u")), Some(false));
+    }
 }

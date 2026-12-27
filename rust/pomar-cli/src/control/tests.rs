@@ -54,15 +54,86 @@ fn stream_result_and_error() -> Result {
     );
     Ok(())
 }
+fn completion(thread: &str, turn: &str) -> String {
+    format!(
+        "{}\n",
+        json!({"method":"turn/completed","params":{"threadId":thread,"turn":{"id":turn,"status":"completed"}}})
+    )
+}
 #[test]
 fn acknowledgement_before_completion() -> Result {
-    let (status, frames) = simulate(
-        b"{\"id\":1}\n{\"id\":2}\n",
-        json!({"until_field":"method=turn/completed"}),
-        b"{\"id\":2,\"result\":{}}\n{\"method\":\"text\"}\n{\"method\":\"turn/completed\",\"params\":{\"turn\":{\"status\":\"completed\"}}}\n",
-    )?;
+    let selector = json!({"until_field":"method=turn/completed"});
+    let input = b"{\"id\":1}\n{\"id\":2,\"method\":\"turn/start\",\"params\":{\"threadId\":\"t\"}}\n";
+    let ack = "{\"id\":2,\"result\":{\"turn\":{\"id\":\"u\"}}}\n{\"method\":\"text\"}\n";
+    let own = completion("t", "u");
+    let (status, frames) = simulate(input, selector.clone(), format!("{ack}{own}").as_bytes())?;
     assert_eq!(status, "completed");
     assert_eq!(frames.len(), 5);
+    // Another thread's or turn's completion does not end this one.
+    let others = format!("{}{}", completion("other", "u"), completion("t", "other"));
+    let (status, frames) = simulate(
+        input,
+        selector.clone(),
+        format!("{ack}{others}{own}").as_bytes(),
+    )?;
+    assert_eq!(status, "completed");
+    assert_eq!(frames.len(), 7);
+    assert!(simulate(input, selector.clone(), format!("{ack}{others}").as_bytes()).is_err());
+    // An answer cannot move the turn to another thread, and an id used twice
+    // binds nothing.
+    let moved = "{\"id\":2,\"result\":{\"turn\":{\"id\":\"u\"},\"reviewThreadId\":\"b\"}}\n";
+    for thread in ["t", "b"] {
+        let replies = format!("{moved}{}", completion(thread, "u"));
+        assert!(simulate(input, selector.clone(), replies.as_bytes()).is_err());
+    }
+    let twice = b"{\"id\":2,\"method\":\"turn/start\",\"params\":{\"threadId\":\"t\"}}\n{\"id\":2,\"method\":\"turn/start\",\"params\":{\"threadId\":\"b\"}}\n";
+    assert!(simulate(twice, selector.clone(), format!("{ack}{own}").as_bytes()).is_err());
+    // A review runs on the thread it was given.
+    let review = b"{\"id\":2,\"method\":\"review/start\",\"params\":{\"threadId\":\"t\"}}\n";
+    let answer = "{\"id\":2,\"result\":{\"turn\":{\"id\":\"u\"},\"reviewThreadId\":\"t\"}}\n";
+    let replies = format!("{answer}{own}");
+    assert_eq!(
+        simulate(review, selector.clone(), replies.as_bytes())?.0,
+        "completed"
+    );
+    // Accepting the start ends nothing, under any selector.
+    for params in [json!({}), json!({"expect_id":2}), selector.clone()] {
+        assert!(simulate(input, params.clone(), ack.as_bytes()).is_err());
+        let replies = format!("{ack}{own}");
+        assert_eq!(
+            simulate(input, params, replies.as_bytes())?.0,
+            "completed"
+        );
+    }
+    // A refused start fails the turn even if the selector names another id.
+    let refusal = b"{\"id\":2,\"error\":{}}\n";
+    assert_eq!(
+        simulate(input, json!({"expect_id":9}), refusal)?.0,
+        "refused"
+    );
+    assert_eq!(
+        verdict(Ok("refused"), true),
+        ("failed", Some("start_refused"))
+    );
+    assert_eq!(
+        settle(Ok("refused"), None, false),
+        ("failed", Some("start_refused"), Some("journal_sync"), true)
+    );
+    // Another request's error, or a second answer to the start, is not this
+    // turn's failure.
+    let unrelated = "{\"id\":9,\"error\":{}}\n{\"type\":\"error\"}\n";
+    let replies = format!("{ack}{unrelated}{own}");
+    assert_eq!(
+        simulate(input, selector.clone(), replies.as_bytes())?.0,
+        "completed"
+    );
+    let late = format!("{ack}{{\"id\":2,\"error\":{{}}}}\n");
+    assert!(simulate(input, selector.clone(), late.as_bytes()).is_err());
+    // A request that started no turn cannot claim one.
+    assert_eq!(
+        simulate(b"{\"id\":1}\n", selector, own.as_bytes())?.0,
+        "unfinished"
+    );
     Ok(())
 }
 #[test]
@@ -998,5 +1069,58 @@ fn only_a_finished_provider_turn_is_completed() -> Result {
         verdict(Ok("unfinished"), true),
         ("failed", Some("unfinished_turn"))
     );
+    Ok(())
+}
+
+#[test]
+fn a_turn_carries_one_codex_start() -> Result {
+    let start = |id: u64, method: &str| json!({"id":id,"method":method,"params":{"threadId":"t"}});
+    for second in ["turn/start", "review/start"] {
+        let frames = [start(1, "turn/start"), start(2, second)];
+        assert!(wire::End::parse(&json!({}), &frames).is_err());
+    }
+    // Nor can a start share its id with another request, or go without one.
+    let other = json!({"id":1,"method":"thread/read"});
+    for frames in [
+        vec![other.clone(), start(1, "turn/start")],
+        vec![start(1, "turn/start"), other.clone()],
+        vec![json!({"method":"turn/start"})],
+    ] {
+        assert!(wire::End::parse(&json!({}), &frames).is_err());
+    }
+    // A reply cannot add one either, and the running turn goes on.
+    let frames = [start(1, "turn/start")];
+    let end = wire::End::parse(&json!({"until_field":"method=turn/completed"}), &frames)?;
+    let (second, refused) = wire::Reply::parse(&json!({"payload":[start(2, "turn/start")]}))?;
+    let (reuse, reused) = wire::Reply::parse(&json!({"payload":[other]}))?;
+    let (replies, inbox) = std::sync::mpsc::sync_channel(2);
+    replies.send(second).unwrap();
+    replies.send(reuse).unwrap();
+    let (local, peer) = UnixStream::pair()?;
+    let server = thread::spawn(move || -> Result {
+        let mut peer = BufReader::new(peer);
+        assert!(peer.read_line(&mut String::new())? > 0);
+        let answers = format!(
+            "{}\n{}",
+            json!({"id":1,"result":{"turn":{"id":"u"}}}),
+            completion("t", "u")
+        );
+        peer.get_mut().write_all(answers.as_bytes())
+    });
+    let mut journal = Vec::new();
+    let done = wire::exchange(
+        local,
+        &frames,
+        end,
+        Instant::now() + Duration::from_secs(2),
+        &AtomicBool::new(false),
+        inbox,
+        &mut wire::Journal::new("test", &mut journal),
+    )?;
+    server.join().unwrap()?;
+    assert_eq!(done, "completed");
+    assert!(refused.recv().unwrap().is_err());
+    assert!(reused.recv().unwrap().is_err());
+    assert_eq!(wire::frames(&journal)?.len(), 3);
     Ok(())
 }
