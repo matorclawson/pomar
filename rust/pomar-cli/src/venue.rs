@@ -148,6 +148,9 @@ impl Venue {
     /// Gives a venue made before identifiers one. An identifier never changes;
     /// a copied venue directory carries its source's.
     fn identify(&mut self) -> Result {
+        self.identify_with(sync)
+    }
+    fn identify_with(&mut self, sync: impl Fn(&Path) -> Result) -> Result {
         if self.policy.get("venue_id").is_none() {
             self.policy["venue_id"] = json!(persistent::random("v")?);
             // Its own temporary name: an interrupted run leaves a file nobody
@@ -155,9 +158,10 @@ impl Venue {
             let tmp = self.root.join(persistent::random(".identify")?);
             save(&tmp, &self.policy)?;
             fs::rename(tmp, self.root.join(POLICY))?;
-            sync(&self.root)?;
         }
-        Ok(())
+        // Also when the identifier is already there: an earlier run may have
+        // renamed it into place and then failed to sync.
+        sync(&self.root)
     }
     pub fn open(root: &Path) -> Result<Self> {
         let lock = lock_root(root)?;
@@ -720,6 +724,19 @@ mod tests {
         fs::remove_file(other)?;
         let given = Venue::open(&root)?.report()?["venue_id"].clone();
         assert!(given.is_string() && given != id);
+        // A sync that fails after the rename is made good by the retry.
+        record(&path, &policy)?;
+        let refuse = |_: &Path| Err(io::Error::other("sync"));
+        assert!(Venue::open(&root)?.identify_with(refuse).is_err());
+        let renamed = Venue::open(&root)?.report()?["venue_id"].clone();
+        assert!(renamed.is_string());
+        let synced = std::cell::Cell::new(false);
+        Venue::open(&root)?.identify_with(|dir| {
+            synced.set(dir == root);
+            Ok(())
+        })?;
+        assert!(synced.get());
+        assert_eq!(Venue::open(&root)?.report()?["venue_id"], renamed);
         for bad in [
             json!(7),
             json!("../x"),
