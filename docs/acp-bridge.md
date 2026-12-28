@@ -139,7 +139,9 @@ finally:
   tool results. Protect the venue and exclude journals from receipts.
 - A guest's success answer is relayed only if the daemon did not then fail the
   turn for a reason of its own, such as an unsynced journal. Such a turn is an
-  error; inspect the seat before going on.
+  error; inspect the seat before going on. A failure to write the daemon's turn
+  index after the turn ended is not reported this way: the client still gets the
+  guest's answer and the daemon stops.
 - Use one newline-delimited JSON-RPC 2.0 object per frame (262144 bytes
   including LF). Wait for each request to finish before sending another.
   Controls have a 60 second ceiling capped by the daemon. Prompts inherit its
