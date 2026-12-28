@@ -20,6 +20,19 @@ The final line requires four CI outcomes and three stopped incarnations. It rech
 
 This is a standalone Apple Silicon review candidate for disposable CI, concurrent retained seats and sequential agent trials. Rust owns the CLI, local listeners, guest supervisor, PTY and trial lifecycle. Swift owns the Apple VM, APFS clone, virtio-vsock setup and artifact transport. The kit has one user CLI, pomar. Inside each guest, a small Rust launch helper owns fd 3 setup and teardown accounting for guestd. No tmux or Go toolchain is needed to build or operate the trial. The go.sock name identifies a module protocol.
 
+## Measured performance
+
+Median of 20 real-VM samples on one shared Mac (12 cores, 64 GiB), with a synthetic agent that answers at once, so no model or network time is included.
+
+| Measure | Median |
+|---|---|
+| Wake a parked seat, sealed profile | 1.09 s |
+| Wake a parked seat, base image rehashed | 17.35 s |
+| Turn round trip | 52 ms |
+| Daemon restart | 30 ms |
+
+After the daemon was killed, a finished turn's incident record read back unchanged 40 of 40 times. Ranges, limits, raw samples and how to reproduce: [BENCHMARKS.md](BENCHMARKS.md).
+
 ## ENG-UK qualification
 
 Use a fresh extraction and a new kit. Verify that pomar version ends in slice19. Use the unchanged Slice 13 guest for guarded PTY input, private credential injection and RPC. Rebuild the launcher, host and CLI. Do not mix binaries across kits. The release script checks the pinned guest. To rebuild it independently after fetching locked dependencies, run bash tools/build-guest.sh with the ARM64 musl target installed. Compare its printed hash with the artifact before changing any pins.

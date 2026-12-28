@@ -1,0 +1,176 @@
+{
+ "schema": "pomar.bench.site/v1",
+ "source_commit": "973062bc4238300888855b7c41a6d31f25a2db69",
+ "measured_utc": "2026-12-28T23:24:14Z",
+ "host": {
+  "model": "Mac16,11",
+  "cpus": 12,
+  "memory_bytes": 68719476736,
+  "macos": "27.2.1"
+ },
+ "guest": {
+  "cpus": 2,
+  "memory_bytes": 4294967296
+ },
+ "agent": "synthetic offline shell script; no provider, credential or guest network",
+ "seats": 4,
+ "kit_sha256": {
+  "pomar": "670958cc7f9e10648fc163b44ad0e2381a4b037363363dac1fc14b667cefdeca",
+  "pomar-host": "abd3f43c643e89294046fe3b173b5d86873335a4537c6705bf5f3a678cd832e6",
+  "guestd": "32ee78bb5de2517600001bb327760b8e0ca94d10389b83c1d3e4585407cb64b2",
+  "launch": "0897efde0d31b114a1c839753cf837bd55bde96f2391b7304d759f2971fe5e58"
+ },
+ "harness_sha256": "5df4888bf175bbe2fda44c2d25ee82e04b34a7a30b41fa9e21a3d107776b96ec",
+ "results": {
+  "sealed": {
+   "daemon_restart": {
+    "n": 20,
+    "median_ms": 29.8,
+    "min_ms": 28.1,
+    "max_ms": 33.4,
+    "load1_min": 5.79,
+    "load1_max": 5.79
+   },
+   "first_boot": {
+    "n": 1,
+    "median_ms": 1328.1,
+    "min_ms": 1328.1,
+    "max_ms": 1328.1,
+    "load1_min": 8.21,
+    "load1_max": 8.21
+   },
+   "incident_read": {
+    "n": 20,
+    "median_ms": 20.6,
+    "min_ms": 16.4,
+    "max_ms": 22.6,
+    "load1_min": 5.79,
+    "load1_max": 5.79
+   },
+   "turn": {
+    "n": 20,
+    "median_ms": 52.2,
+    "min_ms": 32.7,
+    "max_ms": 76.4,
+    "load1_min": 5.79,
+    "load1_max": 5.79
+   },
+   "turn_all_seats": {
+    "n": 5,
+    "median_ms": 229.4,
+    "min_ms": 174.3,
+    "max_ms": 246.1,
+    "load1_min": 5.48,
+    "load1_max": 5.97
+   },
+   "wake": {
+    "n": 20,
+    "median_ms": 1086.2,
+    "min_ms": 882.3,
+    "max_ms": 1120.2,
+    "load1_min": 6.04,
+    "load1_max": 7.63
+   },
+   "wake_all_seats": {
+    "n": 5,
+    "median_ms": 1860.0,
+    "min_ms": 1804.0,
+    "max_ms": 1892.4,
+    "load1_min": 5.48,
+    "load1_max": 5.97
+   }
+  },
+  "full": {
+   "daemon_restart": {
+    "n": 20,
+    "median_ms": 29.1,
+    "min_ms": 27.3,
+    "max_ms": 32.8,
+    "load1_min": 10.9,
+    "load1_max": 11.59
+   },
+   "first_boot": {
+    "n": 1,
+    "median_ms": 17949.4,
+    "min_ms": 17949.4,
+    "max_ms": 17949.4,
+    "load1_min": 7.96,
+    "load1_max": 7.96
+   },
+   "incident_read": {
+    "n": 20,
+    "median_ms": 21.4,
+    "min_ms": 16.1,
+    "max_ms": 22.6,
+    "load1_min": 11.59,
+    "load1_max": 11.59
+   },
+   "turn": {
+    "n": 20,
+    "median_ms": 50.9,
+    "min_ms": 35.2,
+    "max_ms": 81.1,
+    "load1_min": 11.59,
+    "load1_max": 11.59
+   },
+   "turn_all_seats": {
+    "n": 5,
+    "median_ms": 241.5,
+    "min_ms": 183.7,
+    "max_ms": 280.9,
+    "load1_min": 7.07,
+    "load1_max": 8.62
+   },
+   "wake": {
+    "n": 20,
+    "median_ms": 17345.2,
+    "min_ms": 16972.1,
+    "max_ms": 31198.5,
+    "load1_min": 6.88,
+    "load1_max": 14.48
+   },
+   "wake_all_seats": {
+    "n": 5,
+    "median_ms": 18929.4,
+    "min_ms": 18519.1,
+    "max_ms": 19894.2,
+    "load1_min": 6.92,
+    "load1_max": 8.9
+   }
+  }
+ },
+ "boot_phase_median_ms": {
+  "seed_check": {
+   "sealed": 0.2,
+   "full": 16215.3
+  },
+  "vz_create_start": {
+   "sealed": 346.4,
+   "full": 360.6
+  },
+  "guest_setup": {
+   "sealed": 67.4,
+   "full": 68.5
+  },
+  "guestd_ready": {
+   "sealed": 198.2,
+   "full": 207.4
+  },
+  "total_boot_to_ready": {
+   "sealed": 970.8,
+   "full": 17218.8
+  }
+ },
+ "incident_unchanged_after_daemon_kill": {
+  "held": 40,
+  "tried": 40
+ },
+ "charts": [
+  "wake.svg",
+  "control.svg"
+ ],
+ "raw": [
+  "sealed.json",
+  "full.json"
+ ]
+}

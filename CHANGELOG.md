@@ -9,6 +9,7 @@
 - The formula written by `tools/package-macos.sh --homebrew` runs `pomar` through an exec script, so the CLI finds `pomar-host`, `guestd` and `launch`. Its test checks the CLI version (#260).
 
 ### Added
+- Measured real-VM benchmarks in BENCHMARKS.md, with the harness that produces them (`tools/bench-live.py`).
 - The daemon method `turn.incidents` lists the turns whose incident records are retained, in pages.
 - `pomar acp-bridge` translates ACP for Codex seats; not yet qualified with a live guest turn.
 - A turn that loses its connection while its machine becomes uncertain records an `unconfirmed` stop.

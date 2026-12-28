@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Writes BENCHMARKS.md, its charts and the site bundle from bench-live.py output.
+
+    python3 -B tools/bench-report.py SEALED.json FULL.json SOURCE_COMMIT
+
+Every number comes from the two raw files, which are copied beside the charts.
+"""
+import json
+import statistics
+import sys
+from pathlib import Path
+from xml.sax.saxutils import escape
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "docs" / "benchmarks"
+INK, MUTED, BAR, SURFACE, GRID = "#0b0b0b", "#52514e", "#2a78d6", "#fcfcfb", "#d9d8d3"
+
+
+def summary(run, name):
+    values = [s["ms"] for s in run["samples"][name]]
+    loads = [s["load1"] for s in run["samples"][name]]
+    return {"n": len(values), "median_ms": round(statistics.median(values), 1),
+            "min_ms": min(values), "max_ms": max(values),
+            "load1_min": min(loads), "load1_max": max(loads)}
+
+
+def show(ms):
+    if ms >= 1000:
+        return f"{ms / 1000:.2f} s"
+    return f"{ms:.0f} ms" if ms >= 1 else "under 1 ms"
+
+
+def chart(path, title, note, rows):
+    """Horizontal bars from a zero baseline: median, with a min to max line."""
+    width, left, right, row = 720, 250, 90, 44
+    height = 76 + row * len(rows)
+    top = max(r[1]["max_ms"] for r in rows)
+    scale = (width - left - right) / top
+    out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+           f'viewBox="0 0 {width} {height}" font-family="system-ui,-apple-system,Segoe UI,sans-serif" '
+           f'role="img" aria-label="{escape(title)}">',
+           f'<rect width="{width}" height="{height}" fill="{SURFACE}"/>',
+           f'<text x="16" y="28" font-size="16" font-weight="600" fill="{INK}">{escape(title)}</text>',
+           f'<text x="16" y="48" font-size="12" fill="{MUTED}">{escape(note)}</text>',
+           f'<line x1="{left}" y1="60" x2="{left}" y2="{height - 12}" stroke="{GRID}"/>']
+    for i, (label, s) in enumerate(rows):
+        y = 66 + row * i
+        end = left + s["median_ms"] * scale
+        r = min(4, (end - left) / 2)
+        low, high = left + s["min_ms"] * scale, left + s["max_ms"] * scale
+        out += [
+            f'<text x="{left - 10}" y="{y + 17}" font-size="13" text-anchor="end" fill="{INK}">{escape(label)}</text>',
+            f'<path d="M{left} {y + 4}H{end - r:.1f}Q{end:.1f} {y + 4} {end:.1f} {y + 4 + r:.1f}V{y + 22 - r:.1f}'
+            f'Q{end:.1f} {y + 22} {end - r:.1f} {y + 22}H{left}Z" fill="{BAR}"/>',
+            f'<line x1="{low:.1f}" y1="{y + 13}" x2="{high:.1f}" y2="{y + 13}" stroke="{INK}" stroke-width="2"/>',
+            f'<text x="{max(end, high) + 8:.1f}" y="{y + 17}" font-size="13" fill="{INK}">{show(s["median_ms"])}</text>',
+        ]
+    out.append("</svg>\n")
+    path.write_text("\n".join(out))
+
+
+def table(rows):
+    lines = ["| Measure | n | Median | Min | Max | Load average |", "|---|---|---|---|---|---|"]
+    for label, s in rows:
+        lines.append(f"| {label} | {s['n']} | {show(s['median_ms'])} | {show(s['min_ms'])} | "
+                     f"{show(s['max_ms'])} | {s['load1_min']:.1f} to {s['load1_max']:.1f} |")
+    return "\n".join(lines)
+
+
+def main():
+    if len(sys.argv) != 4:
+        sys.exit(__doc__)
+    sealed_path, full_path, commit = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+    sealed, full = json.loads(sealed_path.read_text()), json.loads(full_path.read_text())
+    for run, expected in ((sealed, True), (full, False)):
+        if not run["completed"] or run["sealed_profile"] is not expected:
+            sys.exit("both runs must have completed, sealed first")
+    for key in ("kit_sha256", "host", "guest", "seats", "harness_sha256", "version"):
+        if sealed[key] != full[key]:
+            sys.exit(f"the runs differ in {key}")
+    OUT.mkdir(parents=True, exist_ok=True)
+
+    seats = sealed["seats"]
+    runs = {"sealed": sealed, "full": full}
+    names = sorted(sealed["samples"])
+    stats = {mode: {n: summary(run, n) for n in names} for mode, run in runs.items()}
+    boot = [("Wake, sealed profile", stats["sealed"]["wake"]),
+            ("Wake, base rehashed", stats["full"]["wake"]),
+            (f"{seats} seats at once, sealed", stats["sealed"]["wake_all_seats"]),
+            (f"{seats} seats at once, rehashed", stats["full"]["wake_all_seats"])]
+    control = [("Turn round trip", stats["sealed"]["turn"]),
+               ("Incident read", stats["sealed"]["incident_read"]),
+               ("Daemon restart", stats["sealed"]["daemon_restart"]),
+               (f"Turns on {seats} seats at once", stats["sealed"]["turn_all_seats"])]
+    host = sealed["host"]
+    note = f"Median, line shows min to max. {host['model']}, synthetic agent, {sealed['started_utc'][:10]}."
+    chart(OUT / "wake.svg", "Time to wake a parked seat", note, boot)
+    chart(OUT / "control.svg", "Turns, incident reads and daemon restart", note, control)
+
+    phases = ("seed_check", "vz_create_start", "guest_setup", "guestd_ready", "total_boot_to_ready")
+    phase_rows = ["| Host phase (median) | Sealed | Base rehashed |", "|---|---|---|"]
+    medians = {}
+    for phase in phases:
+        medians[phase] = {m: round(statistics.median(s["host"][phase] for s in r["samples"]["wake"]), 1)
+                          for m, r in runs.items()}
+        phase_rows.append(f"| `{phase}` | {show(medians[phase]['sealed'])} | {show(medians[phase]['full'])} |")
+    kills = {m: r["checks"]["incident_unchanged_after_daemon_kill"] for m, r in runs.items()}
+    survived, tried = (sum(k[i] for k in kills.values()) for i in (0, 1))
+    phases_final = sorted({p for r in runs.values() for p in r["checks"]["final_seat_phase"].values()})
+
+    (OUT / "sealed.json").write_text(sealed_path.read_text())
+    (OUT / "full.json").write_text(full_path.read_text())
+    bundle = {"schema": "pomar.bench.site/v1", "source_commit": commit, "measured_utc": sealed["started_utc"],
+              "host": host, "guest": sealed["guest"], "agent": sealed["agent"], "seats": seats,
+              "kit_sha256": sealed["kit_sha256"], "harness_sha256": sealed["harness_sha256"],
+              "results": stats, "boot_phase_median_ms": medians,
+              "incident_unchanged_after_daemon_kill": {"held": survived, "tried": tried},
+              "charts": ["wake.svg", "control.svg"], "raw": ["sealed.json", "full.json"]}
+    (OUT / "bench.json").write_text(json.dumps(bundle, indent=1) + "\n")
+
+    guest = sealed["guest"]
+    (ROOT / "BENCHMARKS.md").write_text(f"""# Pomar benchmarks
+
+Measured on {sealed['started_utc'][:10]} with a real daemon and Apple Virtualization guests, from
+source commit `{commit}`. The agent is a shell script that answers at once, so no
+model, provider or network time is in these numbers.
+
+Host: {host['model']}, {host['cpus']} cores, {host['memory_bytes'] >> 30} GiB, macOS {host['macos']}, shared with other work
+while measuring (load averages are listed). Guest: {guest['cpus']} CPUs, {guest['memory_bytes'] >> 30} GiB.
+
+## Waking a seat
+
+![Time to wake a parked seat](docs/benchmarks/wake.svg)
+
+{table(boot)}
+
+A plain profile rehashes the base image on every boot. A sealed profile
+(`pomar seat seal`) checks a seal instead, which assumes no one else can write the
+base or the profile. See [ARCHITECT.md](ARCHITECT.md). Neither meets its 200 ms target.
+
+{chr(10).join(phase_rows)}
+
+Phase times are the host's own, from each boot's `boot.json`; wall-clock times
+above also include the CLI and daemon.
+
+## Turns, incident reads and daemon restart
+
+![Turns, incident reads and daemon restart](docs/benchmarks/control.svg)
+
+{table(control)}
+
+A turn round trip is `pomar turn start` then `pomar turn wait`, and an incident
+read is one `pomar turn incident`, each as the CLI process. A daemon restart is
+timed from starting the new process, after the old one was killed, until it
+answers `daemon status`; one seat's machine was running. All four rows are from
+the sealed run.
+
+## Incident record after a killed daemon
+
+The daemon was killed and restarted {tried} times. The turn's `turn.incident`
+answer was unchanged {survived} of {tried} times. This reads one finished turn; it does
+not cover a daemon killed while a turn is running, or host power loss.
+
+Every seat ended the runs in phase: {', '.join(phases_final)}.
+
+## Not measured
+
+- More than {seats} seats at once, or a sustained load.
+- Real agents and providers.
+- A first boot's distribution: each run has one sample ({show(stats['sealed']['first_boot']['median_ms'])} sealed,
+  {show(stats['full']['first_boot']['median_ms'])} rehashed).
+
+## Reproduce
+
+Needs an Apple Silicon Mac, a kit built by `tools/build-release.sh`, and an
+offline profile from `tools/prepare-offline-profile.sh`, which needs a seed and
+pinned inputs that you approve yourself.
+
+```sh
+python3 -B tools/bench-live.py KIT PROFILE NEW_VENUE sealed.json --seal
+python3 -B tools/bench-live.py KIT PROFILE NEW_VENUE_2 full.json
+python3 -B tools/bench-report.py sealed.json full.json "$(git rev-parse HEAD)"
+```
+
+Raw samples: [sealed.json](docs/benchmarks/sealed.json), [full.json](docs/benchmarks/full.json).
+Summary for other sites: [bench.json](docs/benchmarks/bench.json).
+""")
+
+
+if __name__ == "__main__":
+    main()
