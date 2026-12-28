@@ -114,6 +114,9 @@ fn check_location(p: &Path, venue: bool) -> Result {
         home.join(".pomar"),
         home.join(".local/state/pomar"),
         home.join("Library/Application Support/Pomar"),
+        home.join("Library/Application Support/ac.zeo.pomar"),
+        home.join("Library/Logs/ac.zeo/pomar"),
+        home.join(".config/ac.zeo/pomar"),
     ];
     roots.extend(
         ENV.iter()

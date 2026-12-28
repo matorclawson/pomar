@@ -104,6 +104,9 @@ fn production(p: &Path, home: &Path, zeo_root: Option<&std::ffi::OsStr>) -> Resu
         home.join(".pomar"),
         home.join(".local/state/pomar"),
         home.join("Library/Application Support/Pomar"),
+        home.join("Library/Application Support/ac.zeo.pomar"),
+        home.join("Library/Logs/ac.zeo/pomar"),
+        home.join(".config/ac.zeo/pomar"),
     ];
     if let Some(z) = zeo_root.filter(|z| !z.is_empty()) {
         roots.push(PathBuf::from(z).join("state/pomar"));
@@ -400,7 +403,19 @@ fn directory_policy_protects_production_state() -> Result {
     }
     assert!(production(&zeo.join("work"), &home, z).is_ok());
     assert!(production(&home.join(".pomar/x"), &home, None).is_err());
-    assert!(production(&home.join("Library/Application Support/Pomar"), &home, None).is_err());
+    for legacy_or_canonical in [
+        "Library/Application Support/Pomar",
+        "Library/Application Support/ac.zeo.pomar",
+        "Library/Logs/ac.zeo/pomar",
+        ".config/ac.zeo/pomar",
+    ] {
+        let root = home.join(legacy_or_canonical);
+        for p in [root.clone(), root.join("venue"), root.parent().unwrap().into()] {
+            assert!(production(&p, &home, None).is_err(), "{}", p.display());
+        }
+    }
+    // Another product's ac.zeo directory is not Pomar's.
+    assert!(production(&home.join(".config/ac.zeo/orchard"), &home, None).is_ok());
     // The canonical spelling of an aliased root is protected too.
     let real = home.join(persistent::random("zeo-real")?);
     owner::mkdir(&real)?;

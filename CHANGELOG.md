@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- Directory shares and scratch paths now refuse Pomar's `ac.zeo` config, state and log directories, as they already refused the legacy ones.
 - `pomar acp-bridge` no longer reports success for a turn the daemon recorded as failed.
 
 ### Added
