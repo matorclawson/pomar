@@ -99,11 +99,15 @@ fn settle(
 }
 /// Whether this incarnation is found uncertain: its owner gone without saying
 /// the machine stopped. A stopped, replaced or unreadable seat, or one still
-/// running when the watch ends, shows nothing of the kind.
+/// running when the watch ends, shows nothing of the kind. Nor does anything
+/// seen after it ends, so the watch never waits for a held venue.
 fn machine_uncertain(name: &str, inc: &str) -> bool {
     let start = Instant::now();
     loop {
-        let seen = persistent::open().and_then(|v| persistent::current(&v, name));
+        let seen = persistent::try_open().and_then(|v| persistent::current(&v, name));
+        if start.elapsed() >= LOSS_WATCH {
+            return false;
+        }
         if let Ok((_, row)) = seen {
             if row["incarnation"] != inc || row["phase"] == "stopped" {
                 return false;
@@ -111,9 +115,6 @@ fn machine_uncertain(name: &str, inc: &str) -> bool {
             if row["phase"] == "uncertain" {
                 return true;
             }
-        }
-        if start.elapsed() >= LOSS_WATCH {
-            return false;
         }
         thread::sleep(Duration::from_millis(100));
     }
