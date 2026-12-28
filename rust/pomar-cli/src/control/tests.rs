@@ -598,16 +598,18 @@ fn machine_loss_is_unconfirmed(h: &Arc<Hub>, d: &Path, row: &Value, lock: &File)
     let inc = row["incarnation"].as_str().unwrap();
     let venue = crate::read(&h.home.parent().unwrap().join("venue.json"))?["venue_id"].clone();
     File::create_new(dir.join(format!("claimed-{inc}")))?;
-    // A held venue does not stretch the watch: an owner that dies while the
-    // watch could not look, and after it ended, is not reported.
+    // A held venue does not stretch the watch: an owner that dies during it,
+    // while it cannot look, is not reported.
     persistent::open()?.put(row)?;
     let venue_held = persistent::open()?;
     let watched = inc.to_owned();
     let watch = thread::spawn(move || machine_uncertain("test", &watched));
+    thread::sleep(Duration::from_millis(50));
+    assert!(!watch.is_finished(), "the watch ended before the owner died");
+    lock.unlock()?;
     thread::sleep(Duration::from_millis(800));
     assert!(watch.is_finished(), "the watch waited for the venue");
     assert!(!watch.join().unwrap());
-    lock.unlock()?;
     drop(venue_held);
     assert!(machine_uncertain("test", inc));
     lock.try_lock().unwrap();
