@@ -10,6 +10,7 @@ const STOPPED: &str = "seat stopped; start it or enable --auto-wake";
 const RESTART: &str = "seat requires restart";
 const UNCONFIRMED: &str = "turn start unconfirmed; the turn may still be running";
 const CANCEL: &str = "cancellation unconfirmed; inspect seat status";
+const UNRECORDED: &str = "turn answered but not recorded; inspect seat status";
 const BAD: &str = "invalid ACP or daemon frame";
 fn bad() -> io::Error {
     io::Error::other(BAD)
@@ -441,9 +442,22 @@ impl Bridge {
                             BAD,
                         )?;
                         let terminal = match e["event"].as_str() {
-                            Some("turn.completed" | "turn.failed") => {
+                            Some("turn.completed") => {
                                 done.unwrap_or_else(|| error(&q["id"], -32001, "guest turn failed"))
                             }
+                            // The daemon can fail a turn the guest answered, such as
+                            // when its journal did not sync. An unfinished one is the
+                            // guest's own word, a cancelled stop included.
+                            Some("turn.failed") => match done {
+                                Some(answer)
+                                    if answer.get("error").is_some()
+                                        || e["reason"] == "unfinished_turn" =>
+                                {
+                                    answer
+                                }
+                                Some(_) => error(&q["id"], -32001, UNRECORDED),
+                                None => error(&q["id"], -32001, "guest turn failed"),
+                            },
                             Some("turn.cancelled" | "turn.timed_out") => {
                                 if e["teardown"] == "stopped" {
                                     error(

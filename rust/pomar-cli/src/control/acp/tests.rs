@@ -281,7 +281,12 @@ fn codex_turns(h: &Arc<Hub>, d: &Path, row: &Value) -> Result {
     )?;
     assert_eq!(receive()["result"]["sessionId"], "th");
 
-    for (id, status) in [(2, "completed"), (3, "failed")] {
+    for (id, status, synced) in [
+        (2, "completed", true),
+        (3, "failed", true),
+        (4, "completed", false),
+    ] {
+        h.test_unsynced_journal.store(!synced, Ordering::Release);
         let mut g = guest()?;
         input(
             json!({"jsonrpc":"2.0","id":id,"method":"session/prompt","params":{"sessionId":"th","prompt":[{"type":"text","text":"hi"}]}}),
@@ -327,7 +332,10 @@ fn codex_turns(h: &Arc<Hub>, d: &Path, row: &Value) -> Result {
         )?;
         let end = receive();
         assert_eq!(end["id"], id, "{end}");
-        if status == "completed" {
+        if !synced {
+            // The guest said it completed; the daemon could not record that.
+            assert_eq!(end["error"]["message"], UNRECORDED, "{end}");
+        } else if status == "completed" {
             assert_eq!(end["result"]["stopReason"], "end_turn", "{end}");
         } else {
             assert_eq!(end["error"]["message"], "guest turn failed", "{end}");
