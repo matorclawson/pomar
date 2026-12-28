@@ -75,7 +75,7 @@ extension AgentEnvironment {
             }
             var roots = [String]()
             for h in [home, environment["HOME"] ?? home] {
-                roots += [h + "/.pomar", h + "/.local/state/pomar", h + "/Library/Application Support/Pomar"]
+                roots += Self.stateRoots(h)
             }
             for key in ["POMAR_HOME", "POMAR_ROOT", "POMAR_VENUE", "POMAR_SESSION_ROOT", "POMAR_AGENT_ROOT", "POMAR_STORE"] {
                 if let p = environment[key], !p.isEmpty { roots.append(p) }
@@ -259,11 +259,18 @@ extension AgentEnvironment {
             return mounts
         }
 
+        // Where Pomar keeps state, config and logs under one home: the legacy
+        // places and the ac.zeo ones it is moving to.
+        static func stateRoots(_ home: String) -> [String] {
+            [".pomar", ".local/state/pomar", "Library/Application Support/Pomar",
+             "Library/Application Support/ac.zeo.pomar", "Library/Logs/ac.zeo/pomar",
+             ".config/ac.zeo/pomar"].map { home + "/" + $0 }
+        }
+
         // The production Pomar state the owner policy already protects, in
         // its configured and canonical spellings, even when it is missing.
         static func productionRoots(home: String, environment: [String: String]) throws -> [String] {
-            var roots = [home + "/.pomar", home + "/.local/state/pomar",
-                         home + "/Library/Application Support/Pomar"]
+            var roots = stateRoots(home)
             if let z = environment["ZEO_ROOT"], !z.isEmpty { roots.append(z + "/state/pomar") }
             var all = [String]()
             for root in roots {

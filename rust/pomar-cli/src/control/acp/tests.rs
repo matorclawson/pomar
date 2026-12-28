@@ -1,4 +1,6 @@
 use super::*;
+/// Only stops a hung test; see the control tests.
+const HANG: Duration = Duration::from_secs(60);
 fn hub(home: PathBuf) -> Arc<Hub> {
     Arc::new(Hub {
         home,
@@ -128,7 +130,7 @@ fn daemon_roundtrip() -> Result {
             bridge.run(rx, send, &mut |v| out.send(v.clone()).map_err(|_| bad()))
         });
         let input = |v| tx.send(Event::Input(Ok(Some(v)))).unwrap();
-        let receive = || read.recv_timeout(Duration::from_secs(6)).unwrap();
+        let receive = || read.recv_timeout(HANG).unwrap();
         input(json!({"jsonrpc":"2.0","id":0,"method":"initialize"}));
         assert_eq!(receive(), error(&json!(0), -32001, DIRTY));
         for (id, meth) in [
@@ -146,7 +148,7 @@ fn daemon_roundtrip() -> Result {
                 break;
             }
             let (a, b) = UnixStream::pair()?;
-            b.set_read_timeout(Some(Duration::from_secs(4)))?;
+            b.set_read_timeout(Some(HANG))?;
             *h.test_rpc.lock().unwrap() = Some(a);
             let mut guest = BufReader::new(b);
             input(json!({"jsonrpc":"2.0","id":id,"method":meth,"params":{"sessionId":"s"}}));
@@ -253,7 +255,7 @@ fn codex_turns(h: &Arc<Hub>, d: &Path, row: &Value) -> Result {
     };
     let guest = || -> Result<BufReader<UnixStream>> {
         let (a, b) = UnixStream::pair()?;
-        b.set_read_timeout(Some(Duration::from_secs(4)))?;
+        b.set_read_timeout(Some(HANG))?;
         *h.test_rpc.lock().unwrap() = Some(a);
         Ok(BufReader::new(b))
     };
@@ -272,10 +274,10 @@ fn codex_turns(h: &Arc<Hub>, d: &Path, row: &Value) -> Result {
         g.get_mut(),
         &json!({"id":start["id"],"result":{"thread":{"id":"unrecorded"}}}),
     )?;
-    let end = read.recv_timeout(Duration::from_secs(6)).unwrap();
+    let end = read.recv_timeout(HANG).unwrap();
     assert_eq!(end["error"]["message"], UNRECORDED, "{end}");
     tx.send(Event::Input(Ok(Some(new)))).unwrap();
-    let end = read.recv_timeout(Duration::from_secs(6)).unwrap();
+    let end = read.recv_timeout(HANG).unwrap();
     assert_eq!(end["error"]["message"], RESTART, "{end}");
     tx.send(Event::Input(Ok(None))).unwrap();
     client.join().unwrap()?;
@@ -284,7 +286,7 @@ fn codex_turns(h: &Arc<Hub>, d: &Path, row: &Value) -> Result {
 
     let (tx, read, client) = open();
     let input = |v| tx.send(Event::Input(Ok(Some(v)))).unwrap();
-    let receive = || read.recv_timeout(Duration::from_secs(6)).unwrap();
+    let receive = || read.recv_timeout(HANG).unwrap();
     input(json!({"jsonrpc":"2.0","id":0,"method":"initialize"}));
     let hi = receive();
     assert_eq!(hi["result"]["protocolVersion"], 1, "{hi}");

@@ -34,10 +34,6 @@ stage_release() {
     done
     check_attribution "$stage/$name"
     (cd "$stage/$name" && shasum -a 256 -c SHA256SUMS >/dev/null)
-    if ((app)); then
-        check_attribution "$stage/Pomar.app/Contents/Resources/kit"
-        codesign --verify --deep --strict "$stage/Pomar.app"
-    fi
     for item in "$out"/*; do
         if [[ -f $item && $item != "$out/release.json" ]]; then
             cmp "$item" "$stage/${item##*/}"

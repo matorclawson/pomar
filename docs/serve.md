@@ -218,7 +218,7 @@ Use separate connections for the three examples. Methods include
 `daemon.status`, `daemon.stop`, `venue.status`, `seat.list`, `seat.status`,
 `seat.up`, `seat.wake`, `seat.stop`, `seat.park`, `seat.hibernate`, `seat.recover`,
 `seat.diff`, `turn.start`, `turn.reply`, `turn.list`, `turn.status`, `turn.wait`, `turn.cancel`,
-`turn.subscribe` and `events.subscribe`. Seat methods take `name`. Turn methods
+`turn.incident`, `turn.incidents`, `turn.subscribe` and `events.subscribe`. Seat methods take `name`. Turn methods
 use `seat` or `turn_id`. Option keys use underscores. The raw diff response
 uses `patch_hex`. The CLI writes the original bytes. Errors use an `error` field.
 
@@ -267,6 +267,27 @@ unavailable incident exits nonzero.
 ```sh
 pomar turn incident t-example --venue-id v-0123456789abcdef --seat demo --incarnation i-example
 ```
+
+`turn.incidents` lists the turns whose incidents are retained, including those
+no longer in `turn.list`. Its parameters are `schema`, `venue`, `limit` (1 to
+256) and, after the first page, `after`:
+
+```json
+{"method":"turn.incidents","params":{"schema":"pomar.incident/v2","venue":"v-0123456789abcdef","limit":100}}
+```
+
+The answer holds `incidents`, oldest first, each with the `turn`, `seat` and
+`incarnation` that `turn.incident` takes; `coverage`, `complete` or
+`incomplete` as in `daemon.status`; and `next` when more remain. Send `next`
+back as `after` and treat it as opaque; it is at most 128 bytes. A reply line
+is at most 128 KiB. Pages do not repeat a turn, and turns that end while paging
+appear on later pages. A record can expire or be dropped between calls: if the
+`after` record is gone the answer is `{"error":"unavailable"}`, so start again
+from the first page. Pages are not a snapshot: records not yet listed can also
+expire, or be dropped to make room while the `after` record stays, and the next
+page then succeeds without them. Read `coverage` on every page: `incomplete`
+means a record retention should still hold may be missing. There is no CLI or
+MCP form.
 
 The MCP tool `pomar_turn_incident` takes `turn`, `venue_id`, `seat` and
 `incarnation` and reads the same daemon through `POMAR_VENUE`.

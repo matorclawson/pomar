@@ -5,10 +5,12 @@
 ### Fixed
 - `incident_coverage` reads `incomplete` when a turn lost its connection and the daemon could not look at its machine because the venue was held.
 - A turn is no longer reported as completed when the daemon cannot record it durably.
+- Directory shares and scratch paths now refuse Pomar's `ac.zeo` config, state and log directories, as they already refused the legacy ones.
 - `pomar acp-bridge` no longer reports success for a turn the daemon recorded as failed.
 - The formula written by `tools/package-macos.sh --homebrew` runs `pomar` through an exec script, so the CLI finds `pomar-host`, `guestd` and `launch`. Its test checks the CLI version (#260).
 
 ### Added
+- The daemon method `turn.incidents` lists the turns whose incident records are retained, in pages.
 - `pomar acp-bridge` translates ACP for Codex seats; not yet qualified with a live guest turn.
 - A turn that loses its connection while its machine becomes uncertain records an `unconfirmed` stop.
 - MCP tool `pomar_turn_incident`.
@@ -16,6 +18,7 @@
 - The daemon method `turn.incident` returns the incident history of an ended turn. Records are retained for 30 days, at most 1024 of them and 1 MiB, apart from the 128-turn history; unconfirmed stops are kept. `daemon.status` reports `incident_coverage`.
 
 ### Removed
+- The status window app (`tools/PomarApp.swift`) and the `--app` and `--dmg` packaging options. Pomar.app is built separately.
 - `pomar mail-bridge`. The bridge is maintained in OpenAgentInbox and drives `pomar acp-bridge`. The new bridge does not read the built-in bridge's state file, so drain that file first. Before upgrading, with the old binary:
   1. Stop the running `pomar mail-bridge`.
   2. Release each held claim with `--reconcile MESSAGE_ID`.

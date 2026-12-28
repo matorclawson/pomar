@@ -124,6 +124,9 @@ import Testing
     #expect(roots.contains(zeo + "/state/pomar"))
     #expect(roots.contains(real + "/state/pomar"))
     #expect(roots.contains(home + "/.pomar"))
+    for moved in ["Library/Application Support/ac.zeo.pomar", "Library/Logs/ac.zeo/pomar", ".config/ac.zeo/pomar"] {
+        #expect(roots.contains(home + "/" + moved))
+    }
     let attributes = try fm.attributesOfItem(atPath: real)
     let device = try #require(attributes[.systemNumber] as? NSNumber)
     let inode = try #require(attributes[.systemFileNumber] as? NSNumber)

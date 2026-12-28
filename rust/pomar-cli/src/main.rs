@@ -71,7 +71,7 @@ fn valid(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
 }
 fn distribution() -> Value {
-    json!({"version":"slice19","guest_sha256":"32ee78bb5de2517600001bb327760b8e0ca94d10389b83c1d3e4585407cb64b2","virtualization_entitlement":"com.apple.security.virtualization","thin_cow_accounting":true,"signing_modes":["unsigned","local","developer-id"],"distribution_channels":["kit","homebrew","dmg-app"]})
+    json!({"version":"slice19","guest_sha256":"32ee78bb5de2517600001bb327760b8e0ca94d10389b83c1d3e4585407cb64b2","virtualization_entitlement":"com.apple.security.virtualization","thin_cow_accounting":true,"signing_modes":["unsigned","local","developer-id"],"distribution_channels":["kit","homebrew"]})
 }
 fn contracts() -> Value {
     json!({"schema":"pomar-contracts/v1","distribution":distribution(),"disk":{"scope":"seats_and_ci","fields":["physical_disk_bytes","logical_disk_bytes","headroom_bytes"],"active_headroom":venue::ACTIVE_DISK_HEADROOM,"ci_export":venue::CI_EXPORT},"lifecycle":{"stop":"ends_guest","snapshot":{"supported":false,"pause":false,"save":false,"restore":false,"prewarmed":false,"cold_start_target_ms_lt":200,"resume_target_ms_lt":200,"measured":false}}})

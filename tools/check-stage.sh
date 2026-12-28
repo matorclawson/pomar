@@ -11,7 +11,6 @@ kit="$tmp/input"
 out="$tmp/output"
 name=distribution
 stage="$tmp/release 1"
-app=0
 mkdir "$kit" "$out" "$out/$name"
 cp LICENSE NOTICE "$out/$name/"
 (cd "$out/$name" && shasum -a 256 LICENSE NOTICE >SHA256SUMS)

@@ -187,9 +187,12 @@ fn hub(home: PathBuf) -> Arc<Hub> {
         test_unsynced_home: AtomicBool::new(false),
     })
 }
+/// Only stops a hung test. A loaded machine can take several seconds to
+/// answer, so no read limit here is part of what a test asserts.
+const HANG: Duration = Duration::from_secs(60);
 fn request(h: &Arc<Hub>, method: &str, p: Value) -> Result<BufReader<UnixStream>> {
     let (mut a, b) = UnixStream::pair()?;
-    a.set_read_timeout(Some(Duration::from_secs(4)))?;
+    a.set_read_timeout(Some(HANG))?;
     let h = h.clone();
     thread::spawn(move || {
         let _ = connection(h, b);
@@ -214,7 +217,7 @@ fn admitted(h: &Arc<Hub>) -> Result<(Value, BufReader<UnixStream>)> {
 }
 fn admitted_with(h: &Arc<Hub>, payload: Value) -> Result<(Value, BufReader<UnixStream>)> {
     let (local, peer) = UnixStream::pair()?;
-    peer.set_read_timeout(Some(Duration::from_secs(3)))?;
+    peer.set_read_timeout(Some(HANG))?;
     let mut peer = BufReader::new(peer);
     *h.test_rpc.lock().unwrap() = Some(local);
     let turn = call(h, "turn.start", json!({"seat":"test","payload":payload}))?;
@@ -279,6 +282,48 @@ fn failed_exchanges(h: &Arc<Hub>) -> Result {
         restarted.restore(&seats()?)?;
         check(&restarted)?;
         h.state.lock().unwrap().blocked.clear();
+    }
+    Ok(())
+}
+/// Every retained incident is listed once, in pages, under a scope that
+/// `turn.incident` answers.
+fn incidents_are_listed_in_pages(h: &Arc<Hub>) -> Result {
+    let venue = crate::read(&h.home.parent().unwrap().join("venue.json"))?["venue_id"].clone();
+    let ask = json!({"schema":"pomar.incident/v2","venue":venue,"limit":256});
+    let all = call(h, "turn.incidents", ask.clone())?;
+    let rows = all["incidents"].as_array().unwrap().clone();
+    assert!(rows.len() > 2 && all.get("next").is_none(), "{all}");
+    let (mut paged, mut page) = (vec![], ask.clone());
+    page["limit"] = json!(2);
+    loop {
+        let answer = call(h, "turn.incidents", page.clone())?;
+        assert_eq!(answer["coverage"], all["coverage"]);
+        paged.extend(answer["incidents"].as_array().unwrap().clone());
+        match answer.get("next") {
+            Some(next) => page["after"] = next.clone(),
+            None => break,
+        }
+    }
+    assert_eq!(paged, rows);
+    for row in &rows {
+        let mut scope = row.clone();
+        scope["schema"] = json!("pomar.incident/v2");
+        scope["venue"] = venue.clone();
+        let seen = call(h, "turn.incident", scope)?;
+        assert!(seen.get("events").is_some() || seen["error"] == "unavailable", "{seen}");
+    }
+    for (key, value) in [
+        ("limit", json!(0)),
+        ("limit", json!(257)),
+        ("limit", json!("2")),
+        ("venue", json!("v-0000000000000000")),
+        ("after", json!("t-gone")),
+        ("after", Value::Null),
+        ("seat", json!("test")),
+    ] {
+        let mut bad = ask.clone();
+        bad[key] = value;
+        assert_eq!(call(h, "turn.incidents", bad)?["error"], "unavailable", "{key}");
     }
     Ok(())
 }
@@ -826,7 +871,7 @@ fn control_roundtrip() -> Result {
     // Exercise the actual control route with a subscriber and a single
     // vendor stream. A callback reuses the original request ID.
     let (a, peer) = UnixStream::pair()?;
-    peer.set_read_timeout(Some(Duration::from_secs(3)))?;
+    peer.set_read_timeout(Some(HANG))?;
     let mut peer = BufReader::new(peer);
     *h.test_rpc.lock().unwrap() = Some(a);
     let task = call(
@@ -861,6 +906,7 @@ fn control_roundtrip() -> Result {
     incident_outlives_a_restart(&h)?;
     incident_keeps_the_first_durable_fact(&h)?;
     incident_outlives_the_turn_history(&h)?;
+    incidents_are_listed_in_pages(&h)?;
     a_restart_during_a_turn_leaves_coverage_unknown(&h)?;
     failed_exchanges(&h)?;
     restart_in_flight(&h)?;
@@ -1003,7 +1049,7 @@ fn private_endpoint_and_event_bound() -> Result {
 #[test]
 fn callback_same_id_two_watchers() -> Result {
     let (local, vendor) = UnixStream::pair()?;
-    vendor.set_read_timeout(Some(Duration::from_secs(3)))?;
+    vendor.set_read_timeout(Some(HANG))?;
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     let (published, ready) = std::sync::mpsc::channel();
     struct Sink(Vec<u8>, std::sync::mpsc::Sender<()>);
@@ -1279,7 +1325,7 @@ fn accepted_connection_is_blocking_and_delivers_a_large_reply() -> Result {
     thread::sleep(Duration::from_millis(100));
     let mut got = Vec::new();
     let mut client = client;
-    client.set_read_timeout(Some(Duration::from_secs(10)))?;
+    client.set_read_timeout(Some(HANG))?;
     while got.len() < reply.len() {
         let mut chunk = [0u8; 65536];
         let n = client.read(&mut chunk)?;
