@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- A turn that loses its connection while its machine becomes uncertain records an `unconfirmed` stop.
 - `turn.incident` reports a `clean` stop when the host's receipt names the turn's own stop request.
 - The daemon method `turn.incident` returns the incident history of an ended turn. Records are retained for 30 days, at most 1024 of them and 1 MiB, apart from the 128-turn history; unconfirmed stops are kept. `daemon.status` reports `incident_coverage`.
 

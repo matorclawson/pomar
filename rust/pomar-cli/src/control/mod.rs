@@ -25,6 +25,9 @@ pub(crate) use client::cli;
 
 const HISTORY: usize = 128;
 const MAX_EVENTS: usize = 256;
+/// How long a turn that lost its connection watches its machine. An owner whose
+/// machine died takes a moment to exit, and only then does the seat say so.
+const LOSS_WATCH: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 5000 });
 
 #[derive(Default)]
 struct State {
@@ -93,6 +96,27 @@ fn settle(
         !journal_synced && matches!(reason, Some("provider_error" | "start_refused"));
     let journal_error = lost.or(unsynced.then_some("journal_sync"));
     (status, reason, journal_error, ambiguous)
+}
+/// Whether this incarnation is found uncertain: its owner gone without saying
+/// the machine stopped. A stopped, replaced or unreadable seat, or one still
+/// running when the watch ends, shows nothing of the kind.
+fn machine_uncertain(name: &str, inc: &str) -> bool {
+    let start = Instant::now();
+    loop {
+        let seen = persistent::open().and_then(|v| persistent::current(&v, name));
+        if let Ok((_, row)) = seen {
+            if row["incarnation"] != inc || row["phase"] == "stopped" {
+                return false;
+            }
+            if row["phase"] == "uncertain" {
+                return true;
+            }
+        }
+        if start.elapsed() >= LOSS_WATCH {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
 }
 fn active(t: &Value) -> bool {
     t["status"] == "running"
@@ -689,6 +713,16 @@ impl Hub {
                 outcome = Some("stopped");
                 s.event("seat.stopped", name, &json!(inc), &json!(id));
             } else {
+                outcome = Some("uncertain");
+                s.event("seat.uncertain", name, &json!(inc), &json!(id));
+            }
+        } else if matches!(reason, Some("peer_eof" | "transport")) {
+            // Seen while the turn still holds its seat, never looked up later.
+            // It says the two coincided, not that one caused the other.
+            drop(s);
+            let uncertain = machine_uncertain(name, inc);
+            s = self.state.lock().unwrap();
+            if uncertain {
                 outcome = Some("uncertain");
                 s.event("seat.uncertain", name, &json!(inc), &json!(id));
             }
