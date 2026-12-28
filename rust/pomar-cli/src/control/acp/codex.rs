@@ -15,6 +15,8 @@ pub(in super::super) struct Codex {
     // Approval requests awaiting the client: our ACP id to Codex's request id.
     asked: BTreeMap<String, Value>,
     issued: u64,
+    // File changes in progress. Their approval request names no file.
+    edits: BTreeMap<String, Value>,
 }
 impl Codex {
     // The guest process outlives a bridge, so our ids must not repeat within a
@@ -75,10 +77,26 @@ impl Codex {
             BAD,
         )?;
         let item = field(p, "itemId")?;
-        let title = match p["command"].as_str().or_else(|| p["reason"].as_str()) {
-            Some(d) => d.chars().take(160).collect::<String>(),
-            None => "file change".to_owned(),
-        };
+        let edit = self.edits.get(item);
+        let paths = edit
+            .and_then(|e| e["changes"].as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|c| c["path"].as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .filter(|s| !s.is_empty());
+        let title = p["command"]
+            .as_str()
+            .or(paths.as_deref())
+            .or_else(|| p["reason"].as_str())
+            .unwrap_or("file change")
+            .chars()
+            .take(160)
+            .collect::<String>();
+        // What the client is asked to allow: the change itself when we have it.
+        let input = edit.unwrap_or(p).clone();
         self.issued += 1;
         let key = format!("{PERMISSION}{}", self.issued);
         self.asked.insert(key.clone(), v["id"].clone());
@@ -86,7 +104,7 @@ impl Codex {
             key.clone(),
             json!({"jsonrpc":"2.0","id":key,"method":"session/request_permission","params":{
                 "sessionId":self.thread,
-                "toolCall":{"toolCallId":item,"title":title,"kind":kind,"status":"pending","rawInput":p},
+                "toolCall":{"toolCallId":item,"title":title,"kind":kind,"status":"pending","rawInput":input},
                 "options":[
                     {"optionId":"allow","name":"Allow","kind":"allow_once"},
                     {"optionId":"reject","name":"Reject","kind":"reject_once"}]}}),
@@ -168,6 +186,14 @@ impl Adapter for Codex {
                     _ => return Ok(out),
                 };
                 let id = field(item, "id")?;
+                if kind == "edit" {
+                    if method == "item/started" {
+                        ensure(self.edits.len() < 16, BAD)?;
+                        self.edits.insert(id.into(), item.clone());
+                    } else {
+                        self.edits.remove(id);
+                    }
+                }
                 out.push(self.update(if method == "item/started" {
                     json!({"sessionUpdate":"tool_call","toolCallId":id,"title":title.chars().take(160).collect::<String>(),"kind":kind,"status":"pending","rawInput":item})
                 } else {
@@ -191,6 +217,7 @@ impl Adapter for Codex {
             {
                 self.turn = None;
                 self.asked.clear();
+                self.edits.clear();
                 out.push(Out::Done(if p["turn"]["status"] == "completed" {
                     ok(key, json!({"stopReason":"end_turn"}))
                 } else {

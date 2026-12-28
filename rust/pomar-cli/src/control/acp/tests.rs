@@ -357,10 +357,19 @@ fn codex_approvals_default_to_no() -> Result {
         let out = c.inbound(&frame, &json!(2))?;
         assert!(matches!(&out[..], [claude::Out::Refuse(v)] if v["id"] == frame["id"]));
     }
+    // The request names no file, so the question takes it from the item.
+    let item = json!({"type":"fileChange","id":"f","status":"inProgress","changes":[{"path":"/work/a.rs"}]});
+    c.inbound(
+        &json!({"method":"item/started","params":{"threadId":"th","item":item}}),
+        &json!(2),
+    )?;
     let out = c.inbound(&ask(3, "th"), &json!(2))?;
-    let [claude::Out::Ask(key, _)] = &out[..] else {
+    let [claude::Out::Ask(key, question)] = &out[..] else {
         panic!("no question");
     };
+    let shown = &question["params"]["toolCall"];
+    assert_eq!(shown["title"], "/work/a.rs");
+    assert_eq!(shown["rawInput"], item);
     let reply = json!({"id":key,"result":{"outcome":{"outcome":"cancelled"}}});
     assert_eq!(
         c.answer(&reply)?,
