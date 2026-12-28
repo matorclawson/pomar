@@ -30,7 +30,8 @@ const MAX_EVENTS: usize = 256;
 const LOSS_WATCH: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 5000 });
 
 /// A watch that ends unable to read the seat for this long does not know how
-/// the machine fared. A shorter hold of the venue at the end is not counted.
+/// the machine fared. The watch samples, and measures from the first read that
+/// failed, so a hold of about this long at the end can still go uncounted.
 const BLIND_END: Duration = Duration::from_millis(if cfg!(test) { 60 } else { 1000 });
 
 #[derive(Default)]
