@@ -11,13 +11,13 @@ Base archive SHA-256 is 4e56d36c27d773f9928959f7f25b807a2cc620da039aec9d75f4a096
 
 1. Compare gate_parent.py, owner.rs and RustTrial.swift. Accept only a canonical same-owner 0755 or 0700 shared tmp ancestor, private managed descendants, and a safe zeo ancestor. Confirm the Python preflight before building. Exercise marker, alias, socket length, ownership and traversal failures. Never chmod the shared ancestor.
 2. The reported base and kernel matched their recorded hashes. This does not approve the store or the new profile. The old profiles reference incorrect inputs. Use the reviewed three-entry seed, approved image and init pins, and either a newly approved offline fixture or a staged, digest-pinned complete branch bundle. Never import the old profiles unchanged.
-3. Audit distribution and contracts in help -json. Inspect each signing mode on macOS. Require a valid Developer ID team, virtualization entitlement and a matching immutable guest pin. Recheck the app's nested kit and generated formula against the final ZIP. A Linux mock tests control flow only. No Apple signatures, notarization, upload, live provider run or distribution publication occurred here.
+3. Audit distribution and contracts in help -json. Inspect each signing mode on macOS. Require a valid Developer ID team, virtualization entitlement and a matching immutable guest pin. Recheck the generated formula against the final ZIP. A Linux mock tests control flow only. No Apple signatures, notarization, upload, live provider run or distribution publication occurred here.
 4. Run the same approved kit and profile through tools/qualify-eng-uk.sh under the stock dt lock. Keep private logs local. Return only sanitized gate exits, hashes, native test counts, VM stop and worker results. Reject unresolved stops.
 5. Compare status and MCP byte counters with the actual files on APFS. Track cold launch and resume independently. Hibernation and sub-200 ms performance remain unimplemented targets.
 
 ## Apple release and lifecycle contracts
 
-Run `pomar help -json` for the slice19 distribution contract and lifecycle flags. The contract advertises packaging capabilities. Inspect release.json for actual signing_mode, team_id, notarized, app, dmg, the kit manifest hash and distribution file hashes. Only a successfully completed packaging command writes release.json. Pin that record independently before trusting its hashes.
+Run `pomar help -json` for the slice19 distribution contract and lifecycle flags. The contract advertises packaging capabilities. Inspect release.json for actual signing_mode, team_id, notarized, the kit manifest hash and distribution file hashes. Only a successfully completed packaging command writes release.json. Pin that record independently before trusting its hashes.
 
 The default build remains an ad-hoc signed local kit. Run the following from a verified source tree with a fresh absolute output path. The packaging command works on copies, preserves the guest pin and writes a versioned kit directory, SHA256SUMS, trial.sha256, kit.json and a ZIP. The unsigned mode strips ad-hoc signatures for inspection only. It does not produce a virtualization-capable host.
 
@@ -25,16 +25,16 @@ The default build remains an ad-hoc signed local kit. Run the following from a v
 bash tools/package-macos.sh "$KIT" "$ROOT/local-release" local
 ```
 
-For a certificate release, use a configured Developer ID Application identity in the macOS keychain. Use CODESIGN_TEAM_ID to pin the expected team. Set POMAR_RELEASE_URL to the HTTPS directory that will contain the generated ZIP if requesting a formula. No signing keys or Apple passwords belong in Pomar. The following builds an app, disk image and Homebrew formula locally. It does not upload or publish them.
+For a certificate release, use a configured Developer ID Application identity in the macOS keychain. Use CODESIGN_TEAM_ID to pin the expected team. Set POMAR_RELEASE_URL to the HTTPS directory that will contain the generated ZIP if requesting a formula. No signing keys or Apple passwords belong in Pomar. The following builds the signed kit and a Homebrew formula locally. It does not upload or publish them.
 
 ```sh
 export CODESIGN_IDENTITY CODESIGN_TEAM_ID POMAR_RELEASE_URL
-bash tools/package-macos.sh "$KIT" "$ROOT/signed-release" developer-id --dmg --homebrew
+bash tools/package-macos.sh "$KIT" "$ROOT/signed-release" developer-id --homebrew
 ```
 
-The signing script checks the identifier, certificate authority, hardened runtime, timestamp, team, strict verification and the host's Boolean com.apple.security.virtualization entitlement. The app is a SwiftUI status viewer that invokes the packaged CLI on an operator-selected venue. It can copy the CLI path. It has no VM management privileges of its own. The Homebrew formula installs the same signed kit under libexec and links the CLI. Test it against the final archive URL before publishing. Neither a tap nor an installer is published automatically.
+The signing script checks the identifier, certificate authority, hardened runtime, timestamp, team, strict verification and the host's Boolean com.apple.security.virtualization entitlement. This repository does not build a macOS app. Pomar.app is built and distributed separately. The Homebrew formula installs the same signed kit under libexec and links the CLI. Test it against the final archive URL before publishing. Neither a tap nor an installer is published automatically.
 
-Only with explicit distribution approval, set NOTARY_PROFILE to an existing notarytool keychain profile and add `--notarize` to the developer-id invocation, using another empty output location. This submits the ZIP and any requested app and DMG to Apple. Every submission must return Accepted. The script staples and validates the app and DMG when present. The standalone ZIP has no stapled ticket. Keep failed output private. Rebuild from the reviewed inputs rather than shipping partial results. Verify Gatekeeper on a clean Mac before promotion. See [Apple's notarization guide](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).
+Only with explicit distribution approval, set NOTARY_PROFILE to an existing notarytool keychain profile and add `--notarize` to the developer-id invocation, using another empty output location. This submits the ZIP to Apple. The submission must return Accepted. A ZIP has no stapled ticket. Keep failed output private. Rebuild from the reviewed inputs rather than shipping partial results. Verify Gatekeeper on a clean Mac before promotion. See [Apple's notarization guide](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).
 
 The venue and MCP venue_status fields physical_disk_bytes, logical_disk_bytes and headroom_bytes cover retained seats and CI. The logical value tracks pinned image lengths, including the source size for completed attempts. Physical measures reported file allocation and headroom is the outstanding growth reserve. APFS may report shared blocks on multiple files.
 

@@ -74,6 +74,5 @@ bash tools/package-macos.sh "$KIT" "$OUT" local --stage-dir "$STAGE"
 
 Staging copies the complete packaged output, verifies kit hashes and attribution,
 and copies release.json last. It never switches the active installation. Treat
-a directory without release.json as incomplete. Use the normal developer-id
-and --app path for a signed GUI distribution. The app includes the skill,
-LICENSE and NOTICE under Contents/Resources/kit.
+a directory without release.json as incomplete. Use developer-id mode
+for a signed kit. The kit includes the skill, LICENSE and NOTICE.
