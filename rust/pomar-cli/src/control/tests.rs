@@ -598,6 +598,23 @@ fn machine_loss_is_unconfirmed(h: &Arc<Hub>, d: &Path, row: &Value, lock: &File)
     let inc = row["incarnation"].as_str().unwrap();
     let venue = crate::read(&h.home.parent().unwrap().join("venue.json"))?["venue_id"].clone();
     File::create_new(dir.join(format!("claimed-{inc}")))?;
+    // The boundary: an owner that dies after the watch ends goes unrecorded,
+    // and nothing later adds it.
+    persistent::open()?.put(row)?;
+    let (query, peer) = admitted(h)?;
+    drop(peer);
+    let turn = call(h, "turn.wait", query)?;
+    lock.unlock()?;
+    assert!(machine_uncertain("test", inc));
+    let scope = json!({"schema":"pomar.incident/v2","venue":venue,"seat":"test",
+        "incarnation":inc,"turn":turn["turn_id"]});
+    let restarted = hub(h.home.clone());
+    restarted.restore(&seats()?)?;
+    for reader in [h, &restarted] {
+        assert_eq!(reader.incident(&scope)?["cursor"], 1);
+    }
+    lock.try_lock().unwrap();
+    h.state.lock().unwrap().blocked.clear();
     for (died, kinds) in [(false, vec!["start"]), (true, vec!["start", "unconfirmed"])] {
         persistent::open()?.put(row)?;
         let (query, peer) = admitted(h)?;
