@@ -127,6 +127,30 @@ impl Store {
                 && !expired(r, now)
         })
     }
+    /// Up to `limit` retained records after the one naming turn `after`, oldest
+    /// first, and the cursor for the rest. None once `after` is not held: the
+    /// caller cannot know what it would skip.
+    pub(super) fn page(
+        &self,
+        after: Option<&str>,
+        limit: usize,
+        now: u64,
+    ) -> Option<(Vec<Value>, Option<String>)> {
+        let start = match after {
+            Some(turn) => 1 + self.records.iter().position(|r| r["turn_id"] == turn)?,
+            None => 0,
+        };
+        let mut rest = self.records.range(start..).filter(|r| !expired(r, now));
+        let rows: Vec<Value> = rest
+            .by_ref()
+            .take(limit)
+            .map(|r| json!({"turn":r["turn_id"],"seat":r["seat"],"incarnation":r["incarnation"]}))
+            .collect();
+        let next = rest
+            .next()
+            .and_then(|_| rows.last()?["turn"].as_str().map(str::to_owned));
+        Some((rows, next))
+    }
     /// Whether one more turn, beside `active` others, could still be retained
     /// if none of them ever had its stop confirmed.
     pub(super) fn has_room(&self, active: usize) -> bool {
