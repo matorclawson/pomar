@@ -75,6 +75,11 @@ def main():
     for run, expected in ((sealed, True), (full, False)):
         if not (run["measured"] and run["teardown_ok"]) or run["sealed_profile"] is not expected:
             sys.exit("both runs must have measured and torn down cleanly, sealed first")
+        # Do not take the harness's word for it: every seat needs its own last look.
+        expected_seats = {f"b{i}" for i in range(run["seats"])}
+        final = run["checks"].get("final_seat_phase", {})
+        if set(final) != expected_seats or set(final.values()) != {"stopped"}:
+            sys.exit("a run does not show every seat stopped at the end")
     for key in ("kit_sha256", "inputs", "host", "guest", "seats", "harness_sha256", "version",
                 "source_commit_declared"):
         if sealed[key] != full[key]:

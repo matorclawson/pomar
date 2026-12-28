@@ -152,17 +152,23 @@ def main():
         parser.error("--source-commit takes a full commit id")
 
     work = options.venue.parent
-    prompt, agent = work / f"{options.venue.name}.prompt", work / f"{options.venue.name}.agent.tgz"
+    prompt, agent, config, daemon_log = (
+        work / f"{options.venue.name}.{suffix}"
+        for suffix in ("prompt", "agent.tgz", "profile.json", "daemon.log"))
+    for path in (prompt, agent, config, daemon_log):
+        if os.path.lexists(path):
+            parser.error(f"{path} exists; give a VENUE name that has not been used")
     os.umask(0o077)
-    prompt.write_text(PROMPT)
+    with open(prompt, "x") as out:
+        out.write(PROMPT)
     with tarfile.open(agent, "x:gz") as archive:
         entry = tarfile.TarInfo("bin/agy")
         entry.size, entry.mode = len(AGENT), 0o755
         archive.addfile(entry, io.BytesIO(AGENT))
     profile = json.loads(options.profile.read_text())
     profile.update(codexArchive=str(agent), codexArchiveSHA256=sha256(agent))
-    config = work / f"{options.venue.name}.profile.json"
-    config.write_text(json.dumps(profile, sort_keys=True))
+    with open(config, "x") as out:
+        json.dump(profile, out, sort_keys=True)
 
     venue = Venue(options.kit.resolve(), options.venue)
     names = [f"b{i}" for i in range(options.seats)]
@@ -177,7 +183,7 @@ def main():
         "measured": False,
         "teardown_ok": False,
     }
-    log = open(work / f"{options.venue.name}.daemon.log", "x")
+    log = open(daemon_log, "x")
     try:
         report.update(
             version=command(venue.binary, "version"),
