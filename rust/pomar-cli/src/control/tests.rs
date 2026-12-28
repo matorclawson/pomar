@@ -598,16 +598,19 @@ fn machine_loss_is_unconfirmed(h: &Arc<Hub>, d: &Path, row: &Value, lock: &File)
     let inc = row["incarnation"].as_str().unwrap();
     let venue = crate::read(&h.home.parent().unwrap().join("venue.json"))?["venue_id"].clone();
     File::create_new(dir.join(format!("claimed-{inc}")))?;
-    // A held venue does not stretch the watch: an owner that dies while the
-    // watch could not look, and after it ended, is not reported.
+    // A held venue does not stretch the watch: an owner that dies during it,
+    // while it cannot look, is not reported.
     persistent::open()?.put(row)?;
     let venue_held = persistent::open()?;
     let watched = inc.to_owned();
     let watch = thread::spawn(move || machine_uncertain("test", &watched));
-    thread::sleep(Duration::from_millis(800));
+    thread::sleep(Duration::from_millis(50));
+    assert!(!watch.is_finished(), "the watch ended before the owner died");
     lock.unlock()?;
-    drop(venue_held);
+    thread::sleep(Duration::from_millis(800));
+    assert!(watch.is_finished(), "the watch waited for the venue");
     assert!(!watch.join().unwrap());
+    drop(venue_held);
     assert!(machine_uncertain("test", inc));
     lock.try_lock().unwrap();
     // The boundary: an owner that dies after the watch ends goes unrecorded,
@@ -648,6 +651,29 @@ fn machine_loss_is_unconfirmed(h: &Arc<Hub>, d: &Path, row: &Value, lock: &File)
         }
         h.state.lock().unwrap().blocked.clear();
     }
+    // The same gap seen from a turn: its owner dies with the connection while
+    // the venue is held. It ends without waiting and records only its start.
+    lock.try_lock().unwrap();
+    persistent::open()?.put(row)?;
+    let (query, peer) = admitted(h)?;
+    let venue_held = persistent::open()?;
+    lock.unlock()?;
+    drop(peer);
+    let turn = call(h, "turn.wait", query)?;
+    drop(venue_held);
+    assert_eq!(turn["reason"], "peer_eof", "{turn}");
+    assert!(turn["teardown"] != "uncertain", "{turn}");
+    assert!(machine_uncertain("test", inc));
+    let scope = json!({"schema":"pomar.incident/v2","venue":venue,"seat":"test",
+        "incarnation":inc,"turn":turn["turn_id"]});
+    let restarted = hub(h.home.clone());
+    restarted.restore(&seats()?)?;
+    for reader in [h, &restarted] {
+        let seen = reader.incident(&scope)?;
+        let events = seen["events"].as_array().unwrap();
+        assert!(events.iter().map(|e| &e["kind"]).eq(["start"].iter()), "{seen}");
+    }
+    h.state.lock().unwrap().blocked.clear();
     assert!(!machine_uncertain("test", "i-another"));
     Ok(())
 }
