@@ -466,6 +466,105 @@ fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
     }
     Ok(())
 }
+fn incident_outlives_the_turn_history(h: &Arc<Hub>) -> Result {
+    let one = hub(h.home.clone());
+    let scope = finish_directly(&one, "rotated-out", "completed", false)?;
+    let seen = one.incident(&scope)?;
+    {
+        let mut s = one.state.lock().unwrap();
+        s.turns.retain(|t| t["turn_id"] != "rotated-out");
+        one.persist(&s)?;
+    }
+    let restarted = hub(h.home.clone());
+    restarted.restore(&seats()?)?;
+    assert!(restarted.state.lock().unwrap().find("rotated-out").is_err());
+    assert_eq!(restarted.incident(&scope)?, seen);
+    assert_eq!(
+        call(&restarted, "daemon.status", json!({}))?["incident_coverage"],
+        "complete"
+    );
+    // An index written before the store cannot vouch for its coverage, also
+    // after the next restart.
+    let index = h.home.join("index");
+    let confirmed = finish_directly(&one, "confirmed-before", "completed", false)?;
+    let unconfirmed = finish_directly(&one, "unconfirmed-before", "completed", true)?;
+    let mut doc: Value = serde_json::from_slice(&fs::read(&index)?)?;
+    doc.as_object_mut().unwrap().remove("incidents");
+    fs::write(&index, serde_json::to_vec(&doc)?)?;
+    for _ in 0..2 {
+        let upgraded = hub(h.home.clone());
+        upgraded.restore(&seats()?)?;
+        assert!(upgraded.incident(&confirmed).is_err());
+        assert!(upgraded.incident(&unconfirmed).is_ok());
+        let status = call(&upgraded, "daemon.status", json!({}))?;
+        assert_eq!(status["incident_coverage"], "incomplete");
+    }
+    // An unconfirmed stop is retained even when the ending was lost, so there is
+    // no history to show. So is one from before the store.
+    let lossy = hub(h.home.clone());
+    {
+        let mut s = lossy.state.lock().unwrap();
+        s.enter("lost")?;
+        s.turns.push_back(json!({"turn_id":"lost","seat":"lost","incarnation":"i-1","key_hash":null,"status":"running","seq":0,"incident":["start"]}));
+        s.cancels
+            .insert("lost".into(), Arc::new(AtomicBool::new(true)));
+    }
+    let cause = (None, None, Some(false));
+    let now = Instant::now();
+    lossy.finish(
+        "lost",
+        "lost",
+        "i-1",
+        "completed",
+        cause,
+        0,
+        now,
+        false,
+        None,
+    );
+    let venue = crate::read(&h.home.parent().unwrap().join("venue.json"))?["venue_id"].clone();
+    let scope = json!({"schema":"pomar.incident/v2","venue":venue,"seat":"lost","incarnation":"i-1","turn":"lost"});
+    for migrate in [false, true] {
+        if migrate {
+            let mut doc: Value = serde_json::from_slice(&fs::read(&index)?)?;
+            doc.as_object_mut().unwrap().remove("incidents");
+            fs::write(&index, serde_json::to_vec(&doc)?)?;
+        }
+        let reopened = hub(h.home.clone());
+        reopened.restore(&seats()?)?;
+        assert!(reopened.incident(&scope).is_err());
+        let s = reopened.state.lock().unwrap();
+        let kept = s
+            .incidents
+            .find(&scope, u64::MAX)
+            .expect("unconfirmed stop");
+        assert_eq!(kept["teardown"], "uncertain");
+    }
+    // Unconfirmed records that fill the store close admission.
+    let full = hub(h.home.clone());
+    {
+        let mut s = full.state.lock().unwrap();
+        let mut id = 0;
+        // Room for one more turn, which another start has already claimed.
+        while s.incidents.has_room(1) {
+            let t = json!({"turn_id":format!("t-{id}"),"seat":"s","incarnation":"i-a","teardown":"uncertain","incident":["start","unconfirmed"]});
+            s.incidents.add(&t, 0);
+            id += 1;
+        }
+    }
+    full.state
+        .lock()
+        .unwrap()
+        .starting
+        .insert("other".into(), Value::Null);
+    // Refused before the seat is so much as looked up, let alone woken.
+    let asleep = json!({"seat":"asleep","payload":{},"auto_wake":true});
+    assert_eq!(
+        call(&full, "turn.start", asleep)?["error"],
+        "incident retention limit"
+    );
+    Ok(())
+}
 fn restart_in_flight(h: &Arc<Hub>) -> Result {
     let (query, mut peer) = admitted(h)?;
     write_line(peer.get_mut(), &json!({"method":SENTINEL}))?;
@@ -622,6 +721,7 @@ fn control_roundtrip() -> Result {
     assert_eq!(call(&h, "turn.reply", reply)?["error"], "turn not running");
     incident_outlives_a_restart(&h)?;
     incident_keeps_the_first_durable_fact(&h)?;
+    incident_outlives_the_turn_history(&h)?;
     failed_exchanges(&h)?;
     restart_in_flight(&h)?;
     let (a, _peer) = UnixStream::pair()?;
