@@ -24,7 +24,10 @@ impl Codex {
     fn start(&mut self) -> Result<String> {
         let id = persistent::random("codex")?;
         self.starting = Some(id.clone());
+        // Nothing of an earlier turn carries into this one.
         self.turn = None;
+        self.asked.clear();
+        self.edits.clear();
         Ok(id)
     }
     fn update(&self, update: Value) -> Out {
@@ -56,7 +59,14 @@ impl Codex {
             })]
         }
     }
-    // A request from the guest. Only approvals of this thread reach the client.
+    /// Whether a frame belongs to the turn the guest has accepted and not yet
+    /// ended. Until it answers our start, no frame does.
+    fn current(&self, p: &Value) -> bool {
+        self.turn.is_some()
+            && p["threadId"].as_str() == self.thread.as_deref()
+            && p["turnId"].as_str() == self.turn.as_deref()
+    }
+    // A request from the guest. Only approvals of this turn reach the client.
     fn asks(&mut self, method: &str, v: &Value) -> Result<Out> {
         let p = &v["params"];
         let kind = match method {
@@ -64,10 +74,7 @@ impl Codex {
             "item/fileChange/requestApproval" => "edit",
             _ => "",
         };
-        if kind.is_empty()
-            || self.thread.is_none()
-            || p["threadId"].as_str() != self.thread.as_deref()
-        {
+        if kind.is_empty() || !self.current(p) {
             return Ok(Out::Refuse(
                 json!({"id":v["id"],"error":{"code":-32601,"message":"unsupported by this client"}}),
             ));
@@ -159,6 +166,10 @@ impl Adapter for Codex {
             return Ok(vec![]);
         }
         let mut out = vec![];
+        // Withdrawals and completions name no turn id of this shape.
+        if !matches!(method, "serverRequest/resolved" | "turn/completed") && !self.current(p) {
+            return Ok(out);
+        }
         match method {
             "item/agentMessage/delta"
             | "item/reasoning/textDelta"

@@ -348,7 +348,17 @@ fn codex_approvals_default_to_no() -> Result {
         &json!({"id":turn["expect_id"],"result":{"thread":{"id":"th"}}}),
         &json!(1),
     )?;
-    let ask = |id: u64, thread: &str| json!({"id":id,"method":"item/fileChange/requestApproval","params":{"threadId":thread,"itemId":"f"}});
+    let ask = |id: u64, thread: &str| json!({"id":id,"method":"item/fileChange/requestApproval","params":{"threadId":thread,"turnId":"u","itemId":"f"}});
+    let claude::Request::Turn(turn) = c.request(
+        &json!({"id":2,"method":"session/prompt","params":{"sessionId":"th","prompt":[{"type":"text","text":"hi"}]}}),
+    )?
+    else {
+        panic!("no turn");
+    };
+    c.inbound(
+        &json!({"id":turn["expect_id"],"result":{"turn":{"id":"u"}}}),
+        &json!(2),
+    )?;
     // Another thread's request, and one of a kind this bridge cannot show.
     for frame in [
         ask(1, "sub"),
@@ -360,7 +370,7 @@ fn codex_approvals_default_to_no() -> Result {
     // The request names no file, so the question takes it from the item.
     let item = json!({"type":"fileChange","id":"f","status":"inProgress","changes":[{"path":"/work/a.rs"}]});
     c.inbound(
-        &json!({"method":"item/started","params":{"threadId":"th","item":item}}),
+        &json!({"method":"item/started","params":{"threadId":"th","turnId":"u","item":item}}),
         &json!(2),
     )?;
     let out = c.inbound(&ask(3, "th"), &json!(2))?;
@@ -871,4 +881,61 @@ fn another_incarnation_is_refused() {
     bridge.opts.incarnation = Some("i-other".into());
     assert!(bridge.start(&prompt()).is_err());
     assert!(seen.lock().unwrap().is_empty(), "no turn was started");
+}
+#[test]
+fn codex_frames_belong_to_the_current_turn() -> Result {
+    let mut c = codex::Codex::default();
+    let key = json!(2);
+    let ack = |c: &mut codex::Codex, q: &Value, result: Value| -> Result {
+        let claude::Request::Turn(turn) = c.request(q)? else {
+            panic!("no turn");
+        };
+        c.inbound(&json!({"id":turn["expect_id"],"result":result}), &json!(2))?;
+        Ok(())
+    };
+    ack(&mut c, &json!({"id":1,"method":"session/new"}), json!({"thread":{"id":"th"}}))?;
+    let prompt = json!({"id":2,"method":"session/prompt","params":{"sessionId":"th","prompt":[{"type":"text","text":"hi"}]}});
+    let ask = |id: u64, turn: &str| json!({"id":id,"method":"item/fileChange/requestApproval","params":{"threadId":"th","turnId":turn,"itemId":"f"}});
+    let delta = |turn: &str| json!({"method":"item/agentMessage/delta","params":{"threadId":"th","turnId":turn,"delta":"x"}});
+    let item = |turn: &str, path: &str| {
+        json!({"method":"item/started","params":{"threadId":"th","turnId":turn,
+            "item":{"type":"fileChange","id":"f","changes":[{"path":path}]}}})
+    };
+    let refused = |out: Vec<claude::Out>| matches!(&out[..], [claude::Out::Refuse(_)]);
+    // Before the guest accepts the start, nothing belongs to it.
+    let claude::Request::Turn(turn) = c.request(&prompt)? else {
+        panic!("no turn");
+    };
+    assert!(refused(c.inbound(&ask(1, "u1"), &key)?));
+    assert!(c.inbound(&delta("u1"), &key)?.is_empty());
+    c.inbound(&json!({"id":turn["expect_id"],"result":{"turn":{"id":"u1"}}}), &key)?;
+    assert!(refused(c.inbound(&ask(2, "u0"), &key)?));
+    assert!(c.inbound(&delta("u0"), &key)?.is_empty());
+    assert!(c.inbound(&item("u1", "/work/first"), &key)?.len() == 1);
+    let out = c.inbound(&ask(3, "u1"), &key)?;
+    let [claude::Out::Ask(open, _)] = &out[..] else {
+        panic!("no question");
+    };
+    let late = json!({"id":open,"result":{"outcome":{"outcome":"selected","optionId":"allow"}}});
+    c.inbound(
+        &json!({"method":"turn/completed","params":{"threadId":"th","turn":{"id":"u1","status":"completed"}}}),
+        &key,
+    )?;
+    // The next prompt inherits neither the question nor the file change.
+    ack(&mut c, &prompt, json!({"turn":{"id":"u2"}}))?;
+    assert_eq!(c.answer(&late)?, None);
+    let resolved = json!({"method":"serverRequest/resolved","params":{"threadId":"th","requestId":3}});
+    assert!(c.inbound(&resolved, &key)?.is_empty());
+    assert!(refused(c.inbound(&ask(4, "u1"), &key)?));
+    assert!(c.inbound(&item("u1", "/work/stale"), &key)?.is_empty());
+    let out = c.inbound(&ask(5, "u2"), &key)?;
+    let [claude::Out::Ask(asked, question)] = &out[..] else {
+        panic!("no question");
+    };
+    assert_eq!(question["params"]["toolCall"]["title"], "file change");
+    // The guest can still withdraw its own open request.
+    let resolved = json!({"method":"serverRequest/resolved","params":{"threadId":"th","requestId":5}});
+    let out = c.inbound(&resolved, &key)?;
+    assert!(matches!(&out[..], [claude::Out::Withdraw(k)] if k == asked));
+    Ok(())
 }

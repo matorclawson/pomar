@@ -12,7 +12,8 @@ The bridge answers `initialize` itself. `session/new` initializes the guest's
 `session/prompt` is one `turn/start` on it. Message and reasoning deltas,
 command and file-change items and their approval requests come back as ACP
 updates. Permission options are allow once or reject once; other guest requests
-are refused. One bridge offers one session, and a new bridge starts a new thread,
+are refused, as is any approval that does not name the turn in progress. One
+bridge offers one session, and a new bridge starts a new thread,
 so it does not continue an earlier conversation. Prompts accept text and
 resource links. The frame shapes follow the schema of codex-cli 0.167.1; a live
 guest turn with this adapter has not been qualified.
