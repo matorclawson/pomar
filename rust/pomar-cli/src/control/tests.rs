@@ -605,9 +605,10 @@ fn machine_loss_is_unconfirmed(h: &Arc<Hub>, d: &Path, row: &Value, lock: &File)
     let watched = inc.to_owned();
     let watch = thread::spawn(move || machine_uncertain("test", &watched));
     thread::sleep(Duration::from_millis(800));
+    assert!(watch.is_finished(), "the watch waited for the venue");
+    assert!(!watch.join().unwrap());
     lock.unlock()?;
     drop(venue_held);
-    assert!(!watch.join().unwrap());
     assert!(machine_uncertain("test", inc));
     lock.try_lock().unwrap();
     // The boundary: an owner that dies after the watch ends goes unrecorded,
