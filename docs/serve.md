@@ -160,6 +160,10 @@ reason `unfinished_turn`, not as completed. That covers a Codex turn that ends
 interrupted or without a status, and a `session/prompt` answer whose
 `stopReason` is `cancelled`, missing or unknown.
 
+A turn that would be completed but whose record cannot be written to the turn
+index is `failed` with reason `index_sync`. Its incarnation is fenced and the
+daemon stops.
+
 A turn carries at most one `turn/start` or `review/start`, under an id no other
 request in the turn uses. Anything else is refused before it is sent, in the
 input or in a reply. Once one is sent, the turn

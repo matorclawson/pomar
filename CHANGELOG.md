@@ -4,6 +4,7 @@
 
 ### Fixed
 - `pomar acp-bridge` no longer reports success for a turn the daemon recorded as failed.
+- A turn whose record the daemon cannot make durable is no longer reported as completed.
 
 ### Added
 - `pomar acp-bridge` translates ACP for Codex seats; not yet qualified with a live guest turn.

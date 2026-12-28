@@ -766,6 +766,17 @@ impl Hub {
         s.event(&format!("turn.{status}"), name, &json!(inc), &json!(id));
         if self.persist(&s).is_err() {
             self.stopping.store(true, Ordering::Release);
+            // The lock is still held, so nothing has seen this ending. A turn
+            // that could not be recorded must not read as completed.
+            if status == "completed" {
+                let t = s.turns.iter_mut().find(|t| t["turn_id"] == id).unwrap();
+                t["status"] = json!("failed");
+                t["reason"] = json!("index_sync");
+                s.events.back_mut().unwrap()["event"] = json!("turn.failed");
+                s.blocked.insert(name.into(), inc.into());
+                // The first write may have replaced the index before failing.
+                let _ = self.persist(&s);
+            }
         }
         drop(writer);
         s.leave(name);

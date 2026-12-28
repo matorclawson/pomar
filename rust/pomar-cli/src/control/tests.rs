@@ -445,6 +445,19 @@ fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
     let scope = finish_directly(&one, "no-directory-sync", "completed", false)?;
     assert!(one.stopping.load(Ordering::Acquire));
     assert!(one.incident(&scope).is_err());
+    // Nothing reports it completed, before or after a restart.
+    let restarted = hub(h.home.clone());
+    restarted.restore(&seats()?)?;
+    for reader in [&one, &restarted] {
+        let s = reader.state.lock().unwrap();
+        let turn = s.turns.iter().find(|t| t["turn_id"] == "no-directory-sync").unwrap();
+        assert_eq!((&turn["status"], &turn["reason"]), (&json!("failed"), &json!("index_sync")));
+        let event = s.events.iter().rfind(|e| e["turn_id"] == "no-directory-sync").unwrap();
+        assert_eq!(event["event"], "turn.failed");
+    }
+    // Fenced while this daemon lives. A restart keeps fences of real seats only.
+    let fenced = one.state.lock().unwrap().blocked.get("no-directory-sync").cloned();
+    assert_eq!(fenced.as_deref(), Some("i-1"));
     // An ending seen but not synced to the journal is lost, not still to come.
     let one = hub(h.home.clone());
     one.test_unsynced_journal.store(true, Ordering::Release);
