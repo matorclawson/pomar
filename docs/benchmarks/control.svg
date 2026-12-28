@@ -4,19 +4,19 @@
 <text x="16" y="48" font-size="12" fill="#52514e">Median, line shows min to max. Mac16,11, synthetic agent, 2026-12-28.</text>
 <line x1="250" y1="60" x2="250" y2="240" stroke="#d9d8d3"/>
 <text x="240" y="83" font-size="13" text-anchor="end" fill="#0b0b0b">Turn round trip</text>
-<path d="M250 70H326.6Q330.6 70 330.6 74.0V84.0Q330.6 88 326.6 88H250Z" fill="#2a78d6"/>
-<line x1="300.5" y1="79" x2="368.0" y2="79" stroke="#0b0b0b" stroke-width="2"/>
-<text x="376.0" y="83" font-size="13" fill="#0b0b0b">52 ms</text>
+<path d="M250 70H309.2Q313.2 70 313.2 74.0V84.0Q313.2 88 309.2 88H250Z" fill="#2a78d6"/>
+<line x1="292.7" y1="79" x2="365.6" y2="79" stroke="#0b0b0b" stroke-width="2"/>
+<text x="373.6" y="83" font-size="13" fill="#0b0b0b">51 ms</text>
 <text x="240" y="127" font-size="13" text-anchor="end" fill="#0b0b0b">Incident read</text>
-<path d="M250 114H277.8Q281.8 114 281.8 118.0V128.0Q281.8 132 277.8 132H250Z" fill="#2a78d6"/>
-<line x1="275.3" y1="123" x2="284.9" y2="123" stroke="#0b0b0b" stroke-width="2"/>
-<text x="292.9" y="127" font-size="13" fill="#0b0b0b">21 ms</text>
+<path d="M250 114H270.0Q274.0 114 274.0 118.0V128.0Q274.0 132 270.0 132H250Z" fill="#2a78d6"/>
+<line x1="269.0" y1="123" x2="277.9" y2="123" stroke="#0b0b0b" stroke-width="2"/>
+<text x="285.9" y="127" font-size="13" fill="#0b0b0b">19 ms</text>
 <text x="240" y="171" font-size="13" text-anchor="end" fill="#0b0b0b">Daemon restart</text>
-<path d="M250 158H292.0Q296.0 158 296.0 162.0V172.0Q296.0 176 292.0 176H250Z" fill="#2a78d6"/>
-<line x1="293.4" y1="167" x2="301.6" y2="167" stroke="#0b0b0b" stroke-width="2"/>
-<text x="309.6" y="171" font-size="13" fill="#0b0b0b">30 ms</text>
+<path d="M250 158H288.3Q292.3 158 292.3 162.0V172.0Q292.3 176 288.3 176H250Z" fill="#2a78d6"/>
+<line x1="286.6" y1="167" x2="301.0" y2="167" stroke="#0b0b0b" stroke-width="2"/>
+<text x="309.0" y="171" font-size="13" fill="#0b0b0b">34 ms</text>
 <text x="240" y="215" font-size="13" text-anchor="end" fill="#0b0b0b">Turns on 4 seats at once</text>
-<path d="M250 202H600.2Q604.2 202 604.2 206.0V216.0Q604.2 220 600.2 220H250Z" fill="#2a78d6"/>
-<line x1="519.1" y1="211" x2="630.0" y2="211" stroke="#0b0b0b" stroke-width="2"/>
-<text x="638.0" y="215" font-size="13" fill="#0b0b0b">229 ms</text>
+<path d="M250 202H602.2Q606.2 202 606.2 206.0V216.0Q606.2 220 602.2 220H250Z" fill="#2a78d6"/>
+<line x1="560.6" y1="211" x2="630.0" y2="211" stroke="#0b0b0b" stroke-width="2"/>
+<text x="638.0" y="215" font-size="13" fill="#0b0b0b">287 ms</text>
 </svg>
