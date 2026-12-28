@@ -20,6 +20,9 @@ fn root() -> Result<PathBuf> {
 pub(crate) fn open() -> Result<Venue> {
     Venue::open(&root()?)
 }
+pub(super) fn try_open() -> Result<Venue> {
+    Venue::try_open(&root()?)
+}
 pub(super) fn name(s: &str) -> Result {
     ensure(
         valid(s) && s.len() <= 32 && s == s.to_ascii_lowercase(),

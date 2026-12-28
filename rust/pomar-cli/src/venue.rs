@@ -138,13 +138,17 @@ fn key(kind: &str, id: &str) -> Result<String> {
     Ok(format!("{kind}-{id}"))
 }
 fn lock_root(root: &Path) -> Result<File> {
+    let f = root_file(root)?;
+    f.lock()?;
+    Ok(f)
+}
+fn root_file(root: &Path) -> Result<File> {
     owner::private(root)?;
     owner::venue_path(root)?;
     let f = File::options()
         .read(true)
         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
         .open(root)?;
-    f.lock()?;
     Ok(f)
 }
 impl Venue {
@@ -283,7 +287,15 @@ impl Venue {
         sync(&self.root)
     }
     pub fn open(root: &Path) -> Result<Self> {
-        let lock = lock_root(root)?;
+        Self::locked(root, lock_root(root)?)
+    }
+    /// The venue if nothing holds it now, for a caller that must not wait.
+    pub(crate) fn try_open(root: &Path) -> Result<Self> {
+        let f = root_file(root)?;
+        f.try_lock()?;
+        Self::locked(root, f)
+    }
+    fn locked(root: &Path, lock: File) -> Result<Self> {
         let policy = read(&root.join(POLICY))?;
         ensure(
             ((policy["version"] == 1 && policy.get("rpc_only").is_none_or(|v| v == false))
