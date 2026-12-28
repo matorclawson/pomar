@@ -371,8 +371,31 @@ fn codex_turns(h: &Arc<Hub>, d: &Path, row: &Value) -> Result {
             assert_eq!(end["error"]["message"], "guest turn failed", "{end}");
         }
     }
-    tx.send(Event::Input(Ok(None))).unwrap();
-    client.join().unwrap()?;
+    // Only the daemon's index write fails: the guest completed and the journal
+    // synced, but a restart could not be promised the turn. Last, as it stops
+    // the daemon.
+    h.state.lock().unwrap().blocked.clear();
+    h.test_unsynced_journal.store(false, Ordering::Release);
+    let mut g = guest()?;
+    input(
+        json!({"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{"sessionId":"th","prompt":[{"type":"text","text":"hi"}]}}),
+    );
+    let start = frame(&mut g, MAX)?.unwrap();
+    write_line(
+        g.get_mut(),
+        &json!({"id":start["id"],"result":{"turn":{"id":"u5"}}}),
+    )?;
+    h.test_unsynced_home.store(true, Ordering::Release);
+    write_line(
+        g.get_mut(),
+        &json!({"method":"turn/completed","params":{"threadId":"th","turn":{"id":"u5","status":"completed"}}}),
+    )?;
+    let end = receive();
+    assert_eq!(end["id"], 5, "{end}");
+    assert!(end["error"].is_object() && end.get("result").is_none(), "{end}");
+    assert!(h.stopping.load(Ordering::Acquire));
+    // The bridge cannot confirm a cancel on a stopping daemon, and says so.
+    assert!(client.join().unwrap().is_err());
     Ok(())
 }
 #[test]

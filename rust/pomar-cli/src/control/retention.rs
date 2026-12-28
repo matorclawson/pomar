@@ -114,6 +114,11 @@ impl Store {
             }
         }
     }
+    /// Takes back a turn's record, whose ending could not be written.
+    pub(super) fn withdraw(&mut self, turn: &str) {
+        self.records.retain(|r| r["turn_id"] != turn);
+        self.mark_unknown();
+    }
     pub(super) fn find(&self, p: &Value, now: u64) -> Option<&Value> {
         self.records.iter().find(|r| {
             r["turn_id"] == p["turn"]

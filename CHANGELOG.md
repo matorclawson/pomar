@@ -3,8 +3,10 @@
 ## Unreleased
 
 ### Fixed
+- A turn is no longer reported as completed when the daemon cannot record it durably.
 - Directory shares and scratch paths now refuse Pomar's `ac.zeo` config, state and log directories, as they already refused the legacy ones.
 - `pomar acp-bridge` no longer reports success for a turn the daemon recorded as failed.
+- The formula written by `tools/package-macos.sh --homebrew` runs `pomar` through an exec script, so the CLI finds `pomar-host`, `guestd` and `launch`. Its test checks the CLI version (#260).
 
 ### Added
 - `pomar acp-bridge` translates ACP for Codex seats; not yet qualified with a live guest turn.
@@ -23,9 +25,6 @@
 
 ### Changed
 - Code signing identifiers are `ac.zeo.pomar` for the CLI and `ac.zeo.pomar.pomar-host` for the host (#258, #259). The Keychain probe uses the service `ac.zeo.pomar.key-probe`.
-
-### Fixed
-- The formula written by `tools/package-macos.sh --homebrew` runs `pomar` through an exec script, so the CLI finds `pomar-host`, `guestd` and `launch`. Its test checks the CLI version (#260).
 
 ## v0.1.0-rc.2 · Source preview
 
