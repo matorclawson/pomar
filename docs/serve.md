@@ -256,6 +256,13 @@ snapshot built from the persisted turn record. Its parameters are exactly
 {"method":"turn.incident","params":{"schema":"pomar.incident/v2","venue":"v-0123456789abcdef","seat":"demo","incarnation":"i-example","turn":"t-example"}}
 ```
 
+From the command line, every part of the scope is given explicitly. An
+unavailable incident exits nonzero.
+
+```sh
+pomar turn incident t-example --venue-id v-0123456789abcdef --seat demo --incarnation i-example
+```
+
 This first version reports the start, a terminal outcome when the provider
 (`completed`, `failed`) or the engine (`cancelled`, `timed_out`) established one.
 A cancel that arrives after the provider
