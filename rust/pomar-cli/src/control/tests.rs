@@ -591,6 +591,66 @@ fn a_restart_during_a_turn_leaves_coverage_unknown(h: &Arc<Hub>) -> Result {
     fs::write(&index, durable)?;
     Ok(())
 }
+/// A connection lost while the owner lives says nothing of the machine. Lost
+/// with the owner, leaving the seat uncertain, it records an unconfirmed stop.
+fn machine_loss_is_unconfirmed(h: &Arc<Hub>, d: &Path, row: &Value, lock: &File) -> Result {
+    let dir = d.parent().unwrap();
+    let inc = row["incarnation"].as_str().unwrap();
+    let venue = crate::read(&h.home.parent().unwrap().join("venue.json"))?["venue_id"].clone();
+    File::create_new(dir.join(format!("claimed-{inc}")))?;
+    // A held venue does not stretch the watch: an owner that dies while the
+    // watch could not look, and after it ended, is not reported.
+    persistent::open()?.put(row)?;
+    let venue_held = persistent::open()?;
+    let watched = inc.to_owned();
+    let watch = thread::spawn(move || machine_uncertain("test", &watched));
+    thread::sleep(Duration::from_millis(800));
+    lock.unlock()?;
+    drop(venue_held);
+    assert!(!watch.join().unwrap());
+    assert!(machine_uncertain("test", inc));
+    lock.try_lock().unwrap();
+    // The boundary: an owner that dies after the watch ends goes unrecorded,
+    // and nothing later adds it.
+    persistent::open()?.put(row)?;
+    let (query, peer) = admitted(h)?;
+    drop(peer);
+    let turn = call(h, "turn.wait", query)?;
+    lock.unlock()?;
+    assert!(machine_uncertain("test", inc));
+    let scope = json!({"schema":"pomar.incident/v2","venue":venue,"seat":"test",
+        "incarnation":inc,"turn":turn["turn_id"]});
+    let restarted = hub(h.home.clone());
+    restarted.restore(&seats()?)?;
+    for reader in [h, &restarted] {
+        assert_eq!(reader.incident(&scope)?["cursor"], 1);
+    }
+    lock.try_lock().unwrap();
+    h.state.lock().unwrap().blocked.clear();
+    for (died, kinds) in [(false, vec!["start"]), (true, vec!["start", "unconfirmed"])] {
+        persistent::open()?.put(row)?;
+        let (query, peer) = admitted(h)?;
+        if died {
+            lock.unlock()?;
+        }
+        drop(peer);
+        let turn = call(h, "turn.wait", query)?;
+        assert_eq!(turn["reason"], "peer_eof", "{turn}");
+        assert_eq!(turn["teardown"] == "uncertain", died, "{turn}");
+        let scope = json!({"schema":"pomar.incident/v2","venue":venue,"seat":"test",
+            "incarnation":inc,"turn":turn["turn_id"]});
+        let restarted = hub(h.home.clone());
+        restarted.restore(&seats()?)?;
+        for reader in [h, &restarted] {
+            let seen = reader.incident(&scope)?;
+            let events = seen["events"].as_array().unwrap();
+            assert!(events.iter().map(|e| &e["kind"]).eq(kinds.iter()), "{seen}");
+        }
+        h.state.lock().unwrap().blocked.clear();
+    }
+    assert!(!machine_uncertain("test", "i-another"));
+    Ok(())
+}
 fn restart_in_flight(h: &Arc<Hub>) -> Result {
     let (query, mut peer) = admitted(h)?;
     write_line(peer.get_mut(), &json!({"method":SENTINEL}))?;
@@ -843,6 +903,8 @@ fn control_roundtrip() -> Result {
     h.finish("late","test","i-old","timed_out",(None,None,None),0,Instant::now(),true,None);
     assert_eq!(h.state.lock().unwrap().find("late")?["teardown"],"uncertain");
     assert!(!d.join("stop").exists());
+    h.state.lock().unwrap().blocked.clear();
+    machine_loss_is_unconfirmed(&h, &d, &row, &lock)?;
     h.stopping.store(true, Ordering::Release);
     Ok(())
 }
