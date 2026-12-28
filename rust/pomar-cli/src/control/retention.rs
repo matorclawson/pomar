@@ -18,6 +18,8 @@ pub(super) struct Store {
     /// A turn history from before the store may have dropped an unconfirmed
     /// stop. Those have no age limit, so no passage of time clears this.
     prior_unknown: bool,
+    /// A restart interrupted a turn whose teardown outcome is unknown.
+    restart_unknown: bool,
 }
 
 pub(super) fn now_ms() -> u64 {
@@ -59,6 +61,12 @@ impl Store {
         let prior_unknown = v["prior_unknown"]
             .as_bool()
             .ok_or_else(|| io::Error::other("invalid incident store"))?;
+        let restart_unknown = match v.get("restart_unknown") {
+            None => false,
+            Some(value) => value
+                .as_bool()
+                .ok_or_else(|| io::Error::other("invalid incident store"))?,
+        };
         ensure(
             records.len() <= COUNT && records.iter().map(size).sum::<usize>() <= BYTES,
             "invalid incident store",
@@ -67,6 +75,7 @@ impl Store {
             records,
             lost_until_ms,
             prior_unknown,
+            restart_unknown,
         })
     }
     /// The store for an index written before there was one. It does not say
@@ -84,11 +93,15 @@ impl Store {
             lost_until_ms: now.saturating_add(AGE_MS),
             // One short of the limit: a failed admission takes its turn back.
             prior_unknown: history.len() >= HISTORY - 1,
+            restart_unknown: false,
         }
     }
     pub(super) fn snapshot(&self) -> Value {
         json!({"records":self.records,"lost_until_ms":self.lost_until_ms,
-            "prior_unknown":self.prior_unknown})
+            "prior_unknown":self.prior_unknown,"restart_unknown":self.restart_unknown})
+    }
+    pub(super) fn mark_restart_unknown(&mut self) {
+        self.restart_unknown = true;
     }
     /// Retains an ended turn's facts, and any unconfirmed stop. Without facts
     /// such a record reads as unavailable.
@@ -126,7 +139,7 @@ impl Store {
     }
     /// Whether a record that retention should still hold may be missing.
     pub(super) fn incomplete(&self, now: u64) -> bool {
-        self.prior_unknown || now < self.lost_until_ms
+        self.prior_unknown || self.restart_unknown || now < self.lost_until_ms
     }
 }
 
@@ -141,6 +154,17 @@ fn scope(id: usize) -> Value {
     json!({"turn":format!("t-{id}"),"seat":"s","incarnation":"i-a"})
 }
 
+#[test]
+fn restart_unknown_survives_reload_and_time() -> Result {
+    let mut old = Store::default().snapshot();
+    old.as_object_mut().unwrap().remove("restart_unknown");
+    let mut store = Store::load(&old)?;
+    assert!(!store.incomplete(0));
+    store.mark_restart_unknown();
+    let restored = Store::load(&store.snapshot())?;
+    assert!(restored.incomplete(u64::MAX));
+    Ok(())
+}
 #[test]
 fn pressure_drops_the_oldest_confirmed_record_and_says_so() -> Result {
     let mut store = Store::default();

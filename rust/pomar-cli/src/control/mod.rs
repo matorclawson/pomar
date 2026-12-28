@@ -234,8 +234,10 @@ impl Hub {
                 s.turns.len() <= HISTORY && s.events.len() <= MAX_EVENTS,
                 "invalid history",
             )?;
+            let mut interrupted = false;
             for i in 0..s.turns.len() {
                 if active(&s.turns[i]) {
+                    interrupted = true;
                     let t = &mut s.turns[i];
                     // A torn tail is never replayed as a frame.
                     // Its journal may hold an ending the daemon died before
@@ -258,6 +260,9 @@ impl Hub {
             match doc.get("incidents") {
                 Some(store) => s.incidents = retention::Store::load(store)?,
                 None => s.incidents = retention::Store::migrate(&s.turns, retention::now_ms()),
+            }
+            if interrupted {
+                s.incidents.mark_restart_unknown();
             }
         }
         s.blocked.retain(|name, inc| {

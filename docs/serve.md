@@ -281,3 +281,6 @@ turns ended. Only its `unconfirmed` stops are carried over, and coverage reads
 `incomplete` for the first 30 days. If its turn history was full, it may have
 dropped an unconfirmed stop: coverage then stays `incomplete`, and nothing clears
 it yet.
+If a daemon restart interrupts a turn, its teardown outcome is unknown and
+coverage stays `incomplete` across subsequent restarts; no command clears this
+marker yet.

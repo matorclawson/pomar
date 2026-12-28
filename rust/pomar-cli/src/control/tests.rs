@@ -574,6 +574,10 @@ fn restart_in_flight(h: &Arc<Hub>) -> Result {
     let restarted = hub(h.home.clone());
     restarted.restore(&seats()?)?;
     assert_failed(&restarted, &query, "daemon_restart", 3)?;
+    assert_eq!(call(&restarted, "daemon.status", json!({}))?["incident_coverage"], "incomplete");
+    let again = hub(h.home.clone());
+    again.restore(&seats()?)?;
+    assert_eq!(call(&again, "daemon.status", json!({}))?["incident_coverage"], "incomplete");
     // The first daemon's worker still owns the writer.
     assert_eq!(refusal(&restarted)?, "ERR_SEAT_BUSY");
     drop(peer);
