@@ -263,6 +263,9 @@ unavailable incident exits nonzero.
 pomar turn incident t-example --venue-id v-0123456789abcdef --seat demo --incarnation i-example
 ```
 
+The MCP tool `pomar_turn_incident` takes `turn`, `venue_id`, `seat` and
+`incarnation` and reads the same daemon through `POMAR_VENUE`.
+
 This first version reports the start, a terminal outcome when the provider
 (`completed`, `failed`) or the engine (`cancelled`, `timed_out`) established one.
 A cancel that arrives after the provider
