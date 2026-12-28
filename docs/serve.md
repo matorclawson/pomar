@@ -276,6 +276,8 @@ of them and 1 MiB, for 30 days. The oldest goes first. A record with an
 leave no room for another, `turn.start` answers `incident retention limit`.
 When count or size removes a record before its 30 days, `daemon.status` reports
 `incident_coverage` as `incomplete` until that record would have expired.
+A turn that a daemon restart interrupts has no record, and how its stop went is
+unknown: coverage then stays `incomplete`, and nothing clears it yet.
 A control index written before these records existed does not say when its
 turns ended. Only its `unconfirmed` stops are carried over, and coverage reads
 `incomplete` for the first 30 days. If its turn history was full, it may have

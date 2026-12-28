@@ -565,6 +565,32 @@ fn incident_outlives_the_turn_history(h: &Arc<Hub>) -> Result {
     );
     Ok(())
 }
+fn a_restart_during_a_turn_leaves_coverage_unknown(h: &Arc<Hub>) -> Result {
+    let index = h.home.join("index");
+    let durable = fs::read(&index)?;
+    let coverage = |h: &Arc<Hub>| -> Result<Value> {
+        h.restore(&seats()?)?;
+        Ok(call(h, "daemon.status", json!({}))?["incident_coverage"].take())
+    };
+    let one = hub(h.home.clone());
+    one.persist(&State::default())?;
+    assert_eq!(coverage(&hub(h.home.clone()))?, "complete");
+    let mut s = State::default();
+    s.turns.push_back(json!({"turn_id":"cut","seat":"cut","incarnation":"i-1","key_hash":null,"status":"running","seq":0,"incident":["start"]}));
+    one.persist(&s)?;
+    assert_eq!(coverage(&hub(h.home.clone()))?, "incomplete");
+    // It stays so once the turn has left the history.
+    let later = hub(h.home.clone());
+    later.restore(&seats()?)?;
+    {
+        let mut s = later.state.lock().unwrap();
+        s.turns.clear();
+        later.persist(&s)?;
+    }
+    assert_eq!(coverage(&hub(h.home.clone()))?, "incomplete");
+    fs::write(&index, durable)?;
+    Ok(())
+}
 fn restart_in_flight(h: &Arc<Hub>) -> Result {
     let (query, mut peer) = admitted(h)?;
     write_line(peer.get_mut(), &json!({"method":SENTINEL}))?;
@@ -722,6 +748,7 @@ fn control_roundtrip() -> Result {
     incident_outlives_a_restart(&h)?;
     incident_keeps_the_first_durable_fact(&h)?;
     incident_outlives_the_turn_history(&h)?;
+    a_restart_during_a_turn_leaves_coverage_unknown(&h)?;
     failed_exchanges(&h)?;
     restart_in_flight(&h)?;
     let (a, _peer) = UnixStream::pair()?;
