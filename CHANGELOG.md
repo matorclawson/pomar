@@ -4,6 +4,7 @@
 
 ### Fixed
 - A turn is no longer reported as completed when the daemon cannot record it durably.
+- Directory shares and scratch paths now refuse Pomar's `ac.zeo` config, state and log directories, as they already refused the legacy ones.
 - `pomar acp-bridge` no longer reports success for a turn the daemon recorded as failed.
 - The formula written by `tools/package-macos.sh --homebrew` runs `pomar` through an exec script, so the CLI finds `pomar-host`, `guestd` and `launch`. Its test checks the CLI version (#260).
 
