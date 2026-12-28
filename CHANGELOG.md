@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixed
+- `pomar acp-bridge` no longer reports success for a turn the daemon recorded as failed.
+
 ### Added
 - `pomar acp-bridge` translates ACP for Codex seats; not yet qualified with a live guest turn.
 - A turn that loses its connection while its machine becomes uncertain records an `unconfirmed` stop.

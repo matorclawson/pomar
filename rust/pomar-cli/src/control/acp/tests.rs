@@ -228,33 +228,63 @@ fn codex_turns(h: &Arc<Hub>, d: &Path, row: &Value) -> Result {
         });
         Ok(a)
     });
-    let mut bridge = Bridge {
-        opts: Options {
-            seat: "test".into(),
-            dirty: true,
-            timeout: Some(4500),
-            ..Default::default()
-        },
-        dial,
-        inc: None,
-        checked: false,
-        unconfirmed: false,
-        adapter: None,
+    let open = || {
+        let dial = dial.clone();
+        let mut bridge = Bridge {
+            opts: Options {
+                seat: "test".into(),
+                dirty: true,
+                timeout: Some(4500),
+                ..Default::default()
+            },
+            dial,
+            inc: None,
+            checked: false,
+            unconfirmed: false,
+            adapter: None,
+        };
+        let (tx, rx) = mpsc::sync_channel(8);
+        let (out, read) = mpsc::channel();
+        let send = tx.clone();
+        let client = thread::spawn(move || {
+            bridge.run(rx, send, &mut |v| out.send(v.clone()).map_err(|_| bad()))
+        });
+        (tx, read, client)
     };
-    let (tx, rx) = mpsc::sync_channel(8);
-    let (out, read) = mpsc::channel();
-    let send = tx.clone();
-    let client = thread::spawn(move || {
-        bridge.run(rx, send, &mut |v| out.send(v.clone()).map_err(|_| bad()))
-    });
-    let input = |v| tx.send(Event::Input(Ok(Some(v)))).unwrap();
-    let receive = || read.recv_timeout(Duration::from_secs(6)).unwrap();
     let guest = || -> Result<BufReader<UnixStream>> {
         let (a, b) = UnixStream::pair()?;
         b.set_read_timeout(Some(Duration::from_secs(4)))?;
         *h.test_rpc.lock().unwrap() = Some(a);
         Ok(BufReader::new(b))
     };
+    // A thread the guest started but the daemon could not record is no session,
+    // and the seat takes nothing more.
+    let (tx, read, client) = open();
+    let new = json!({"jsonrpc":"2.0","id":1,"method":"session/new","params":{"mcpServers":[]}});
+    h.test_unsynced_journal.store(true, Ordering::Release);
+    let mut g = guest()?;
+    tx.send(Event::Input(Ok(Some(new.clone())))).unwrap();
+    for _ in 0..2 {
+        frame(&mut g, MAX)?.unwrap();
+    }
+    let start = frame(&mut g, MAX)?.unwrap();
+    write_line(
+        g.get_mut(),
+        &json!({"id":start["id"],"result":{"thread":{"id":"unrecorded"}}}),
+    )?;
+    let end = read.recv_timeout(Duration::from_secs(6)).unwrap();
+    assert_eq!(end["error"]["message"], UNRECORDED, "{end}");
+    tx.send(Event::Input(Ok(Some(new)))).unwrap();
+    let end = read.recv_timeout(Duration::from_secs(6)).unwrap();
+    assert_eq!(end["error"]["message"], RESTART, "{end}");
+    tx.send(Event::Input(Ok(None))).unwrap();
+    client.join().unwrap()?;
+    h.test_unsynced_journal.store(false, Ordering::Release);
+    h.state.lock().unwrap().blocked.clear();
+
+    let (tx, read, client) = open();
+    let input = |v| tx.send(Event::Input(Ok(Some(v)))).unwrap();
+    let receive = || read.recv_timeout(Duration::from_secs(6)).unwrap();
     input(json!({"jsonrpc":"2.0","id":0,"method":"initialize"}));
     let hi = receive();
     assert_eq!(hi["result"]["protocolVersion"], 1, "{hi}");
@@ -281,7 +311,12 @@ fn codex_turns(h: &Arc<Hub>, d: &Path, row: &Value) -> Result {
     )?;
     assert_eq!(receive()["result"]["sessionId"], "th");
 
-    for (id, status) in [(2, "completed"), (3, "failed")] {
+    for (id, status, synced) in [
+        (2, "completed", true),
+        (3, "failed", true),
+        (4, "completed", false),
+    ] {
+        h.test_unsynced_journal.store(!synced, Ordering::Release);
         let mut g = guest()?;
         input(
             json!({"jsonrpc":"2.0","id":id,"method":"session/prompt","params":{"sessionId":"th","prompt":[{"type":"text","text":"hi"}]}}),
@@ -327,7 +362,10 @@ fn codex_turns(h: &Arc<Hub>, d: &Path, row: &Value) -> Result {
         )?;
         let end = receive();
         assert_eq!(end["id"], id, "{end}");
-        if status == "completed" {
+        if !synced {
+            // The guest said it completed; the daemon could not record that.
+            assert_eq!(end["error"]["message"], UNRECORDED, "{end}");
+        } else if status == "completed" {
             assert_eq!(end["result"]["stopReason"], "end_turn", "{end}");
         } else {
             assert_eq!(end["error"]["message"], "guest turn failed", "{end}");
