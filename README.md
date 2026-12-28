@@ -135,6 +135,7 @@ Start `pomar mcp` with a private POMAR_VENUE. Use trusted, same-owner clients on
 | Seats | seat_create, seat_up, seat_status, seat_stop, seat_rm, seat_rotate_cred, seat_switch, seat_diff |
 | Sessions | session_state, session_send, rpc_call |
 | CI | ci_run, ci_wait, ci_result |
+| Turns | turn_incident |
 
 The server reuses the Rust CLI command boundary through local subprocesses. No Python runtime is required for the server. The SDK supplies an optional MCP client. Use tools/list for typed schemas. session_send requires name, data, incarnation, expect_epoch and expect_seq, with optional paste. seat_diff returns a base64 patch. Direct vendor streams still use session rpc. Never expose snapshots or patches publicly. Credential imports default to disabled in MCP. To authorize a specific environment field, set POMAR_MCP_AUTH_KEYS to a comma-separated list of vendor-approved names and pass one name in env. For a private directory, set POMAR_MCP_AUTH_DIR to the exact canonical import directory and supply it in dir. Never send secret values in tool arguments.
 

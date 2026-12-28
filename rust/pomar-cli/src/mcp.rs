@@ -66,6 +66,11 @@ fn specs() -> Vec<Value> {
         ("ci_recover", "Reconcile an uncertain dead attempt owner", "id"),
         ("ci_wait", "Wait for an attempt to finish", "id"),
         ("ci_result", "Read the signed result", "id"),
+        (
+            "turn_incident",
+            "Read an ended turn's incident history from the daemon",
+            "turn venue_id seat incarnation",
+        ),
     ];
     definitions.into_iter().map(|(name,desc,fields)|{
  let mut props=json!({});let mut required=vec![];
@@ -120,6 +125,20 @@ fn validate(name: &str, a: &Value) -> Result {
         )?
     }
     Ok(())
+}
+fn incident_args(a: &Value) -> [&str; 9] {
+    let s = |key: &str| a[key].as_str().unwrap_or_default();
+    [
+        "turn",
+        "incident",
+        s("turn"),
+        "--venue-id",
+        s("venue_id"),
+        "--seat",
+        s("seat"),
+        "--incarnation",
+        s("incarnation"),
+    ]
 }
 fn call(name: &str, a: &Value) -> Result<Value> {
     validate(name, a)?;
@@ -219,6 +238,10 @@ fn call(name: &str, a: &Value) -> Result<Value> {
         }
         "ci_result" => {
             cmd.args(["attempt", "result", id]);
+        }
+        // The daemon's own method, through the CLI: the caller names the whole scope.
+        "turn_incident" => {
+            cmd.args(incident_args(a));
         }
         _ => {
             let (group, op) = tool.split_once('_').unwrap();
@@ -374,7 +397,7 @@ pub fn serve() -> Result {
 }
 #[test]
 fn schema() {
-    assert_eq!(specs().len(), 20);
+    assert_eq!(specs().len(), 21);
     assert!(validate("pomar_session_send", &json!({"name":"demo","data":"y"})).is_err());
     assert!(validate(
         "pomar_cred_put",
@@ -382,4 +405,19 @@ fn schema() {
     )
     .is_err());
     assert_eq!(base64(b"abcde"), "YWJjZGU=");
+}
+
+#[test]
+fn turn_incident_needs_and_forwards_the_whole_scope() {
+    let a = json!({"turn":"t-1","venue_id":"v-1","seat":"demo","incarnation":"i-1"});
+    assert!(validate("pomar_turn_incident", &a).is_ok());
+    for key in ["turn", "venue_id", "seat", "incarnation"] {
+        let mut partial = a.clone();
+        partial.as_object_mut().unwrap().remove(key);
+        assert!(validate("pomar_turn_incident", &partial).is_err(), "{key}");
+    }
+    assert_eq!(
+        incident_args(&a).join(" "),
+        "turn incident t-1 --venue-id v-1 --seat demo --incarnation i-1"
+    );
 }
