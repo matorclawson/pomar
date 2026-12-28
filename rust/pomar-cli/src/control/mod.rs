@@ -100,20 +100,23 @@ fn settle(
 /// Whether this incarnation is found uncertain: its owner gone without saying
 /// the machine stopped. A stopped, replaced or unreadable seat, or one still
 /// running when the watch ends, shows nothing of the kind. Nor does anything
-/// seen after it ends, so the watch never waits for a held venue.
-fn machine_uncertain(name: &str, inc: &str) -> bool {
+/// seen after it ends, so the watch never waits for a held venue. None when it
+/// could not read the seat even once: then nothing is known either way.
+fn machine_uncertain(name: &str, inc: &str) -> Option<bool> {
     let start = Instant::now();
+    let mut looked = false;
     loop {
         let seen = persistent::try_open().and_then(|v| persistent::current(&v, name));
         if start.elapsed() >= LOSS_WATCH {
-            return false;
+            return looked.then_some(false);
         }
         if let Ok((_, row)) = seen {
+            looked = true;
             if row["incarnation"] != inc || row["phase"] == "stopped" {
-                return false;
+                return Some(false);
             }
             if row["phase"] == "uncertain" {
-                return true;
+                return Some(true);
             }
         }
         thread::sleep(Duration::from_millis(100));
@@ -723,9 +726,14 @@ impl Hub {
             drop(s);
             let uncertain = machine_uncertain(name, inc);
             s = self.state.lock().unwrap();
-            if uncertain {
-                outcome = Some("uncertain");
-                s.event("seat.uncertain", name, &json!(inc), &json!(id));
+            match uncertain {
+                Some(true) => {
+                    outcome = Some("uncertain");
+                    s.event("seat.uncertain", name, &json!(inc), &json!(id));
+                }
+                Some(false) => (),
+                // Never saw the seat, so an unconfirmed stop may be missing.
+                None => s.incidents.mark_unknown(),
             }
         }
         let t = s.turns.iter_mut().find(|t| t["turn_id"] == id).unwrap();

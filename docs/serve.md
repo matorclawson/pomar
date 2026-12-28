@@ -282,8 +282,10 @@ and `unconfirmed` for a stop the daemon could not confirm, or for a machine
 found uncertain while the turn that lost its connection still held the seat.
 That says the two coincided, not that one caused the other; such a turn takes up
 to five seconds more to finish. A machine found uncertain
-only after that is not recorded, and coverage does not say so. The same holds
-if another command holds the venue for the whole of those five seconds. Saved inbound frames are compacted to
+only after that is not recorded, and coverage does not say so. If another
+command holds the venue for the whole of those five seconds, the daemon cannot
+look at the machine: nothing is recorded for it and `incident_coverage` becomes
+`incomplete` and stays so. Saved inbound frames are compacted to
 the newest, under its own frame number, and are read when the turn ends. A
 running turn, or one a daemon restart interrupted, is `unavailable`. A `clean` stop is reported when a turn's own teardown asked for the stop and the
 host's receipt names that request, which needs a host built from this source. It

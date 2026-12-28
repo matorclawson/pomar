@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- `incident_coverage` reads `incomplete` when a turn lost its connection and the daemon could not look at its machine because the venue was held.
 - A turn is no longer reported as completed when the daemon cannot record it durably.
 - `pomar acp-bridge` no longer reports success for a turn the daemon recorded as failed.
 - The formula written by `tools/package-macos.sh --homebrew` runs `pomar` through an exec script, so the CLI finds `pomar-host`, `guestd` and `launch`. Its test checks the CLI version (#260).
