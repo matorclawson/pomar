@@ -480,3 +480,27 @@ private func refreshGuest(oldIgnore: String = "", newTracks: String = "") throws
     o.refreshLanded = String(repeating: "e", count: 64)
     #expect(!AgentEnvironment.validVM(o, trial: false))
 }
+
+@Test func onlyAPlainStopFileWithContentNamesARequest() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("stop-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let stop = directory.appendingPathComponent("stop")
+    #expect(AgentEnvironment.stopRequest(directory.path) == nil)
+    for (content, named) in [("", nil), ("{\"turn\":\"t-1\"}", "{\"turn\":\"t-1\"}"),
+                             (String(repeating: "x", count: 1025), nil)] as [(String, String?)] {
+        try Data(content.utf8).write(to: stop)
+        #expect(AgentEnvironment.stopRequest(directory.path) == named)
+    }
+    try FileManager.default.removeItem(at: stop)
+    let other = directory.appendingPathComponent("other")
+    try Data("x".utf8).write(to: other)
+    try FileManager.default.createSymbolicLink(at: stop, withDestinationURL: other)
+    #expect(AgentEnvironment.stopRequest(directory.path) == nil)
+    var options = agentOptions()
+    options.directory = directory.path
+    AgentEnvironment.status(options, "stopped", stopped: true, stopRequest: "x")
+    let receipt = try Data(contentsOf: directory.appendingPathComponent("vm-status-actor-one.json"))
+    let values = try JSONSerialization.jsonObject(with: receipt) as? [String: String]
+    #expect(values?["stop_request"] == "x" && values?["phase"] == "stopped")
+}

@@ -730,6 +730,7 @@ fn control_roundtrip() -> Result {
     let query = json!({"turn_id":second["turn_id"]});
     let mut cancelling = request(&h, "turn.cancel", query.clone())?;
     let mut pending = query;
+    let mut first = String::new();
     for i in 0..3 {
         if i > 0 {
             fs::remove_file(d.join("stop"))?;
@@ -758,6 +759,23 @@ fn control_roundtrip() -> Result {
             assert_eq!(call(&h, "turn.status",pending.clone())?["status"],"running");
             assert_eq!(call(&h,"seat.stop",json!({"name":"test"}))?["error"],"ERR_SEAT_BUSY");
         }
+        // The first stop is answered by a receipt naming its own request, the
+        // second by one naming the first turn's.
+        let asked = fs::read_to_string(d.join("stop"))?;
+        if i == 0 {
+            let named: Value = serde_json::from_str(&asked)?;
+            assert_eq!(named["turn"], pending["turn_id"]);
+            assert_eq!(named["incarnation"], inc);
+            first = asked;
+        }
+        if i < 2 {
+            let mut receipt = st.clone();
+            receipt["phase"] = json!("stopped");
+            receipt["vm_stopped"] = json!("true");
+            receipt["stop_request"] = json!(first);
+            fs::remove_file(d.join(format!("vm-status-{inc}.json")))?;
+            save(&d.join(format!("vm-status-{inc}.json")), &receipt)?;
+        }
         let mut stopped = row.clone();
         stopped["phase"] = json!("stopped");
         stopped["clean"] = json!(true);
@@ -767,6 +785,15 @@ fn control_roundtrip() -> Result {
             assert_eq!(result["teardown"],"stopped");
             assert_eq!(result["status"], if i==0 {"cancelled"} else {"timed_out"});
             if i==0 {assert_eq!(next(&mut cancelling)?["status"],"cancelled");}
+            let venue = crate::read(&h.home.parent().unwrap().join("venue.json"))?["venue_id"].clone();
+            let seen = call(&h, "turn.incident", json!({"schema":"pomar.incident/v2","venue":venue,
+                "seat":"test","incarnation":inc,"turn":pending["turn_id"]}))?;
+            let kinds: Vec<_> = seen["events"].as_array().unwrap().iter().map(|e| &e["kind"]).collect();
+            let ended = if i == 0 { "cancelled" } else { "timed_out" };
+            let expected: &[&str] = if i == 0 { &["start", "clean", ended] } else { &["start", ended] };
+            assert_eq!(kinds, expected, "{seen}");
+            fs::remove_file(d.join(format!("vm-status-{inc}.json")))?;
+            save(&d.join(format!("vm-status-{inc}.json")), &st)?;
 
             "seat.stopped"
         } else {
