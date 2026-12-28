@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Fixed
-- `incident_coverage` reads `incomplete` when a turn lost its connection and the daemon could not look at its machine because the venue was held.
+- `incident_coverage` reads `incomplete` when a turn lost its connection and the daemon could not look at its machine, at all or at the end of its watch, because the venue was held.
 - A turn is no longer reported as completed when the daemon cannot record it durably.
 - Directory shares and scratch paths now refuse Pomar's `ac.zeo` config, state and log directories, as they already refused the legacy ones.
 - `pomar acp-bridge` no longer reports success for a turn the daemon recorded as failed.

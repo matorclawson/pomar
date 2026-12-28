@@ -16,7 +16,7 @@ pub(super) struct Store {
     /// Until then, a record the age limit would still hold is missing.
     lost_until_ms: u64,
     /// An unconfirmed stop may be missing: a daemon restart interrupted a turn,
-    /// a lost connection's watch never read the seat, or a history from before
+    /// a lost connection's watch could not read the seat, or a history from before
     /// the store was full. Unconfirmed stops have no
     /// age limit, so no passage of time clears this.
     prior_unknown: bool,

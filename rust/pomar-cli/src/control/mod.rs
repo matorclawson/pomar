@@ -29,6 +29,10 @@ const MAX_EVENTS: usize = 256;
 /// machine died takes a moment to exit, and only then does the seat say so.
 const LOSS_WATCH: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 5000 });
 
+/// A watch that ends unable to read the seat for this long does not know how
+/// the machine fared. A shorter hold of the venue at the end is not counted.
+const BLIND_END: Duration = Duration::from_millis(if cfg!(test) { 60 } else { 1000 });
+
 #[derive(Default)]
 struct State {
     turns: VecDeque<Value>,
@@ -101,17 +105,24 @@ fn settle(
 /// the machine stopped. A stopped, replaced or unreadable seat, or one still
 /// running when the watch ends, shows nothing of the kind. Nor does anything
 /// seen after it ends, so the watch never waits for a held venue. None when it
-/// could not read the seat even once: then nothing is known either way.
+/// never read the seat, or could not for the last part of the watch: then
+/// nothing is known either way.
 fn machine_uncertain(name: &str, inc: &str) -> Option<bool> {
     let start = Instant::now();
     let mut looked = false;
+    let mut blind: Option<Instant> = None;
     loop {
         let seen = persistent::try_open().and_then(|v| persistent::current(&v, name));
         if start.elapsed() >= LOSS_WATCH {
-            return looked.then_some(false);
+            let blind = blind.is_some_and(|since| since.elapsed() >= BLIND_END);
+            return (looked && !blind).then_some(false);
+        }
+        if seen.is_err() {
+            blind.get_or_insert_with(Instant::now);
         }
         if let Ok((_, row)) = seen {
             looked = true;
+            blind = None;
             if row["incarnation"] != inc || row["phase"] == "stopped" {
                 return Some(false);
             }
@@ -764,7 +775,7 @@ impl Hub {
                     s.event("seat.uncertain", name, &json!(inc), &json!(id));
                 }
                 Some(false) => (),
-                // Never saw the seat, so an unconfirmed stop may be missing.
+                // Could not see the seat, so an unconfirmed stop may be missing.
                 None => s.incidents.mark_unknown(),
             }
         }
