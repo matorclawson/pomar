@@ -40,9 +40,51 @@ pub(super) fn frames(journal: &[u8]) -> Result<Option<Value>> {
     Ok((count > 0).then(|| json!({"count":count,"frame":last})))
 }
 
+/// Asks the owner to stop an incarnation in the name of one turn, by publishing
+/// the stop file whole and synced. False when a stop was already asked for: that
+/// request is not this turn's.
+pub(super) fn request_stop(d: &Path, binding: &str) -> Result<bool> {
+    let pending = d.join(persistent::random("stop-request")?);
+    let published = (|| -> Result<bool> {
+        let mut f = File::options()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(&pending)?;
+        f.write_all(binding.as_bytes())?;
+        f.sync_all()?;
+        match fs::hard_link(&pending, d.join("stop")) {
+            Ok(()) => File::open(d)?.sync_all().map(|()| true),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(false),
+            Err(e) => Err(e),
+        }
+    })();
+    let _ = fs::remove_file(pending);
+    published
+}
+
+/// Whether the host says it stopped this incarnation, cleanly, because of the
+/// request `binding` names. A host that stopped for any other reason, or failed
+/// to, names no request. A receipt is visible before it is durable, so it is
+/// believed only once this reader has synced it and its directory.
+pub(super) fn stopped_for(
+    d: &Path,
+    row: &Value,
+    binding: &str,
+    sync: impl Fn(&Path) -> Result,
+) -> bool {
+    let Ok(inc) = field(row, "incarnation") else {
+        return false;
+    };
+    sync(&d.join(format!("vm-status-{inc}.json"))).is_ok()
+        && sync(d).is_ok()
+        && persistent::status(d, row).is_ok_and(|s| {
+            s["phase"] == "stopped" && s["vm_stopped"] == "true" && s["stop_request"] == binding
+        })
+}
+
 /// The snapshot of turn `t` in `venue`: its stored facts, numbered. Nothing
-/// records when one was observed or whether a confirmed stop was clean, so
-/// neither is claimed.
+/// records when one was observed, so no time is claimed.
 pub(super) fn project(venue: &str, t: &Value) -> Result<Value> {
     let facts = t[FACTS]
         .as_array()
@@ -115,4 +157,40 @@ fn saved_inbound_frames_are_compacted_under_their_numbers() -> Result {
     assert!(frames(b"{\"seq\":1,\"direction\":\"out\"}\n")?.is_none());
     assert!(frames(b"not json\n").is_err());
     Ok(())
+}
+
+#[test]
+fn a_stop_already_asked_for_is_not_this_turns() -> Result {
+    let d = env::temp_dir()
+        .canonicalize()?
+        .join(persistent::random("stop")?);
+    owner::mkdir(&d)?;
+    assert!(request_stop(&d, "mine")?);
+    assert_eq!(fs::read_to_string(d.join("stop"))?, "mine");
+    assert!(!request_stop(&d, "later")?);
+    assert_eq!(fs::read_to_string(d.join("stop"))?, "mine");
+    assert_eq!(d.read_dir()?.count(), 1);
+    fs::remove_dir_all(d)
+}
+#[test]
+fn a_receipt_is_believed_only_once_it_is_synced() -> Result {
+    let d = env::temp_dir()
+        .canonicalize()?
+        .join(persistent::random("receipt")?);
+    owner::mkdir(&d)?;
+    let row = json!({"session":"s-1","environment":"e-1","incarnation":"i-1"});
+    let mut receipt = row.clone();
+    receipt["phase"] = json!("stopped");
+    receipt["vm_stopped"] = json!("true");
+    receipt["stop_request"] = json!("mine");
+    let path = d.join("vm-status-i-1.json");
+    save(&path, &receipt)?;
+    let sync = |p: &Path| File::open(p)?.sync_all();
+    assert!(stopped_for(&d, &row, "mine", sync));
+    assert!(!stopped_for(&d, &row, "another", sync));
+    for failing in [&path, &d] {
+        let fails = |p: &Path| ensure(p != failing.as_path(), "sync");
+        assert!(!stopped_for(&d, &row, "mine", fails));
+    }
+    fs::remove_dir_all(d)
 }

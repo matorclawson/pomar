@@ -276,6 +276,11 @@ impl Hub {
         }
         self.persist(&s)
     }
+    fn venue_id(&self) -> Option<String> {
+        let root = self.home.parent()?;
+        let policy = crate::read(&root.join("venue.json")).ok()?;
+        policy["venue_id"].as_str().map(str::to_owned)
+    }
     /// Answers from the persisted record alone: no wake, no provider call and
     /// no write. Every part of the scope must match it.
     fn incident(&self, p: &Value) -> Result<Value> {
@@ -285,10 +290,8 @@ impl Hub {
                 && p["schema"] == "pomar.incident/v2",
             "unavailable",
         )?;
-        let root = self.home.parent().ok_or_else(unavailable)?;
-        let policy = crate::read(&root.join("venue.json"))?;
-        let venue = policy["venue_id"].as_str().ok_or_else(unavailable)?;
-        ensure(p["venue"] == venue, "unavailable")?;
+        let venue = self.venue_id().ok_or_else(unavailable)?;
+        ensure(p["venue"] == venue.as_str(), "unavailable")?;
         let s = self.state.lock().unwrap();
         // A daemon that failed to persist may hold facts no restart will have.
         // The flag is raised under this lock, so read it under it too.
@@ -299,7 +302,7 @@ impl Hub {
             .incidents
             .find(p, retention::now_ms())
             .ok_or_else(unavailable)?;
-        incident::project(venue, record)
+        incident::project(&venue, record)
     }
     fn decorate(&self, mut row: Value) -> Value {
         let s = self.state.lock().unwrap();
@@ -653,19 +656,35 @@ impl Hub {
         // The turn remains active and owns busy until its specific VM stops.
         // Do not hold either the hub or venue lock across the owner's wait.
         let mut outcome = None;
+        // Only a stop the host ties to this turn is known to be clean. Nothing
+        // shows that a failed one was this turn's doing, so none reads dirty.
+        let mut clean = false;
         if teardown {
             drop(s);
-            let stopped = (|| -> Result {
+            let stopped = (|| -> Result<bool> {
                 let (dir, row) = persistent::current(&persistent::open()?, name)?;
                 ensure(row["incarnation"] == inc, "stale incarnation")?;
-                if row["phase"] != "stopped" {
-                    let d = persistent::runtime(&dir, &row)?;
-                    persistent::stop(name, &row, &d)?;
+                if row["phase"] == "stopped" {
+                    return Ok(false);
                 }
-                Ok(())
+                let d = persistent::runtime(&dir, &row)?;
+                // Without an identified venue there is no turn to name.
+                let binding = self.venue_id().map(|venue| {
+                    json!({"venue":venue,"seat":name,"incarnation":inc,"turn":id}).to_string()
+                });
+                let asked = binding
+                    .as_ref()
+                    .is_some_and(|b| incident::request_stop(&d, b).unwrap_or(false));
+                let after = persistent::stop(name, &row, &d)?;
+                Ok(asked
+                    && after["clean"] == true
+                    && binding.is_some_and(|b| {
+                        incident::stopped_for(&d, &row, &b, |p| File::open(p)?.sync_all())
+                    }))
             })();
             s = self.state.lock().unwrap();
-            if stopped.is_ok() {
+            if let Ok(known) = stopped {
+                clean = known;
                 s.blocked.remove(name);
                 outcome = Some("stopped");
                 s.event("seat.stopped", name, &json!(inc), &json!(id));
@@ -695,10 +714,14 @@ impl Hub {
         // Facts are appended once, in the order observed. The provider's ending
         // came before any teardown; the engine's comes after its own.
         if let Some(facts) = t.get_mut(incident::FACTS).and_then(Value::as_array_mut) {
-            let unconfirmed = (outcome == Some("uncertain")).then_some("unconfirmed");
+            let machine = if outcome == Some("uncertain") {
+                Some("unconfirmed")
+            } else {
+                clean.then_some("clean")
+            };
             let observed = match provider {
-                Some(end) => [Some(end), unconfirmed],
-                None => [unconfirmed, incident::terminal(status, reason, bound)],
+                Some(end) => [Some(end), machine],
+                None => [machine, incident::terminal(status, reason, bound)],
             };
             facts.extend(frames.ok().flatten());
             facts.extend(observed.into_iter().flatten().map(|k| json!(k)));

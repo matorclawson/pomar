@@ -197,12 +197,28 @@ public enum AgentEnvironment {
         }
     }
 
-    static func status(_ o: Options, _ phase: String, stopped: Bool = false, error: String = "") {
-        let values: [String: String] = ["environment": o.environment, "session": o.session, "incarnation": o.incarnation,
+    static func status(_ o: Options, _ phase: String, stopped: Bool = false, error: String = "",
+                       stopRequest: String? = nil) {
+        var values: [String: String] = ["environment": o.environment, "session": o.session, "incarnation": o.incarnation,
             "phase": phase, "vm_stopped": stopped ? "true" : "false", "error": error, "pid": String(getpid())]
+        values["stop_request"] = stopRequest
         guard let data = try? JSONSerialization.data(withJSONObject: values, options: [.sortedKeys]) else { return }
         // Never replace a predecessor's legacy uncertain receipt.
+        // Its reader syncs it before believing a request it names.
         try? data.write(to: URL(fileURLWithPath: o.directory + "/vm-status-" + o.incarnation + ".json"), options: [.atomic])
+    }
+
+    /// What the stop file asks in whose name. A bare stop file names nobody.
+    static func stopRequest(_ directory: String) -> String? {
+        let fd = open(directory + "/stop", O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid(),
+              info.st_size > 0, info.st_size <= 1024 else { return nil }
+        var bytes = [UInt8](repeating: 0, count: Int(info.st_size))
+        guard read(fd, &bytes, bytes.count) == bytes.count else { return nil }
+        return String(bytes: bytes, encoding: .utf8)
     }
 
     /// Source is installed once. Restarts retain Git changes, Codex home and
@@ -453,6 +469,8 @@ public enum AgentEnvironment {
             return 1
         }
         guard let container = ownedContainer else { return 1 }
+        // Set only when a stop file is why a healthy guest is being stopped.
+        var askedBy: String?
         do {
             if let ci = trial.ci {
                 try await trial.executeCI(container, ci, stop)
@@ -484,14 +502,16 @@ public enum AgentEnvironment {
                 try trial.publish()
                 status(o, "running")
                 var ticks = 0
+                var unhealthy = false
                 while !stop.isSet && !FileManager.default.fileExists(atPath: o.directory + "/stop") {
                     try await Task.sleep(for: .milliseconds(250))
                     ticks += 1
                     if !trial.disposable { await trial.handleDiff(container) }
                     if ticks % 8 == 0 {
-                        if try await trial.command(container, "trial-health-\(ticks)", trial.healthScript(RustTrial.pollHealth)) { break }
+                        if try await trial.command(container, "trial-health-\(ticks)", trial.healthScript(RustTrial.pollHealth)) { unhealthy = true; break }
                     }
                 }
+                if !unhealthy && !stop.isSet { askedBy = Self.stopRequest(o.directory) }
                 // Stop confirmation, not reporting revocation, is the execution fence.
                 status(o, "stopping")
                 try await trial.finish(container, broker)
@@ -506,7 +526,7 @@ public enum AgentEnvironment {
                 status(o, "cleanup-failed", stopped: true)
                 return 1
             }
-            status(o, "stopped", stopped: true)
+            status(o, "stopped", stopped: true, stopRequest: askedBy)
             return 0
         } catch {
             let failure = "trial failed"
