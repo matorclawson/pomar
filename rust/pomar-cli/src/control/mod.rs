@@ -329,6 +329,38 @@ impl Hub {
             .ok_or_else(unavailable)?;
         incident::project(&venue, record)
     }
+    /// Lists the scopes `turn.incident` can be asked about, a page at a time.
+    /// Like it, this reads the persisted records and nothing else.
+    fn incidents(&self, p: &Value) -> Result<Value> {
+        let unavailable = || io::Error::other("unavailable");
+        let after = p.get("after").map(|a| a.as_str().ok_or_else(unavailable));
+        ensure(
+            p.as_object()
+                .is_some_and(|o| o.len() == 3 + usize::from(after.is_some()))
+                && p["schema"] == "pomar.incident/v2",
+            "unavailable",
+        )?;
+        let after = after.transpose()?;
+        let limit = p["limit"]
+            .as_u64()
+            .filter(|n| (1..=256).contains(n))
+            .ok_or_else(unavailable)?;
+        let venue = self.venue_id().ok_or_else(unavailable)?;
+        ensure(p["venue"] == venue.as_str(), "unavailable")?;
+        let now = retention::now_ms();
+        let s = self.state.lock().unwrap();
+        ensure(!self.stopping.load(Ordering::Acquire), "unavailable")?;
+        let (rows, next) = s
+            .incidents
+            .page(after, limit as usize, now)
+            .ok_or_else(unavailable)?;
+        let mut answer = json!({"incidents":rows,
+            "coverage":if s.incidents.incomplete(now) { "incomplete" } else { "complete" }});
+        if let Some(next) = next {
+            answer["next"] = json!(next);
+        }
+        Ok(answer)
+    }
     fn decorate(&self, mut row: Value) -> Value {
         let s = self.state.lock().unwrap();
         row["active_turn_id"] = s
@@ -948,6 +980,7 @@ impl Hub {
             ),
             "turn.status" => summary(self.state.lock().unwrap().find(id()?)?),
             "turn.incident" => self.incident(p)?,
+            "turn.incidents" => self.incidents(p)?,
             "turn.cancel" => {
                 let s = self.state.lock().unwrap();
                 s.find(id()?)?;

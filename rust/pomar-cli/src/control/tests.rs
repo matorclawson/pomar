@@ -285,6 +285,48 @@ fn failed_exchanges(h: &Arc<Hub>) -> Result {
     }
     Ok(())
 }
+/// Every retained incident is listed once, in pages, under a scope that
+/// `turn.incident` answers.
+fn incidents_are_listed_in_pages(h: &Arc<Hub>) -> Result {
+    let venue = crate::read(&h.home.parent().unwrap().join("venue.json"))?["venue_id"].clone();
+    let ask = json!({"schema":"pomar.incident/v2","venue":venue,"limit":256});
+    let all = call(h, "turn.incidents", ask.clone())?;
+    let rows = all["incidents"].as_array().unwrap().clone();
+    assert!(rows.len() > 2 && all.get("next").is_none(), "{all}");
+    let (mut paged, mut page) = (vec![], ask.clone());
+    page["limit"] = json!(2);
+    loop {
+        let answer = call(h, "turn.incidents", page.clone())?;
+        assert_eq!(answer["coverage"], all["coverage"]);
+        paged.extend(answer["incidents"].as_array().unwrap().clone());
+        match answer.get("next") {
+            Some(next) => page["after"] = next.clone(),
+            None => break,
+        }
+    }
+    assert_eq!(paged, rows);
+    for row in &rows {
+        let mut scope = row.clone();
+        scope["schema"] = json!("pomar.incident/v2");
+        scope["venue"] = venue.clone();
+        let seen = call(h, "turn.incident", scope)?;
+        assert!(seen.get("events").is_some() || seen["error"] == "unavailable", "{seen}");
+    }
+    for (key, value) in [
+        ("limit", json!(0)),
+        ("limit", json!(257)),
+        ("limit", json!("2")),
+        ("venue", json!("v-0000000000000000")),
+        ("after", json!("t-gone")),
+        ("after", Value::Null),
+        ("seat", json!("test")),
+    ] {
+        let mut bad = ask.clone();
+        bad[key] = value;
+        assert_eq!(call(h, "turn.incidents", bad)?["error"], "unavailable", "{key}");
+    }
+    Ok(())
+}
 /// The incident of a finished turn reads the same from a restarted daemon, and
 /// only under its whole scope.
 fn incident_outlives_a_restart(h: &Arc<Hub>) -> Result {
@@ -856,6 +898,7 @@ fn control_roundtrip() -> Result {
     incident_outlives_a_restart(&h)?;
     incident_keeps_the_first_durable_fact(&h)?;
     incident_outlives_the_turn_history(&h)?;
+    incidents_are_listed_in_pages(&h)?;
     a_restart_during_a_turn_leaves_coverage_unknown(&h)?;
     failed_exchanges(&h)?;
     restart_in_flight(&h)?;
