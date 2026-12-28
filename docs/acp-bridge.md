@@ -2,8 +2,20 @@
 
 Use one trusted local ACP client per dedicated seat. The client starts a Rust
 stdio process. Only the local daemon owns the guest RPC stream. **agy acp**
-speaks ACP natively, and the bridge translates for Claude seats (see below).
-Codex app-server still needs an adapter.
+speaks ACP natively, and the bridge translates for Claude and Codex seats (see
+below).
+
+## Codex seats
+
+The bridge answers `initialize` itself. `session/new` initializes the guest's
+`codex app-server` and starts one thread with approval policy `untrusted`; each
+`session/prompt` is one `turn/start` on it. Message and reasoning deltas,
+command and file-change items and their approval requests come back as ACP
+updates. Permission options are allow once or reject once; other guest requests
+are refused. One bridge offers one session, and a new bridge starts a new thread,
+so it does not continue an earlier conversation. Prompts accept text and
+resource links. The frame shapes follow the schema of codex-cli 0.167.1; a live
+guest turn with this adapter has not been qualified.
 
 ## Claude seats
 

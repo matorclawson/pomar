@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- `pomar acp-bridge` translates ACP for Codex seats; not yet qualified with a live guest turn.
 - MCP tool `pomar_turn_incident`.
 - `turn.incident` reports a `clean` stop when the host's receipt names the turn's own stop request.
 - The daemon method `turn.incident` returns the incident history of an ended turn. Records are retained for 30 days, at most 1024 of them and 1 MiB, apart from the 128-turn history; unconfirmed stops are kept. `daemon.status` reports `incident_coverage`.
