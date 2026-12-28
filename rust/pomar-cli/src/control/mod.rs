@@ -259,6 +259,10 @@ impl Hub {
                 Some(store) => s.incidents = retention::Store::load(store)?,
                 None => s.incidents = retention::Store::migrate(&s.turns, retention::now_ms()),
             }
+            // Such a turn has no record, and nothing says how its stop went.
+            if s.turns.iter().any(|t| t["reason"] == "daemon_restart") {
+                s.incidents.mark_unknown();
+            }
         }
         s.blocked.retain(|name, inc| {
             rows.iter().any(|r| {

@@ -15,8 +15,9 @@ pub(super) struct Store {
     records: VecDeque<Value>,
     /// Until then, a record the age limit would still hold is missing.
     lost_until_ms: u64,
-    /// A turn history from before the store may have dropped an unconfirmed
-    /// stop. Those have no age limit, so no passage of time clears this.
+    /// An unconfirmed stop may be missing: a daemon restart interrupted a turn,
+    /// or a history from before the store was full. Unconfirmed stops have no
+    /// age limit, so no passage of time clears this.
     prior_unknown: bool,
 }
 
@@ -85,6 +86,10 @@ impl Store {
             // One short of the limit: a failed admission takes its turn back.
             prior_unknown: history.len() >= HISTORY - 1,
         }
+    }
+    /// Some turn's stop will never be known.
+    pub(super) fn mark_unknown(&mut self) {
+        self.prior_unknown = true;
     }
     pub(super) fn snapshot(&self) -> Value {
         json!({"records":self.records,"lost_until_ms":self.lost_until_ms,
