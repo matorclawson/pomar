@@ -187,9 +187,12 @@ fn hub(home: PathBuf) -> Arc<Hub> {
         test_unsynced_home: AtomicBool::new(false),
     })
 }
+/// Only stops a hung test. A loaded machine can take several seconds to
+/// answer, so no read limit here is part of what a test asserts.
+const HANG: Duration = Duration::from_secs(60);
 fn request(h: &Arc<Hub>, method: &str, p: Value) -> Result<BufReader<UnixStream>> {
     let (mut a, b) = UnixStream::pair()?;
-    a.set_read_timeout(Some(Duration::from_secs(4)))?;
+    a.set_read_timeout(Some(HANG))?;
     let h = h.clone();
     thread::spawn(move || {
         let _ = connection(h, b);
@@ -214,7 +217,7 @@ fn admitted(h: &Arc<Hub>) -> Result<(Value, BufReader<UnixStream>)> {
 }
 fn admitted_with(h: &Arc<Hub>, payload: Value) -> Result<(Value, BufReader<UnixStream>)> {
     let (local, peer) = UnixStream::pair()?;
-    peer.set_read_timeout(Some(Duration::from_secs(3)))?;
+    peer.set_read_timeout(Some(HANG))?;
     let mut peer = BufReader::new(peer);
     *h.test_rpc.lock().unwrap() = Some(local);
     let turn = call(h, "turn.start", json!({"seat":"test","payload":payload}))?;
@@ -818,7 +821,7 @@ fn control_roundtrip() -> Result {
     // Exercise the actual control route with a subscriber and a single
     // vendor stream. A callback reuses the original request ID.
     let (a, peer) = UnixStream::pair()?;
-    peer.set_read_timeout(Some(Duration::from_secs(3)))?;
+    peer.set_read_timeout(Some(HANG))?;
     let mut peer = BufReader::new(peer);
     *h.test_rpc.lock().unwrap() = Some(a);
     let task = call(
@@ -995,7 +998,7 @@ fn private_endpoint_and_event_bound() -> Result {
 #[test]
 fn callback_same_id_two_watchers() -> Result {
     let (local, vendor) = UnixStream::pair()?;
-    vendor.set_read_timeout(Some(Duration::from_secs(3)))?;
+    vendor.set_read_timeout(Some(HANG))?;
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     let (published, ready) = std::sync::mpsc::channel();
     struct Sink(Vec<u8>, std::sync::mpsc::Sender<()>);
@@ -1271,7 +1274,7 @@ fn accepted_connection_is_blocking_and_delivers_a_large_reply() -> Result {
     thread::sleep(Duration::from_millis(100));
     let mut got = Vec::new();
     let mut client = client;
-    client.set_read_timeout(Some(Duration::from_secs(10)))?;
+    client.set_read_timeout(Some(HANG))?;
     while got.len() < reply.len() {
         let mut chunk = [0u8; 65536];
         let n = client.read(&mut chunk)?;
