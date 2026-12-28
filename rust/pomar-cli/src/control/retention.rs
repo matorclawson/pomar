@@ -128,8 +128,9 @@ impl Store {
         })
     }
     /// Up to `limit` retained records after the one naming turn `after`, oldest
-    /// first, and the cursor for the rest. None once `after` is not held: the
-    /// caller cannot know what it would skip.
+    /// first, and the cursor for the rest. None once `after` is expired or not
+    /// held. Pages are not a snapshot: a record not yet listed can still be
+    /// dropped, which `incomplete` reports when size or count dropped it.
     pub(super) fn page(
         &self,
         after: Option<&str>,
@@ -137,7 +138,13 @@ impl Store {
         now: u64,
     ) -> Option<(Vec<Value>, Option<String>)> {
         let start = match after {
-            Some(turn) => 1 + self.records.iter().position(|r| r["turn_id"] == turn)?,
+            // Expired records stay until the next write, so check here too.
+            Some(turn) => {
+                1 + self
+                    .records
+                    .iter()
+                    .position(|r| r["turn_id"] == turn && !expired(r, now))?
+            }
             None => 0,
         };
         let mut rest = self.records.range(start..).filter(|r| !expired(r, now));
@@ -206,6 +213,42 @@ fn age_expires_only_confirmed_records_and_is_not_pressure() {
     assert_eq!(store.records.len(), 1);
     assert!(store.find(&scope(0), 2 * AGE_MS).is_some());
     assert!(!store.incomplete(AGE_MS));
+}
+#[test]
+fn a_cursor_ends_when_its_record_expires() -> Result {
+    let mut store = Store::default();
+    store.add(&turn(0, "completed"), 0);
+    store.add(&turn(1, "unconfirmed"), 0);
+    store.add(&turn(2, "completed"), 1);
+    // Nothing is written between these reads, so the expired record is held.
+    for store in [&store, &Store::load(&store.snapshot())?] {
+        assert!(store.page(Some("t-0"), 8, AGE_MS - 1).is_some());
+        assert!(store.page(Some("t-0"), 8, AGE_MS).is_none());
+        // An unconfirmed stop has no age limit, as a cursor or as a row.
+        let (rows, next) = store.page(Some("t-1"), 8, AGE_MS).unwrap();
+        assert_eq!((rows.len(), next), (1, None));
+        let (rows, _) = store.page(Some("t-1"), 8, AGE_MS + 1).unwrap();
+        assert!(rows.is_empty());
+    }
+    Ok(())
+}
+#[test]
+fn pressure_between_pages_skips_an_unread_record_and_says_so() -> Result {
+    let mut store = Store::default();
+    store.add(&turn(0, "unconfirmed"), 1);
+    for id in 1..COUNT {
+        store.add(&turn(id, "completed"), 2);
+    }
+    let (_, next) = store.page(None, 1, 3).unwrap();
+    assert_eq!(next.as_deref(), Some("t-0"));
+    assert!(!store.incomplete(3));
+    store.add(&turn(COUNT, "completed"), 3);
+    // The protected cursor survives; the oldest unread record does not.
+    let store = Store::load(&store.snapshot())?;
+    let (rows, _) = store.page(next.as_deref(), 1, 3).unwrap();
+    assert_eq!(rows[0]["turn"], "t-2");
+    assert!(store.incomplete(3));
+    Ok(())
 }
 #[test]
 fn an_index_without_a_store_has_unknown_coverage_and_no_end_times() -> Result {

@@ -283,7 +283,11 @@ back as `after` and treat it as opaque; it is at most 128 bytes. A reply line
 is at most 128 KiB. Pages do not repeat a turn, and turns that end while paging
 appear on later pages. A record can expire or be dropped between calls: if the
 `after` record is gone the answer is `{"error":"unavailable"}`, so start again
-from the first page. There is no CLI or MCP form.
+from the first page. Pages are not a snapshot: records not yet listed can also
+expire, or be dropped to make room while the `after` record stays, and the next
+page then succeeds without them. Read `coverage` on every page: `incomplete`
+means a record retention should still hold may be missing. There is no CLI or
+MCP form.
 
 The MCP tool `pomar_turn_incident` takes `turn`, `venue_id`, `seat` and
 `incarnation` and reads the same daemon through `POMAR_VENUE`.
