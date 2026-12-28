@@ -766,6 +766,16 @@ impl Hub {
         s.event(&format!("turn.{status}"), name, &json!(inc), &json!(id));
         if self.persist(&s).is_err() {
             self.stopping.store(true, Ordering::Release);
+            // Publish no ending that a restart could contradict. The lock is
+            // still held, so nothing has seen this one. A restart reads what
+            // reached the disk, and serves only after writing and syncing it.
+            if status == "completed" {
+                let t = s.turns.iter_mut().find(|t| t["turn_id"] == id).unwrap();
+                t["status"] = json!("running");
+                t.as_object_mut().unwrap().remove(incident::FACTS);
+                s.events.pop_back();
+                s.incidents.withdraw(id);
+            }
         }
         drop(writer);
         s.leave(name);

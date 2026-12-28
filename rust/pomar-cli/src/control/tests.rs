@@ -445,6 +445,25 @@ fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
     let scope = finish_directly(&one, "no-directory-sync", "completed", false)?;
     assert!(one.stopping.load(Ordering::Acquire));
     assert!(one.incident(&scope).is_err());
+    // No reader is told it completed.
+    let query = json!({"turn_id":"no-directory-sync"});
+    assert_ne!(call(&one, "turn.status", query.clone())?["status"], "completed");
+    let waited = call(&one, "turn.wait", query)?;
+    assert_eq!(waited, json!({"error":"daemon stopping"}));
+    {
+        let s = one.state.lock().unwrap();
+        assert!(!s.events.iter().any(|e| e["turn_id"] == "no-directory-sync" && e["event"] == "turn.completed"));
+        assert!(!s.incidents.snapshot().to_string().contains("no-directory-sync"));
+    }
+    // The index was replaced before its sync failed, and nothing corrects it.
+    // A daemon that still cannot sync does not start; one that can has made the
+    // completion durable before it serves it.
+    let stuck = hub(h.home.clone());
+    stuck.test_unsynced_home.store(true, Ordering::Release);
+    assert!(stuck.restore(&seats()?).is_err());
+    let restarted = hub(h.home.clone());
+    restarted.restore(&seats()?)?;
+    assert_eq!(restarted.state.lock().unwrap().find("no-directory-sync")?["status"], "completed");
     // An ending seen but not synced to the journal is lost, not still to come.
     let one = hub(h.home.clone());
     one.test_unsynced_journal.store(true, Ordering::Release);
