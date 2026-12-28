@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- `pomar acp-bridge` translates ACP for Codex seats; not yet qualified with a live guest turn.
 - A turn that loses its connection while its machine becomes uncertain records an `unconfirmed` stop.
 - MCP tool `pomar_turn_incident`.
 - `turn.incident` reports a `clean` stop when the host's receipt names the turn's own stop request.

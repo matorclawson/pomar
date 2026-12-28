@@ -119,7 +119,7 @@ fn daemon_roundtrip() -> Result {
             inc: None,
             checked: false,
             unconfirmed: false,
-            claude: None,
+            adapter: None,
         };
         let (tx, rx) = mpsc::sync_channel(8);
         let (out, read) = mpsc::channel();
@@ -203,6 +203,189 @@ fn daemon_roundtrip() -> Result {
         }
         client.join().unwrap()?;
     }
+    codex_turns(&h, &d, &row)
+}
+/// A Codex seat over the same real turn manager. The guest is the test.
+fn codex_turns(h: &Arc<Hub>, d: &Path, row: &Value) -> Result {
+    if d.join("stop").exists() {
+        fs::remove_file(d.join("stop"))?;
+    }
+    let mut row = row.clone();
+    row["agent"] = json!("codex");
+    persistent::open()?.put(&row)?;
+    // A seat reads as running only when its host's record names the same agent.
+    fs::remove_file(d.join("rust-trial.json"))?;
+    save(&d.join("rust-trial.json"), &row)?;
+    h.state.lock().unwrap().blocked.clear();
+    let hub = h.clone();
+    let dial: Dial = Arc::new(move || {
+        let (a, b) = UnixStream::pair()?;
+        let hub = hub.clone();
+        thread::spawn(move || -> Result {
+            let mut r = BufReader::new(b);
+            let q = frame(&mut r, MAX * 2)?.unwrap();
+            hub.route(&q, r.get_mut())
+        });
+        Ok(a)
+    });
+    let mut bridge = Bridge {
+        opts: Options {
+            seat: "test".into(),
+            dirty: true,
+            timeout: Some(4500),
+            ..Default::default()
+        },
+        dial,
+        inc: None,
+        checked: false,
+        unconfirmed: false,
+        adapter: None,
+    };
+    let (tx, rx) = mpsc::sync_channel(8);
+    let (out, read) = mpsc::channel();
+    let send = tx.clone();
+    let client = thread::spawn(move || {
+        bridge.run(rx, send, &mut |v| out.send(v.clone()).map_err(|_| bad()))
+    });
+    let input = |v| tx.send(Event::Input(Ok(Some(v)))).unwrap();
+    let receive = || read.recv_timeout(Duration::from_secs(6)).unwrap();
+    let guest = || -> Result<BufReader<UnixStream>> {
+        let (a, b) = UnixStream::pair()?;
+        b.set_read_timeout(Some(Duration::from_secs(4)))?;
+        *h.test_rpc.lock().unwrap() = Some(a);
+        Ok(BufReader::new(b))
+    };
+    input(json!({"jsonrpc":"2.0","id":0,"method":"initialize"}));
+    let hi = receive();
+    assert_eq!(hi["result"]["protocolVersion"], 1, "{hi}");
+
+    let mut g = guest()?;
+    input(json!({"jsonrpc":"2.0","id":1,"method":"session/new","params":{"mcpServers":[]}}));
+    let hello = frame(&mut g, MAX)?.unwrap();
+    assert_eq!(hello["method"], "initialize");
+    assert_eq!(frame(&mut g, MAX)?.unwrap()["method"], "initialized");
+    let start = frame(&mut g, MAX)?.unwrap();
+    assert_eq!(start["method"], "thread/start");
+    assert_eq!(
+        start["params"],
+        json!({"cwd":"/work","approvalPolicy":"untrusted"})
+    );
+    // As a guest initialized by an earlier bridge answers.
+    write_line(
+        g.get_mut(),
+        &json!({"id":hello["id"],"error":{"code":-32600,"message":"Already initialized"}}),
+    )?;
+    write_line(
+        g.get_mut(),
+        &json!({"id":start["id"],"result":{"thread":{"id":"th"}}}),
+    )?;
+    assert_eq!(receive()["result"]["sessionId"], "th");
+
+    for (id, status) in [(2, "completed"), (3, "failed")] {
+        let mut g = guest()?;
+        input(
+            json!({"jsonrpc":"2.0","id":id,"method":"session/prompt","params":{"sessionId":"th","prompt":[{"type":"text","text":"hi"}]}}),
+        );
+        let start = frame(&mut g, MAX)?.unwrap();
+        assert_eq!(start["method"], "turn/start");
+        assert_eq!(
+            start["params"],
+            json!({"threadId":"th","input":[{"type":"text","text":"hi"}]})
+        );
+        let turn = format!("u{id}");
+        write_line(
+            g.get_mut(),
+            &json!({"id":start["id"],"result":{"turn":{"id":turn}}}),
+        )?;
+        write_line(
+            g.get_mut(),
+            &json!({"method":"item/agentMessage/delta","params":{"threadId":"th","turnId":turn,"delta":"yes"}}),
+        )?;
+        let update = receive();
+        assert_eq!(update["params"]["update"]["content"]["text"], "yes");
+        // Another thread's completion ends nothing.
+        write_line(
+            g.get_mut(),
+            &json!({"method":"turn/completed","params":{"threadId":"sub","turn":{"id":turn,"status":"completed"}}}),
+        )?;
+        write_line(
+            g.get_mut(),
+            &json!({"id":0,"method":"item/commandExecution/requestApproval","params":{"threadId":"th","turnId":turn,"itemId":"c1","command":"ls"}}),
+        )?;
+        let ask = receive();
+        assert_eq!(ask["method"], "session/request_permission");
+        input(
+            json!({"jsonrpc":"2.0","id":ask["id"],"result":{"outcome":{"outcome":"selected","optionId":"allow"}}}),
+        );
+        assert_eq!(
+            frame(&mut g, MAX)?.unwrap(),
+            json!({"id":0,"result":{"decision":"accept"}})
+        );
+        write_line(
+            g.get_mut(),
+            &json!({"method":"turn/completed","params":{"threadId":"th","turn":{"id":turn,"status":status}}}),
+        )?;
+        let end = receive();
+        assert_eq!(end["id"], id, "{end}");
+        if status == "completed" {
+            assert_eq!(end["result"]["stopReason"], "end_turn", "{end}");
+        } else {
+            assert_eq!(end["error"]["message"], "guest turn failed", "{end}");
+        }
+    }
+    tx.send(Event::Input(Ok(None))).unwrap();
+    client.join().unwrap()?;
+    Ok(())
+}
+#[test]
+fn codex_approvals_default_to_no() -> Result {
+    let mut c = codex::Codex::default();
+    let new = json!({"id":1,"method":"session/new"});
+    let claude::Request::Turn(turn) = c.request(&new)? else {
+        panic!("no handshake");
+    };
+    c.inbound(
+        &json!({"id":turn["expect_id"],"result":{"thread":{"id":"th"}}}),
+        &json!(1),
+    )?;
+    let ask = |id: u64, thread: &str| json!({"id":id,"method":"item/fileChange/requestApproval","params":{"threadId":thread,"turnId":"u","itemId":"f"}});
+    let claude::Request::Turn(turn) = c.request(
+        &json!({"id":2,"method":"session/prompt","params":{"sessionId":"th","prompt":[{"type":"text","text":"hi"}]}}),
+    )?
+    else {
+        panic!("no turn");
+    };
+    c.inbound(
+        &json!({"id":turn["expect_id"],"result":{"turn":{"id":"u"}}}),
+        &json!(2),
+    )?;
+    // Another thread's request, and one of a kind this bridge cannot show.
+    for frame in [
+        ask(1, "sub"),
+        json!({"id":2,"method":"item/tool/call","params":{"threadId":"th"}}),
+    ] {
+        let out = c.inbound(&frame, &json!(2))?;
+        assert!(matches!(&out[..], [claude::Out::Refuse(v)] if v["id"] == frame["id"]));
+    }
+    // The request names no file, so the question takes it from the item.
+    let item = json!({"type":"fileChange","id":"f","status":"inProgress","changes":[{"path":"/work/a.rs"}]});
+    c.inbound(
+        &json!({"method":"item/started","params":{"threadId":"th","turnId":"u","item":item}}),
+        &json!(2),
+    )?;
+    let out = c.inbound(&ask(3, "th"), &json!(2))?;
+    let [claude::Out::Ask(key, question)] = &out[..] else {
+        panic!("no question");
+    };
+    let shown = &question["params"]["toolCall"];
+    assert_eq!(shown["title"], "/work/a.rs");
+    assert_eq!(shown["rawInput"], item);
+    let reply = json!({"id":key,"result":{"outcome":{"outcome":"cancelled"}}});
+    assert_eq!(
+        c.answer(&reply)?,
+        Some(json!({"id":3,"result":{"decision":"decline"}}))
+    );
+    assert_eq!(c.answer(&reply)?, None);
     Ok(())
 }
 
@@ -272,7 +455,7 @@ fn refusal_before_guest_access() -> Result {
             inc: None,
             checked: false,
             unconfirmed: false,
-            claude: None,
+            adapter: None,
         };
         let (tx, rx) = mpsc::sync_channel(2);
         pump(
@@ -331,7 +514,7 @@ fn start_bridge(replies: Vec<Option<Value>>) -> (Bridge, Arc<Mutex<Vec<Value>>>)
         inc: None,
         checked: false,
         unconfirmed: false,
-        claude: None,
+        adapter: None,
     };
     (bridge, seen)
 }
@@ -524,7 +707,7 @@ fn claude_bridge_roundtrip() -> Result {
         inc: None,
         checked: false,
         unconfirmed: false,
-        claude: None,
+        adapter: None,
     };
     let (tx, rx) = mpsc::sync_channel(8);
     let client = tx.clone();
@@ -654,7 +837,7 @@ fn claude_late_answer_leaves_the_next_prompt_alone() -> Result {
         inc: None,
         checked: false,
         unconfirmed: false,
-        claude: None,
+        adapter: None,
     };
     let (tx, rx) = mpsc::sync_channel(8);
     let client = tx.clone();
@@ -698,4 +881,61 @@ fn another_incarnation_is_refused() {
     bridge.opts.incarnation = Some("i-other".into());
     assert!(bridge.start(&prompt()).is_err());
     assert!(seen.lock().unwrap().is_empty(), "no turn was started");
+}
+#[test]
+fn codex_frames_belong_to_the_current_turn() -> Result {
+    let mut c = codex::Codex::default();
+    let key = json!(2);
+    let ack = |c: &mut codex::Codex, q: &Value, result: Value| -> Result {
+        let claude::Request::Turn(turn) = c.request(q)? else {
+            panic!("no turn");
+        };
+        c.inbound(&json!({"id":turn["expect_id"],"result":result}), &json!(2))?;
+        Ok(())
+    };
+    ack(&mut c, &json!({"id":1,"method":"session/new"}), json!({"thread":{"id":"th"}}))?;
+    let prompt = json!({"id":2,"method":"session/prompt","params":{"sessionId":"th","prompt":[{"type":"text","text":"hi"}]}});
+    let ask = |id: u64, turn: &str| json!({"id":id,"method":"item/fileChange/requestApproval","params":{"threadId":"th","turnId":turn,"itemId":"f"}});
+    let delta = |turn: &str| json!({"method":"item/agentMessage/delta","params":{"threadId":"th","turnId":turn,"delta":"x"}});
+    let item = |turn: &str, path: &str| {
+        json!({"method":"item/started","params":{"threadId":"th","turnId":turn,
+            "item":{"type":"fileChange","id":"f","changes":[{"path":path}]}}})
+    };
+    let refused = |out: Vec<claude::Out>| matches!(&out[..], [claude::Out::Refuse(_)]);
+    // Before the guest accepts the start, nothing belongs to it.
+    let claude::Request::Turn(turn) = c.request(&prompt)? else {
+        panic!("no turn");
+    };
+    assert!(refused(c.inbound(&ask(1, "u1"), &key)?));
+    assert!(c.inbound(&delta("u1"), &key)?.is_empty());
+    c.inbound(&json!({"id":turn["expect_id"],"result":{"turn":{"id":"u1"}}}), &key)?;
+    assert!(refused(c.inbound(&ask(2, "u0"), &key)?));
+    assert!(c.inbound(&delta("u0"), &key)?.is_empty());
+    assert!(c.inbound(&item("u1", "/work/first"), &key)?.len() == 1);
+    let out = c.inbound(&ask(3, "u1"), &key)?;
+    let [claude::Out::Ask(open, _)] = &out[..] else {
+        panic!("no question");
+    };
+    let late = json!({"id":open,"result":{"outcome":{"outcome":"selected","optionId":"allow"}}});
+    c.inbound(
+        &json!({"method":"turn/completed","params":{"threadId":"th","turn":{"id":"u1","status":"completed"}}}),
+        &key,
+    )?;
+    // The next prompt inherits neither the question nor the file change.
+    ack(&mut c, &prompt, json!({"turn":{"id":"u2"}}))?;
+    assert_eq!(c.answer(&late)?, None);
+    let resolved = json!({"method":"serverRequest/resolved","params":{"threadId":"th","requestId":3}});
+    assert!(c.inbound(&resolved, &key)?.is_empty());
+    assert!(refused(c.inbound(&ask(4, "u1"), &key)?));
+    assert!(c.inbound(&item("u1", "/work/stale"), &key)?.is_empty());
+    let out = c.inbound(&ask(5, "u2"), &key)?;
+    let [claude::Out::Ask(asked, question)] = &out[..] else {
+        panic!("no question");
+    };
+    assert_eq!(question["params"]["toolCall"]["title"], "file change");
+    // The guest can still withdraw its own open request.
+    let resolved = json!({"method":"serverRequest/resolved","params":{"threadId":"th","requestId":5}});
+    let out = c.inbound(&resolved, &key)?;
+    assert!(matches!(&out[..], [claude::Out::Withdraw(k)] if k == asked));
+    Ok(())
 }

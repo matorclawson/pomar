@@ -3,6 +3,7 @@
 use super::*;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 mod claude;
+mod codex;
 const MAX: usize = rpc_call::MAX_LINE;
 const DIRTY: &str = "workspace has uncommitted changes; inspect diff or recreate seat";
 const STOPPED: &str = "seat stopped; start it or enable --auto-wake";
@@ -137,8 +138,19 @@ struct Bridge {
     // Set when a turn.start outcome could not be confirmed. A fresh request
     // could repeat a turn the daemon already accepted, so refuse them all.
     unconfirmed: bool,
-    // Set for a Claude seat, whose guest speaks stream-json instead of ACP.
-    claude: Option<claude::Claude>,
+    // Set for a seat whose guest speaks something other than ACP.
+    adapter: Option<Box<dyn Adapter>>,
+}
+/// Translates between ACP and a guest's own protocol.
+trait Adapter: Send {
+    /// What a client request becomes: an answer, or the fields of one turn.
+    fn request(&mut self, q: &Value) -> Result<claude::Request>;
+    /// One frame from the guest during the turn for ACP id `key`.
+    fn inbound(&mut self, v: &Value, key: &Value) -> Result<Vec<claude::Out>>;
+    /// Whether this answers a request of ours that is no longer open.
+    fn late(&self, v: &Value) -> bool;
+    /// The client's answer to a permission request; None if it came too late.
+    fn answer(&mut self, v: &Value) -> Result<Option<Value>>;
 }
 #[derive(Debug)]
 enum Started {
@@ -233,8 +245,12 @@ impl Bridge {
             "running pinned RPC seat required",
         )?;
         self.inc = Some(field(&row, "incarnation")?.into());
-        if row["agent"] == "claude" && self.claude.is_none() {
-            self.claude = Some(Default::default());
+        if self.adapter.is_none() {
+            self.adapter = match row["agent"].as_str() {
+                Some("claude") => Some(Box::<claude::Claude>::default()),
+                Some("codex") => Some(Box::<codex::Codex>::default()),
+                _ => None,
+            };
         }
         if !self.opts.dirty
             && (!self.checked
@@ -261,11 +277,13 @@ impl Bridge {
         ensure(!owner::stopping(), "bridge stopping")?;
         let mut p =
             json!({"seat":self.opts.seat,"incarnation":self.inc,"expect_id":v["id"],"payload":v});
-        if let Some(c) = &mut self.claude {
+        if let Some(c) = &mut self.adapter {
             match c.request(v)? {
                 claude::Request::Local(answer) => return Ok(Started::Local(answer)),
-                claude::Request::Turn(input) => {
-                    p = json!({"seat":self.opts.seat,"incarnation":self.inc,"until_field":"type=result","payload":input})
+                claude::Request::Turn(mut turn) => {
+                    turn["seat"] = json!(self.opts.seat);
+                    turn["incarnation"] = json!(self.inc);
+                    p = turn
                 }
             }
         }
@@ -393,8 +411,8 @@ impl Bridge {
                         return Ok(End::Cancel(true));
                     }
                     if response(&v) {
-                        if let Some(c) = &mut self.claude {
-                            // Claude matches answers by request id, and may emit
+                        if let Some(c) = &mut self.adapter {
+                            // The guest matches answers by request id, and may emit
                             // other frames while it waits, so no sequence fence.
                             if let Some(answer) = c.answer(&v)? {
                                 pending.retain(|(key, _)| key != &v["id"]);
@@ -446,7 +464,7 @@ impl Bridge {
                     }
                     let v = &e["data"];
                     ensure(e["direction"] == "in", BAD)?;
-                    if let Some(c) = &mut self.claude {
+                    if let Some(c) = &mut self.adapter {
                         // Frames that trail the result carry nothing the client needs.
                         if done.is_some() {
                             continue;
@@ -513,7 +531,7 @@ impl Bridge {
                 }
             };
             // A permission answered after its turn ended.
-            if response(&q) && self.claude.as_ref().is_some_and(|c| c.late(&q)) {
+            if response(&q) && self.adapter.as_ref().is_some_and(|c| c.late(&q)) {
                 continue;
             }
             if q["jsonrpc"] != "2.0"
@@ -592,7 +610,7 @@ pub(crate) fn command(args: &[&str]) -> Result {
         inc: None,
         checked: false,
         unconfirmed: false,
-        claude: None,
+        adapter: None,
     };
     let (tx, rx) = mpsc::sync_channel(8);
     let input = tx.clone();

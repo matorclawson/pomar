@@ -25,7 +25,7 @@ pub(super) enum Out {
     Refuse(Value),
     Done(Value),
 }
-fn ok(id: &Value, result: Value) -> Value {
+pub(super) fn ok(id: &Value, result: Value) -> Value {
     json!({"jsonrpc":"2.0","id":id,"result":result})
 }
 fn kind(tool: &str) -> &'static str {
@@ -48,7 +48,7 @@ fn call(id: &str, tool: &str, input: &Value) -> Value {
     };
     json!({"toolCallId":id,"title":title,"kind":kind(tool),"status":"pending","rawInput":input})
 }
-fn content(prompt: &Value) -> Option<Vec<Value>> {
+pub(super) fn content(prompt: &Value) -> Option<Vec<Value>> {
     let blocks = prompt.as_array().filter(|a| !a.is_empty())?;
     blocks
         .iter()
@@ -64,7 +64,14 @@ fn content(prompt: &Value) -> Option<Vec<Value>> {
 }
 
 impl Claude {
-    pub(super) fn request(&mut self, q: &Value) -> Result<Request> {
+    fn update(&self, update: Value) -> Out {
+        Out::Update(
+            json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":self.session,"update":update}}),
+        )
+    }
+}
+impl Adapter for Claude {
+    fn request(&mut self, q: &Value) -> Result<Request> {
         let key = &q["id"];
         Ok(Request::Local(match q["method"].as_str() {
             Some("initialize") => ok(
@@ -83,9 +90,8 @@ impl Claude {
                 {
                     error(key, -32602, "unknown session")
                 } else if let Some(c) = content(&q["params"]["prompt"]) {
-                    return Ok(Request::Turn(
-                        json!({"type":"user","message":{"role":"user","content":c}}),
-                    ));
+                    return Ok(Request::Turn(json!({"until_field":"type=result",
+                        "payload":{"type":"user","message":{"role":"user","content":c}}})));
                 } else {
                     error(key, -32602, "unsupported prompt content")
                 }
@@ -93,13 +99,8 @@ impl Claude {
             _ => error(key, -32601, "method not supported for this agent"),
         }))
     }
-    fn update(&self, update: Value) -> Out {
-        Out::Update(
-            json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":self.session,"update":update}}),
-        )
-    }
     // One frame from the guest during the prompt with ACP id `key`.
-    pub(super) fn inbound(&mut self, v: &Value, key: &Value) -> Result<Vec<Out>> {
+    fn inbound(&mut self, v: &Value, key: &Value) -> Result<Vec<Out>> {
         let mut out = vec![];
         match v["type"].as_str() {
             Some(side @ ("assistant" | "user")) => {
@@ -194,7 +195,7 @@ impl Claude {
         Ok(out)
     }
     // The answer to a request of ours that is no longer open.
-    pub(super) fn late(&self, v: &Value) -> bool {
+    fn late(&self, v: &Value) -> bool {
         v["id"].as_str().is_some_and(|id| {
             !self.asked.contains_key(id)
                 && id
@@ -205,7 +206,7 @@ impl Claude {
     }
     // The client's answer to a permission request. Anything but an explicit
     // allow denies. None: the guest had already withdrawn the request.
-    pub(super) fn answer(&mut self, v: &Value) -> Result<Option<Value>> {
+    fn answer(&mut self, v: &Value) -> Result<Option<Value>> {
         if self.late(v) {
             return Ok(None);
         }
