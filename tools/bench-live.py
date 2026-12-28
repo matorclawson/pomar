@@ -4,12 +4,14 @@
 No provider, credential or guest network is used. The venue it creates is kept:
 nothing here deletes VM state.
 
-    python3 -B tools/bench-live.py KIT PROFILE VENUE OUT.json
+    python3 -B tools/bench-live.py KIT PROFILE VENUE OUT.json --source-commit SHA
 
 KIT is a verified local kit directory, PROFILE an offline profile written by
 tools/prepare-offline-profile.sh, VENUE a new short absolute path and OUT.json a
-new file. Run it on an otherwise idle machine where possible; the load average
-is recorded with every sample either way.
+new file. SHA is the commit KIT was built from: a kit does not say, so it is
+recorded as declared and not checked. Run on an otherwise idle machine where
+possible; the load average is recorded with every sample either way. OUT.json is
+written for a failed run too.
 """
 import argparse
 import hashlib
@@ -17,6 +19,7 @@ import io
 import json
 import os
 import platform
+import re
 import subprocess
 import sys
 import tarfile
@@ -141,9 +144,12 @@ def main():
     parser.add_argument("--seats", type=int, default=4)
     parser.add_argument("--seal", action="store_true",
                         help="seal the base once, so boots check the seal instead of rehashing it")
+    parser.add_argument("--source-commit", required=True)
     options = parser.parse_args()
     if options.venue.exists() or options.out.exists():
         parser.error("VENUE and OUT.json must not exist")
+    if not re.fullmatch("[0-9a-f]{40}", options.source_commit):
+        parser.error("--source-commit takes a full commit id")
 
     work = options.venue.parent
     prompt, agent = work / f"{options.venue.name}.prompt", work / f"{options.venue.name}.agent.tgz"
@@ -157,34 +163,41 @@ def main():
     profile.update(codexArchive=str(agent), codexArchiveSHA256=sha256(agent))
     config = work / f"{options.venue.name}.profile.json"
     config.write_text(json.dumps(profile, sort_keys=True))
-    if options.seal:
-        profile["baseSealSHA256"] = command(str(options.kit.resolve() / "pomar"), "seat", "seal",
-                                            "-actor", "rust-seat", "--config", str(config))
-        config.write_text(json.dumps(profile, sort_keys=True))
 
     venue = Venue(options.kit.resolve(), options.venue)
     names = [f"b{i}" for i in range(options.seats)]
     samples, checks = {}, {}
     report = {
-        "schema": "pomar.bench/v1",
+        "schema": "pomar.bench/v2",
         "started_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "version": command(venue.binary, "version"),
-        "harness_sha256": sha256(__file__),
-        "kit_sha256": {n: sha256(options.kit / n) for n in ("pomar", "pomar-host", "guestd", "launch")},
-        "host": {"model": command("sysctl", "-n", "hw.model"),
-                 "cpus": os.cpu_count(),
-                 "memory_bytes": int(command("sysctl", "-n", "hw.memsize")),
-                 "macos": platform.mac_ver()[0]},
-        "guest": {"cpus": profile["cpus"], "memory_bytes": profile["memoryBytes"]},
-        "agent": "synthetic offline shell script; no provider, credential or guest network",
-        "seats": options.seats,
+        "source_commit_declared": options.source_commit,
         "sealed_profile": options.seal,
         "samples": samples,
         "checks": checks,
-        "completed": False,
+        "measured": False,
+        "teardown_ok": False,
     }
     log = open(work / f"{options.venue.name}.daemon.log", "x")
     try:
+        report.update(
+            version=command(venue.binary, "version"),
+            harness_sha256=sha256(__file__),
+            kit_sha256={n: sha256(options.kit / n) for n in ("pomar", "pomar-host", "guestd", "launch")},
+            host={"model": command("sysctl", "-n", "hw.model"),
+                  "cpus": os.cpu_count(),
+                  "memory_bytes": int(command("sysctl", "-n", "hw.memsize")),
+                  "macos": platform.mac_ver()[0]},
+            guest={"cpus": profile["cpus"], "memory_bytes": profile["memoryBytes"]},
+            # What both runs must share. Paths are left out: they are private.
+            inputs={"base_sha256": profile["baseSHA256"], "kernel_sha256": sha256(profile["kernel"]),
+                    "image_digest": profile["imageDigest"], "init_digest": profile["initDigest"],
+                    "source_bundle_commit": profile["sourceSHA"], "agent_sha256": hashlib.sha256(AGENT).hexdigest()},
+            agent="synthetic offline shell script; no provider, credential or guest network",
+            seats=options.seats)
+        if options.seal:
+            profile["baseSealSHA256"] = command(venue.binary, "seat", "seal", "-actor", "rust-seat",
+                                                "--config", str(config))
+            config.write_text(json.dumps(profile, sort_keys=True))
         venue.run("venue", "init", "--rpc-only")
         for name in names:
             venue.run("seat", "profile", name, "--config", str(config), "--create-workspace")
@@ -204,12 +217,17 @@ def main():
                  "--seat", first, "--incarnation", last["incarnation"])
         for _ in range(options.samples):
             before = timed(samples, "incident_read", lambda: venue.run(*scope))
-        survived = 0
+        survived, turns = 0, set()
         for _ in range(options.samples):
+            ended = turn(venue, first, str(prompt))
+            turns.add(ended["turn_id"])
+            fresh = ("turn", "incident", ended["turn_id"], "--venue-id", venue_id,
+                     "--seat", first, "--incarnation", ended["incarnation"])
+            before = venue.run(*fresh)
             venue.kill()
             timed(samples, "daemon_restart", lambda: venue.serve(options.seats, log))
-            survived += venue.run(*scope) == before
-        checks["incident_unchanged_after_daemon_kill"] = [survived, options.samples]
+            survived += venue.run(*fresh) == before
+        checks["incident_unchanged_after_daemon_kill"] = [survived, len(turns)]
         for name in names[1:]:
             venue.run("seat", "up", name, "--mode", "rpc")
         for _ in range(5):
@@ -219,7 +237,7 @@ def main():
                 [lambda n=n: venue.run("seat", "wake", n) for n in names]))
             timed(samples, "turn_all_seats", lambda: together(
                 [lambda n=n: turn(venue, n, str(prompt)) for n in names]))
-        report["completed"] = True
+        report["measured"] = True
     except Exception as error:
         report["error"] = str(error)[:600]
     finally:
@@ -237,13 +255,15 @@ def main():
             except Exception:
                 venue.kill()
         checks["final_seat_phase"] = stopped
+        report["teardown_ok"] = sorted(stopped) == sorted(names) and set(stopped.values()) == {"stopped"}
         report["ended_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         with open(options.out, "x") as out:
             json.dump(report, out, indent=1)
             out.write("\n")
-    print(json.dumps({"completed": report["completed"], "error": report.get("error"),
-                      "checks": checks, "counts": {k: len(v) for k, v in samples.items()}}))
-    return 0 if report["completed"] else 1
+    print(json.dumps({"measured": report["measured"], "teardown_ok": report["teardown_ok"],
+                      "error": report.get("error"), "checks": checks,
+                      "counts": {k: len(v) for k, v in samples.items()}}))
+    return 0 if report["measured"] and report["teardown_ok"] else 1
 
 
 if __name__ == "__main__":

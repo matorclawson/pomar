@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes BENCHMARKS.md, its charts and the site bundle from bench-live.py output.
 
-    python3 -B tools/bench-report.py SEALED.json FULL.json SOURCE_COMMIT
+    python3 -B tools/bench-report.py SEALED.json FULL.json
 
 Every number comes from the two raw files, which are copied beside the charts.
 """
@@ -68,16 +68,18 @@ def table(rows):
 
 
 def main():
-    if len(sys.argv) != 4:
+    if len(sys.argv) != 3:
         sys.exit(__doc__)
-    sealed_path, full_path, commit = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+    sealed_path, full_path = Path(sys.argv[1]), Path(sys.argv[2])
     sealed, full = json.loads(sealed_path.read_text()), json.loads(full_path.read_text())
     for run, expected in ((sealed, True), (full, False)):
-        if not run["completed"] or run["sealed_profile"] is not expected:
-            sys.exit("both runs must have completed, sealed first")
-    for key in ("kit_sha256", "host", "guest", "seats", "harness_sha256", "version"):
+        if not (run["measured"] and run["teardown_ok"]) or run["sealed_profile"] is not expected:
+            sys.exit("both runs must have measured and torn down cleanly, sealed first")
+    for key in ("kit_sha256", "inputs", "host", "guest", "seats", "harness_sha256", "version",
+                "source_commit_declared"):
         if sealed[key] != full[key]:
             sys.exit(f"the runs differ in {key}")
+    commit = sealed["source_commit_declared"]
     OUT.mkdir(parents=True, exist_ok=True)
 
     seats = sealed["seats"]
@@ -110,7 +112,28 @@ def main():
 
     (OUT / "sealed.json").write_text(sealed_path.read_text())
     (OUT / "full.json").write_text(full_path.read_text())
-    bundle = {"schema": "pomar.bench.site/v1", "source_commit": commit, "measured_utc": sealed["started_utc"],
+    method = {
+        "wake": "wall time of the `pomar seat wake` CLI process for a parked seat; the park is not timed",
+        "wake_all_seats": "wall time until every concurrent `seat wake` returned",
+        "turn": "`turn start` then `turn wait`, as two CLI processes",
+        "turn_all_seats": "one such turn on every seat at once, until the last returned",
+        "incident_read": "one `turn incident` CLI process; repeated reads of one finished turn",
+        "daemon_restart": "from starting a new daemon until `daemon status` answers; killing and reaping the old one is not timed; one seat's machine is running",
+        "first_boot": "`seat up` of a new seat; one sample per run",
+        "incident_unchanged_after_daemon_kill": "for each kill a new finished turn's incident is read before and after",
+    }
+    limitations = [
+        f"no more than {seats} seats at once, and no sustained load",
+        "a synthetic agent: no real harness, model, provider or guest network",
+        "no daemon killed during a running turn, no host crash or power loss",
+        "one shared, loaded machine; percentiles beyond the median are not claimed",
+        "the source commit is declared by whoever ran it; a kit does not record its commit",
+        "not a measurement of ARCHITECT.md's 200 ms target, which runs from request acceptance to a successful guest probe",
+    ]
+    bundle = {"schema": "pomar.bench.site/v1", "source_commit": commit, "source_commit_is": "declared",
+              "measured_utc": sealed["started_utc"], "method": method, "limitations": limitations,
+              "runs": {m: {k: r[k] for k in ("started_utc", "ended_utc", "sealed_profile")} for m, r in runs.items()},
+              "inputs": sealed["inputs"],
               "host": host, "guest": sealed["guest"], "agent": sealed["agent"], "seats": seats,
               "kit_sha256": sealed["kit_sha256"], "harness_sha256": sealed["harness_sha256"],
               "results": stats, "boot_phase_median_ms": medians,
@@ -121,8 +144,9 @@ def main():
     guest = sealed["guest"]
     (ROOT / "BENCHMARKS.md").write_text(f"""# Pomar benchmarks
 
-Measured on {sealed['started_utc'][:10]} with a real daemon and Apple Virtualization guests, from
-source commit `{commit}`. The agent is a shell script that answers at once, so no
+Measured on {sealed['started_utc'][:10]} with a real daemon and Apple Virtualization guests. The kit
+was built from commit `{commit}`; a kit does not record its commit, so that is
+declared, not checked. The agent is a shell script that answers at once, so no
 model, provider or network time is in these numbers.
 
 Host: {host['model']}, {host['cpus']} cores, {host['memory_bytes'] >> 30} GiB, macOS {host['macos']}, shared with other work
@@ -136,7 +160,9 @@ while measuring (load averages are listed). Guest: {guest['cpus']} CPUs, {guest[
 
 A plain profile rehashes the base image on every boot. A sealed profile
 (`pomar seat seal`) checks a seal instead, which assumes no one else can write the
-base or the profile. See [ARCHITECT.md](ARCHITECT.md). Neither meets its 200 ms target.
+base or the profile. See [ARCHITECT.md](ARCHITECT.md). These are times of the CLI
+command, not of ARCHITECT.md's 200 ms target, which runs from request acceptance
+to a successful guest probe and has not been measured.
 
 {chr(10).join(phase_rows)}
 
@@ -152,14 +178,14 @@ above also include the CLI and daemon.
 A turn round trip is `pomar turn start` then `pomar turn wait`, and an incident
 read is one `pomar turn incident`, each as the CLI process. A daemon restart is
 timed from starting the new process, after the old one was killed, until it
-answers `daemon status`; one seat's machine was running. All four rows are from
-the sealed run.
+answers `daemon status`; one seat's machine was running. Killing the old daemon
+is not timed. All four rows are from the sealed run.
 
 ## Incident record after a killed daemon
 
-The daemon was killed and restarted {tried} times. The turn's `turn.incident`
-answer was unchanged {survived} of {tried} times. This reads one finished turn; it does
-not cover a daemon killed while a turn is running, or host power loss.
+The daemon was killed and restarted {tried} times, each time after a new turn had
+finished. That turn's `turn.incident` answer was unchanged {survived} of {tried} times.
+This does not cover a daemon killed while a turn is running, or host power loss.
 
 Every seat ended the runs in phase: {', '.join(phases_final)}.
 
@@ -177,9 +203,9 @@ offline profile from `tools/prepare-offline-profile.sh`, which needs a seed and
 pinned inputs that you approve yourself.
 
 ```sh
-python3 -B tools/bench-live.py KIT PROFILE NEW_VENUE sealed.json --seal
-python3 -B tools/bench-live.py KIT PROFILE NEW_VENUE_2 full.json
-python3 -B tools/bench-report.py sealed.json full.json "$(git rev-parse HEAD)"
+python3 -B tools/bench-live.py KIT PROFILE NEW_VENUE sealed.json --source-commit SHA --seal
+python3 -B tools/bench-live.py KIT PROFILE NEW_VENUE_2 full.json --source-commit SHA
+python3 -B tools/bench-report.py sealed.json full.json
 ```
 
 Raw samples: [sealed.json](docs/benchmarks/sealed.json), [full.json](docs/benchmarks/full.json).
