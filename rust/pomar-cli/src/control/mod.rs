@@ -674,7 +674,9 @@ impl Hub {
                 let after = persistent::stop(name, &row, &d)?;
                 Ok(asked
                     && after["clean"] == true
-                    && binding.is_some_and(|b| incident::stopped_for(&d, &row, &b)))
+                    && binding.is_some_and(|b| {
+                        incident::stopped_for(&d, &row, &b, |p| File::open(p)?.sync_all())
+                    }))
             })();
             s = self.state.lock().unwrap();
             if let Ok(known) = stopped {

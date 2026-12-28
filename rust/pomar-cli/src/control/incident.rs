@@ -65,11 +65,22 @@ pub(super) fn request_stop(d: &Path, binding: &str) -> Result<bool> {
 
 /// Whether the host says it stopped this incarnation, cleanly, because of the
 /// request `binding` names. A host that stopped for any other reason, or failed
-/// to, names no request.
-pub(super) fn stopped_for(d: &Path, row: &Value, binding: &str) -> bool {
-    persistent::status(d, row).is_ok_and(|s| {
-        s["phase"] == "stopped" && s["vm_stopped"] == "true" && s["stop_request"] == binding
-    })
+/// to, names no request. A receipt is visible before it is durable, so it is
+/// believed only once this reader has synced it and its directory.
+pub(super) fn stopped_for(
+    d: &Path,
+    row: &Value,
+    binding: &str,
+    sync: impl Fn(&Path) -> Result,
+) -> bool {
+    let Ok(inc) = field(row, "incarnation") else {
+        return false;
+    };
+    sync(&d.join(format!("vm-status-{inc}.json"))).is_ok()
+        && sync(d).is_ok()
+        && persistent::status(d, row).is_ok_and(|s| {
+            s["phase"] == "stopped" && s["vm_stopped"] == "true" && s["stop_request"] == binding
+        })
 }
 
 /// The snapshot of turn `t` in `venue`: its stored facts, numbered. Nothing
@@ -159,5 +170,27 @@ fn a_stop_already_asked_for_is_not_this_turns() -> Result {
     assert!(!request_stop(&d, "later")?);
     assert_eq!(fs::read_to_string(d.join("stop"))?, "mine");
     assert_eq!(d.read_dir()?.count(), 1);
+    fs::remove_dir_all(d)
+}
+#[test]
+fn a_receipt_is_believed_only_once_it_is_synced() -> Result {
+    let d = env::temp_dir()
+        .canonicalize()?
+        .join(persistent::random("receipt")?);
+    owner::mkdir(&d)?;
+    let row = json!({"session":"s-1","environment":"e-1","incarnation":"i-1"});
+    let mut receipt = row.clone();
+    receipt["phase"] = json!("stopped");
+    receipt["vm_stopped"] = json!("true");
+    receipt["stop_request"] = json!("mine");
+    let path = d.join("vm-status-i-1.json");
+    save(&path, &receipt)?;
+    let sync = |p: &Path| File::open(p)?.sync_all();
+    assert!(stopped_for(&d, &row, "mine", sync));
+    assert!(!stopped_for(&d, &row, "another", sync));
+    for failing in [&path, &d] {
+        let fails = |p: &Path| ensure(p != failing.as_path(), "sync");
+        assert!(!stopped_for(&d, &row, "mine", fails));
+    }
     fs::remove_dir_all(d)
 }

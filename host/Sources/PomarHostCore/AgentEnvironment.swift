@@ -204,19 +204,8 @@ public enum AgentEnvironment {
         values["stop_request"] = stopRequest
         guard let data = try? JSONSerialization.data(withJSONObject: values, options: [.sortedKeys]) else { return }
         // Never replace a predecessor's legacy uncertain receipt.
-        let path = o.directory + "/vm-status-" + o.incarnation + ".json"
-        try? data.write(to: URL(fileURLWithPath: path), options: [.atomic])
-        // A request is named only by a receipt that is durable.
-        if stopRequest != nil && !(synced(path) && synced(o.directory)) {
-            status(o, phase, stopped: stopped, error: error)
-        }
-    }
-
-    private static func synced(_ path: String) -> Bool {
-        let fd = open(path, O_RDONLY)
-        guard fd >= 0 else { return false }
-        defer { close(fd) }
-        return fsync(fd) == 0
+        // Its reader syncs it before believing a request it names.
+        try? data.write(to: URL(fileURLWithPath: o.directory + "/vm-status-" + o.incarnation + ".json"), options: [.atomic])
     }
 
     /// What the stop file asks in whose name. A bare stop file names nobody.
