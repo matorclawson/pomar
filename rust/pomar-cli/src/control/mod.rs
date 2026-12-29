@@ -41,6 +41,8 @@ struct State {
     // The highest event sequence in an index known to be on disk. `persist`
     // holds the state by shared reference, hence the cell.
     durable: std::cell::Cell<u64>,
+    // Names this run of sequence numbers; kept as long as the index is.
+    generation: String,
     busy: BTreeSet<String>,
     waking: BTreeSet<String>,
     starting: BTreeMap<String, Value>,
@@ -189,7 +191,7 @@ impl State {
             .unwrap_or(0)
             + 1;
         self.events.push_back(
-            json!({"event":kind,"seat":name,"incarnation":inc,"turn_id":turn,"seq":seq}),
+            json!({"event":kind,"seat":name,"incarnation":inc,"turn_id":turn,"seq":seq,"at_ms":retention::now_ms()}),
         );
         if self.events.len() > MAX_EVENTS {
             self.events.pop_front();
@@ -251,7 +253,7 @@ impl Hub {
         let tmp = self.home.join(persistent::random("pending")?);
         save(
             &tmp,
-            &json!({"turns":s.turns,"events":s.events,"blocked":s.blocked,"incidents":s.incidents.snapshot()}),
+            &json!({"generation":s.generation,"turns":s.turns,"events":s.events,"blocked":s.blocked,"incidents":s.incidents.snapshot()}),
         )?;
         fs::rename(tmp, self.home.join("index"))?;
         #[cfg(test)]
@@ -267,12 +269,17 @@ impl Hub {
     fn restore(&self, rows: &[Value]) -> Result {
         let mut s = self.state.lock().unwrap();
         let p = self.home.join("index");
+        s.generation = persistent::random("g")?;
         if p.try_exists()? {
             let f = owner::input(&p)?;
             // The turn state and events, and beside them the incident store.
             let limit = (2 * 1024 * 1024 + 2 * retention::BYTES) as u64;
             ensure(f.metadata()?.len() <= limit, "invalid control index")?;
             let doc: Value = serde_json::from_reader(f.take(limit))?;
+            // An index from before generations starts one.
+            if let Some(g) = doc["generation"].as_str() {
+                s.generation = g.into();
+            }
             s.turns = serde_json::from_value(doc["turns"].clone())?;
             s.events = serde_json::from_value(doc["events"].clone())?;
             s.blocked = serde_json::from_value(doc["blocked"].clone())?;
@@ -299,8 +306,11 @@ impl Hub {
                     let id = t["turn_id"].clone();
                     s.blocked.insert(seat.clone(), inc.clone());
                     s.event("turn.failed", &seat, &json!(inc), &id);
+                    // The restart says nothing about the harness.
+                    s.event("harness.state_unknown", &seat, &json!(inc), &id);
                 }
             }
+            s.event("daemon.restarted", "", &Value::Null, &Value::Null);
             match doc.get("incidents") {
                 Some(store) => s.incidents = retention::Store::load(store)?,
                 None => s.incidents = retention::Store::migrate(&s.turns, retention::now_ms()),
@@ -613,9 +623,11 @@ impl Hub {
             }
             s.turns.push_back(t.clone());
             s.event("turn.started", name, &row["incarnation"], &json!(id));
+            s.event("harness.busy", name, &row["incarnation"], &json!(id));
             if let Err(e) = self.persist(&s) {
                 self.stopping.store(true, Ordering::Release);
                 s.turns.pop_back();
+                s.events.pop_back();
                 s.events.pop_back();
                 return Err(e);
             }
@@ -822,6 +834,16 @@ impl Hub {
         let ended = t.clone();
         s.incidents.add(&ended, retention::now_ms());
         s.event(&format!("turn.{status}"), name, &json!(inc), &json!(id));
+        // Idle is claimed only where the turn ended without ambiguity on a
+        // machine left running. A stopped machine has no harness to report on.
+        let harness = match outcome {
+            Some("stopped") => None,
+            None if !ambiguous => Some("harness.idle"),
+            _ => Some("harness.state_unknown"),
+        };
+        if let Some(kind) = harness {
+            s.event(kind, name, &json!(inc), &json!(id));
+        }
         if self.persist(&s).is_err() {
             self.stopping.store(true, Ordering::Release);
             // Publish no ending that a restart could contradict. The lock is
@@ -832,6 +854,9 @@ impl Hub {
                 t["status"] = json!("running");
                 t.as_object_mut().unwrap().remove(incident::FACTS);
                 s.events.pop_back();
+                if harness.is_some() {
+                    s.events.pop_back();
+                }
                 s.incidents.withdraw(id);
             }
         }
@@ -896,6 +921,16 @@ impl Hub {
     }
     fn events(&self, p: &Value, out: &mut UnixStream) -> Result {
         let mut cursor = num(p, "since", 0, u64::MAX)?;
+        let venue = self.venue_id();
+        let generation = self.state.lock().unwrap().generation.clone();
+        // A cursor is all three; a reader that names another venue or
+        // generation holds sequence numbers that mean nothing here.
+        for (key, ours) in [("venue", venue.as_deref()), ("generation", Some(generation.as_str()))] {
+            ensure(
+                p[key].is_null() || p[key].as_str() == ours,
+                "event history expired",
+            )?;
+        }
         while !self.stopping.load(Ordering::Acquire) {
             if disconnected(out)? {
                 break;
@@ -924,7 +959,12 @@ impl Hub {
                     continue;
                 }
                 cursor = n;
-                if p["seat"].is_null() || e["seat"] == p["seat"] {
+                // The daemon's own events name no seat and go to every reader.
+                if p["seat"].is_null() || e["seat"] == p["seat"] || e["seat"] == "" {
+                    let mut e = e;
+                    e["schema"] = json!("pomar.events/v1");
+                    e["venue"] = json!(venue);
+                    e["generation"] = json!(generation);
                     write_line(out, &e)?;
                 }
             }

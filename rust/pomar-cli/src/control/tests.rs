@@ -458,6 +458,20 @@ fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
         assert!(s.events.iter().any(|e| e["type"] == format!("turn.{ended}").as_str()
             || e["event"] == format!("turn.{ended}").as_str()));
     }
+    // Idle is claimed for a clean ending only.
+    for (id, ended, ambiguous, harness) in [
+        ("clean-end", "completed", false, "harness.idle"),
+        ("lost-end", "failed", true, "harness.state_unknown"),
+    ] {
+        let one = hub(h.home.clone());
+        {
+            let mut s = one.state.lock().unwrap();
+            s.enter(id)?;
+            s.turns.push_back(json!({"turn_id":id,"seat":id,"incarnation":"i-1","status":"running","seq":0}));
+        }
+        one.finish(id, id, "i-1", ended, (None, None, None), 0, Instant::now(), ambiguous, None);
+        assert_eq!(one.state.lock().unwrap().events.back().unwrap()["event"], harness);
+    }
     // An index that cannot be written or replaced: nothing uncommitted is served.
     let index = h.home.join("index");
     let durable = fs::read(&index)?;
@@ -953,7 +967,19 @@ fn control_roundtrip() -> Result {
         "completed"
     );
     let mut events = request(&h, "events.subscribe", json!({"seat":"test","since":1}))?;
-    assert_eq!(next(&mut events)?["event"], "turn.completed");
+    let mut generation = Value::Null;
+    for kind in ["harness.busy", "turn.completed", "harness.idle"] {
+        let e = next(&mut events)?;
+        assert_eq!(e["event"], kind);
+        assert_eq!(e["schema"], "pomar.events/v1");
+        assert!(e["at_ms"].is_u64(), "{e}");
+        generation = e["generation"].clone();
+    }
+    // The generation outlives the restart above, and another one is refused.
+    assert_eq!(generation.as_str(), Some(h.state.lock().unwrap().generation.as_str()));
+    let other = json!({"since":1,"generation":"g-other"});
+    let mut refused = request(&h, "events.subscribe", other)?;
+    assert_eq!(next(&mut refused)?["error"], "event history expired");
     // Exercise the actual control route with a subscriber and a single
     // vendor stream. A callback reuses the original request ID.
     let (a, peer) = UnixStream::pair()?;
@@ -1116,7 +1142,18 @@ fn interrupted_index_refuses_reexecution() -> Result {
         s.prior("demo", &json!("digest")).unwrap()["status"],
         "failed"
     );
-    assert_eq!(s.events.back().unwrap()["event"], "turn.failed");
+    let kinds = s.events.iter().map(|e| e["event"].as_str().unwrap());
+    assert!(kinds.eq(["turn.failed", "harness.state_unknown", "daemon.restarted"]));
+    let generation = s.generation.clone();
+    drop(s);
+    let again = hub(h.home.clone());
+    again.restore(&[])?;
+    assert_eq!(again.state.lock().unwrap().generation, generation);
+    // A reader that follows one seat still learns that the daemon restarted.
+    let mut seat = request(&again, "events.subscribe", json!({"seat":"demo"}))?;
+    let seen: Vec<_> = (0..4).map(|_| next(&mut seat)).collect::<Result<_>>()?;
+    assert_eq!(seen[3]["event"], "daemon.restarted");
+    again.stopping.store(true, Ordering::Release);
     fs::remove_dir_all(root)
 }
 

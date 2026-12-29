@@ -228,7 +228,23 @@ An operation that reports an index error may still have taken effect, and its
 event may be sent after a later write succeeds.
 Managed lifecycle changes emit seat.up, seat.parked, seat.stopped,
 seat.recovered, seat.uncertain and turn.started, turn.completed, turn.failed, turn.cancelled
-or turn.timed_out. Events carry metadata only. After a cursor expires, inspect
+or turn.timed_out. Events carry metadata only.
+
+Each event has `schema` (`pomar.events/v1`), `venue`, `generation`, `seq` and
+`at_ms`. `seq` orders events within one generation; `at_ms` is wall clock, is
+absent on events recorded by an earlier version, and orders nothing. Pass
+`venue` and `generation` with `since`: if either differs the call answers
+`event history expired`.
+
+`harness.busy` follows an admitted turn. `harness.idle` follows a turn that
+ended without ambiguity on a machine left running. `harness.state_unknown`
+follows a lost connection, a provider error, an unconfirmed stop or a daemon
+restart, and claims neither. A confirmed stop is reported by `seat.stopped`
+alone. `daemon.restarted` names no seat and reaches every reader. Pomar does
+not see timers or scheduled work queued inside a harness, so their silence is
+not reported.
+
+After a cursor expires, inspect
 current state before resubscribing. Out-of-band operations need a fresh status
 read.
 
