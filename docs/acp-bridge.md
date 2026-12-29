@@ -30,9 +30,10 @@ and other methods are refused. A turn that hits Claude's turn limit is an
 error, not a stop reason. An answer to a permission request that arrives after
 its turn ended is ignored. A new bridge on a running seat continues the
 same guest conversation. Prompts accept text and resource links. The frame
-shapes come from a host build of claude 2.1.357. One live guest turn, whose prompt
-asked for no tools, passed on 2026-12-29; tool calls and permission requests
-have not been qualified live.
+shapes come from a host build of claude 2.1.357. On 2026-12-29 one live guest turn
+whose prompt asked for no tools passed, and so did one with a single tool call: a
+fixed read-only command, whose one permission request was allowed once. A rejected
+permission, other tools and repeated calls have not been qualified live.
 
 ## Prepare a fresh pilot
 
