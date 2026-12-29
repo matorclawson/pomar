@@ -271,7 +271,8 @@ as `since`, with its `venue` and `generation`. It holds `seats` (`seat`,
 running `turns` (`turn_id`, `seat`, `incarnation`, `last_output_age_ms`).
 `harness` is `busy`, `idle`, `state_unknown`, or null where nothing has been
 observed on that machine. No event is published between `seq` and the reading
-of the rows. `busy` alone is not tied to `seq`: it says a turn or a call was in
+of the rows. `busy`, `idle_sec` and `last_output_age_ms` are not tied to
+`seq`: they change without events and are true when read. `busy` says a turn or a call was in
 progress when the row was read, and its end may send no event, so take a new
 snapshot to see it clear. While it is true the row can also show what a
 following event reports: apply events by incarnation, and let the later one
