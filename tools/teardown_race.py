@@ -11,6 +11,8 @@ Run procedure, on ENG-UK, after independent review of these files:
    Run the wrapper with absolute paths.
 Nothing is created unless the scratch, kit pin, profile and capacity checks all pass.
 The host lock is taken by the wrapper; this script cannot verify it independently.
+The disk budget is checked, not enforced: there is no quota, so another writer, or
+growth between two checks, can still consume more than was budgeted.
 
 The provider is a synthetic offline shell script, so a PASS covers the daemon's
 bound-failure and teardown path and says nothing about a real vendor failure.
@@ -116,6 +118,22 @@ def file_sha256(path):
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
+def room(work, profile, seats):
+    """Refuses unless the disk, as it is now, holds this many more retained seats."""
+    per_seat = seat_bytes(profile)
+    disk = os.statvfs(work)
+    capacity = bench_guard.space(disk.f_blocks * disk.f_frsize, disk.f_bavail * disk.f_frsize,
+                                 0, seats * per_seat, MARGIN_BYTES)
+    bench_guard.check(capacity["fits"], "not enough disk for every retained seat")
+    return per_seat, capacity
+
+
+def other_bytes(work):
+    """What the scratch holds outside the workspace images."""
+    return sum(os.lstat(os.path.join(folder, name)).st_blocks * 512
+               for folder, _, names in os.walk(work) for name in names if name != "workspace.ext4")
+
+
 def preflight(options, environ=os.environ):
     """Every gate that must pass before anything is created."""
     check = bench_guard.check
@@ -131,11 +149,7 @@ def preflight(options, environ=os.environ):
     check(pin == options.build_record_sha256, "kit is not the reviewed build")
     profile = json.loads(options.profile.read_text())
     check(profile.get("allowedHosts") == [], "profile must be offline")
-    per_seat = seat_bytes(profile)
-    disk = os.statvfs(work)
-    capacity = bench_guard.space(disk.f_blocks * disk.f_frsize, disk.f_bavail * disk.f_frsize,
-                                 0, options.attempts * per_seat, MARGIN_BYTES)
-    check(capacity["fits"], "not enough disk for every retained seat")
+    per_seat, capacity = room(work, profile, options.attempts)
     return profile, dict(build_record=record, build_record_sha256=pin,
                          seat_bytes=per_seat, capacity=capacity)
 
@@ -243,6 +257,8 @@ def main():
         with open(daemon_log, "x") as log:
             for index in range(options.attempts):
                 seat = f"r{index}"
+                # Again each time: the store may have grown and other work may be writing.
+                room(work, profile, options.attempts - index)
                 venue.run("seat", "profile", seat, "--config", str(config), "--create-workspace")
                 names.append(seat)
                 if venue.daemon is None:
@@ -257,6 +273,8 @@ def main():
                     hit = True
                     break
                 venue.run("seat", "stop", seat)
+                bench_guard.check(other_bytes(work) <= (index + 1) * OTHER_BYTES,
+                                  "files outside the workspaces outgrew their allowance")
     except Exception as error:
         report["error"] = type(error).__name__
     finally:

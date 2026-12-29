@@ -87,6 +87,23 @@ class Preflight(unittest.TestCase):
         with patch.object(race, "file_sha256", return_value=self.profile["baseSHA256"]):
             self.assertGreater(race.seat_bytes(self.profile), 40 << 30)
 
+    def test_checks_the_disk_and_store_as_they_are_now(self):
+        work = self.options.venue.parent
+        with patch.object(os, "statvfs", return_value=self.disk):
+            before = race.room(work, self.profile, 1)[0]
+            (Path(self.profile["store"]) / "added").write_bytes(b"a" * 50)
+            self.assertEqual(race.room(work, self.profile, 1)[0], before + 50)
+            self.disk.f_bavail = 0
+            with self.assertRaises(ValueError):
+                race.room(work, self.profile, 1)
+
+    def test_counts_files_outside_the_workspaces(self):
+        work = self.options.venue.parent
+        (work / "workspace.ext4").write_bytes(b"w" * 8192)
+        self.assertEqual(race.other_bytes(work), 0)
+        (work / "daemon.log").write_bytes(b"l" * 8192)
+        self.assertGreaterEqual(race.other_bytes(work), 8192)
+
     def test_refuses_a_base_that_is_not_pinned(self):
         Path(self.profile["base"]).write_bytes(b"other")
         self.refused("pinned file")
