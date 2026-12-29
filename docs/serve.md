@@ -259,9 +259,11 @@ as `since`, with its `venue` and `generation`. It holds `seats` (`seat`,
 running `turns` (`turn_id`, `seat`, `incarnation`, `last_output_age_ms`).
 `harness` is `busy`, `idle`, `state_unknown`, or null where nothing has been
 observed on that machine. No event is published between `seq` and the reading
-of the rows. A seat with `busy` true has a turn or a lifecycle call in
-progress, and its row can already show what a following event reports: apply
-events by incarnation, and let the later one stand. It answers `unavailable`
+of the rows. `busy` alone is not tied to `seq`: it says a turn or a call was in
+progress when the row was read, and its end may send no event, so take a new
+snapshot to see it clear. While it is true the row can also show what a
+following event reports: apply events by incarnation, and let the later one
+stand. It answers `unavailable`
 while the daemon holds state it has not written, or if events keep arriving
 while it reads. Out-of-band operations need a fresh status
 read.
