@@ -513,6 +513,8 @@ fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
     let mut stream = request(&one, "events.subscribe", json!({"since":committed}))?;
     stream.get_ref().set_read_timeout(Some(Duration::from_millis(400)))?;
     assert!(next(&mut stream).is_err(), "served an unwritten event");
+    // Nor is a snapshot taken of state that may not survive.
+    assert_eq!(call(&one, "events.snapshot", json!({}))?["error"], "unavailable");
     one.test_unsynced_home.store(false, Ordering::Release);
     one.persist(&one.state.lock().unwrap())?;
     stream.get_ref().set_read_timeout(Some(Duration::from_secs(5)))?;
@@ -1028,6 +1030,16 @@ fn control_roundtrip() -> Result {
         assert!(e["at_ms"].is_u64(), "{e}");
         generation = e["generation"].clone();
     }
+    // A snapshot names the cursor to resume from and what is true at it.
+    let now = call(&h, "events.snapshot", json!({}))?;
+    assert_eq!(now["generation"], generation, "{now}");
+    assert_eq!(now["turns"], json!([]), "{now}");
+    let seat = now["seats"].as_array().unwrap().iter().find(|s| s["seat"] == "test").unwrap();
+    assert_eq!(seat["harness"], "idle", "{now}");
+    let resume = json!({"since":now["seq"],"venue":now["venue"],"generation":now["generation"]});
+    let mut resumed = request(&h, "events.subscribe", resume)?;
+    resumed.get_ref().set_read_timeout(Some(Duration::from_millis(400)))?;
+    assert!(next(&mut resumed).is_err(), "nothing follows the snapshot yet");
     // The generation outlives the restart above, and another one is refused.
     assert_eq!(generation.as_str(), Some(h.state.lock().unwrap().generation.as_str()));
     for other in [

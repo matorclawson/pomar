@@ -43,6 +43,8 @@ struct State {
     durable: std::cell::Cell<u64>,
     // Names this run of sequence numbers; kept as long as the index is.
     generation: String,
+    // The last harness state each seat's events announced, for the snapshot.
+    harness: BTreeMap<String, Value>,
     busy: BTreeSet<String>,
     waking: BTreeSet<String>,
     starting: BTreeMap<String, Value>,
@@ -187,6 +189,10 @@ impl State {
             .ok_or_else(|| io::Error::other("unknown turn"))
     }
     fn event(&mut self, kind: &str, name: &str, inc: &Value, turn: &Value) {
+        if let Some(state) = kind.strip_prefix("harness.") {
+            self.harness
+                .insert(name.into(), json!({"incarnation":inc,"state":state}));
+        }
         let seq = self
             .events
             .back()
@@ -256,7 +262,7 @@ impl Hub {
         let tmp = self.home.join(persistent::random("pending")?);
         save(
             &tmp,
-            &json!({"generation":s.generation,"turns":s.turns,"events":s.events,"blocked":s.blocked,"incidents":s.incidents.snapshot()}),
+            &json!({"generation":s.generation,"harness":s.harness,"turns":s.turns,"events":s.events,"blocked":s.blocked,"incidents":s.incidents.snapshot()}),
         )?;
         fs::rename(tmp, self.home.join("index"))?;
         #[cfg(test)]
@@ -282,6 +288,9 @@ impl Hub {
             // An index from before generations starts one.
             if let Some(g) = doc["generation"].as_str() {
                 s.generation = g.into();
+            }
+            if let Some(harness) = doc.get("harness") {
+                s.harness = serde_json::from_value(harness.clone())?;
             }
             s.turns = serde_json::from_value(doc["turns"].clone())?;
             s.events = serde_json::from_value(doc["events"].clone())?;
@@ -932,6 +941,51 @@ impl Hub {
             thread::sleep(Duration::from_millis(40));
         }
     }
+    /// Every state an event can announce, as of one sequence number. Seat
+    /// rows are read after it, so they are never older: replaying the events
+    /// that follow converges.
+    fn snapshot(&self) -> Result<Value> {
+        let unavailable = || io::Error::other("unavailable");
+        let venue = self.venue_id().ok_or_else(unavailable)?;
+        let (seq, generation, harness, turns) = {
+            let s = self.state.lock().unwrap();
+            // Memory ahead of the index holds state a restart may not have.
+            let newest = s.events.back().and_then(|e| e["seq"].as_u64()).unwrap_or(0);
+            ensure(
+                !self.stopping.load(Ordering::Acquire) && newest == s.durable.get(),
+                "unavailable",
+            )?;
+            let turns: Vec<Value> = s
+                .turns
+                .iter()
+                .filter(|t| active(t))
+                .map(|t| {
+                    let age = t["turn_id"]
+                        .as_str()
+                        .and_then(|id| s.heard.get(id))
+                        .map(|heard| heard.lock().unwrap().elapsed().as_millis() as u64);
+                    json!({"turn_id":t["turn_id"],"seat":t["seat"],"incarnation":t["incarnation"],"last_output_age_ms":age})
+                })
+                .collect();
+            (newest, s.generation.clone(), s.harness.clone(), turns)
+        };
+        let seats: Vec<Value> = seats()?
+            .into_iter()
+            .map(|row| {
+                let row = self.decorate(row);
+                let known = row["id"].as_str().and_then(|name| harness.get(name));
+                // A state belongs to the machine it was observed on.
+                let state = known
+                    .filter(|h| h["incarnation"] == row["incarnation"] && row["phase"] != "stopped")
+                    .map_or(Value::Null, |h| h["state"].clone());
+                json!({"seat":row["id"],"incarnation":row["incarnation"],"phase":row["phase"],
+                    "harness":state,"requires_restart":row["requires_restart"],"idle_sec":row["idle_sec"]})
+            })
+            .collect();
+        Ok(
+            json!({"schema":"pomar.events/v1","venue":venue,"generation":generation,"seq":seq,"seats":seats,"turns":turns}),
+        )
+    }
     fn events(&self, p: &Value, out: &mut UnixStream) -> Result {
         let mut cursor = num(p, "since", 0, u64::MAX)?;
         let venue = self.venue_id();
@@ -1086,6 +1140,7 @@ impl Hub {
                 return self.watch(id()?, p, out, method == "turn.subscribe")
             }
             "events.subscribe" => return self.events(p, out),
+            "events.snapshot" => self.snapshot()?,
             _ => return Err(io::Error::other("unknown method")),
         };
         write_line(out, &result)

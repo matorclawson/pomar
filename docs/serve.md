@@ -218,7 +218,8 @@ Use separate connections for the three examples. Methods include
 `daemon.status`, `daemon.stop`, `venue.status`, `seat.list`, `seat.status`,
 `seat.up`, `seat.wake`, `seat.stop`, `seat.park`, `seat.hibernate`, `seat.recover`,
 `seat.diff`, `turn.start`, `turn.reply`, `turn.list`, `turn.status`, `turn.wait`, `turn.cancel`,
-`turn.incident`, `turn.incidents`, `turn.subscribe` and `events.subscribe`. Seat methods take `name`. Turn methods
+`turn.incident`, `turn.incidents`, `turn.subscribe`, `events.subscribe` and
+`events.snapshot`. Seat methods take `name`. Turn methods
 use `seat` or `turn_id`. Option keys use underscores. The raw diff response
 uses `patch_hex`. The CLI writes the original bytes. Errors use an `error` field.
 
@@ -250,10 +251,14 @@ There are no heartbeat or stall events. `turn.status` on a running turn has
 `last_output_age_ms`: the time since the peer last completed a frame, or since
 the turn began. The reader applies its own threshold.
 
-After a cursor expires, inspect
-current state before resubscribing. There is no atomic snapshot yet, so
-`seat.list` and `turn.list` can miss a transition between the read and the new
-subscription. Out-of-band operations need a fresh status
+After a cursor expires, call `events.snapshot`, then subscribe with its `seq`
+as `since`, with its `venue` and `generation`. It holds `seats` (`seat`,
+`incarnation`, `phase`, `harness`, `requires_restart`, `idle_sec`) and the
+running `turns` (`turn_id`, `seat`, `incarnation`, `last_output_age_ms`).
+`harness` is `busy`, `idle`, `state_unknown`, or null where nothing has been
+observed on that machine. Seat rows are read after `seq` is fixed, so they can
+already show what a following event reports. It answers `unavailable` while
+the daemon holds state it has not written. Out-of-band operations need a fresh status
 read.
 
 The private .control index retains 256 lifecycle events and 128 recent turns
