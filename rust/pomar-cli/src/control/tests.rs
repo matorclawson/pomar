@@ -185,6 +185,7 @@ fn hub(home: PathBuf) -> Arc<Hub> {
         test_unsynced_journal: AtomicBool::new(false),
         #[cfg(test)]
         test_unsynced_home: AtomicBool::new(false),
+        test_snapshot_events: Default::default(),
     })
 }
 /// Only stops a hung test. A loaded machine can take several seconds to
@@ -513,6 +514,8 @@ fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
     let mut stream = request(&one, "events.subscribe", json!({"since":committed}))?;
     stream.get_ref().set_read_timeout(Some(Duration::from_millis(400)))?;
     assert!(next(&mut stream).is_err(), "served an unwritten event");
+    // Nor is a snapshot taken of state that may not survive.
+    assert_eq!(call(&one, "events.snapshot", json!({}))?["error"], "unavailable");
     one.test_unsynced_home.store(false, Ordering::Release);
     one.persist(&one.state.lock().unwrap())?;
     stream.get_ref().set_read_timeout(Some(Duration::from_secs(5)))?;
@@ -531,6 +534,13 @@ fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
     let mut late = request(&one, "events.subscribe", json!({"since":sent}))?;
     late.get_ref().set_read_timeout(Some(Duration::from_secs(5)))?;
     assert_eq!(next(&mut late)?["error"], "event history expired");
+    // A resume from zero, as a fresh venue's snapshot gives, is held to the
+    // same rule; a call naming no generation still reads what is kept.
+    let generation = one.state.lock().unwrap().generation.clone();
+    let resume = json!({"since":0,"venue":one.venue_id(),"generation":generation});
+    let mut zero = request(&one, "events.subscribe", resume)?;
+    zero.get_ref().set_read_timeout(Some(Duration::from_secs(5)))?;
+    assert_eq!(next(&mut zero)?["error"], "event history expired");
     one.test_unsynced_home.store(false, Ordering::Release);
     one.stopping.store(true, Ordering::Release);
     // A completion that could not be committed reads running again, and still
@@ -1028,6 +1038,38 @@ fn control_roundtrip() -> Result {
         assert!(e["at_ms"].is_u64(), "{e}");
         generation = e["generation"].clone();
     }
+    // A snapshot names the cursor to resume from and what is true at it.
+    let now = call(&h, "events.snapshot", json!({}))?;
+    assert_eq!(now["generation"], generation, "{now}");
+    assert_eq!(now["turns"], json!([]), "{now}");
+    let seat = now["seats"].as_array().unwrap().iter().find(|s| s["seat"] == "test").unwrap();
+    assert_eq!(seat["harness"], "idle", "{now}");
+    let resume = json!({"since":now["seq"],"venue":now["venue"],"generation":now["generation"]});
+    let mut resumed = request(&h, "events.subscribe", resume)?;
+    resumed.get_ref().set_read_timeout(Some(Duration::from_millis(400)))?;
+    assert!(next(&mut resumed).is_err(), "nothing follows the snapshot yet");
+    // An event published while the seat rows are read restarts the snapshot,
+    // so its cursor is never older than its rows; one that cannot settle says so.
+    let seq = now["seq"].as_u64().unwrap();
+    h.test_snapshot_events.store(1, Ordering::Release);
+    assert_eq!(call(&h, "events.snapshot", json!({}))?["seq"], seq + 1);
+    h.test_snapshot_events.store(100, Ordering::Release);
+    assert_eq!(call(&h, "events.snapshot", json!({}))?["error"], "unavailable");
+    h.test_snapshot_events.store(0, Ordering::Release);
+    assert_eq!(seat["busy"], false, "{now}");
+    // busy is read now, not at the cursor: a call whose last event is already
+    // in it still shows, and its end sends nothing.
+    let busy = |h: &Arc<Hub>| -> Result<(Value, Value)> {
+        let now = call(h, "events.snapshot", json!({}))?;
+        let seat = now["seats"].as_array().unwrap().iter().find(|s| s["seat"] == "test").unwrap().clone();
+        Ok((now["seq"].clone(), seat["busy"].clone()))
+    };
+    h.state.lock().unwrap().enter("test")?;
+    let during = busy(&h)?;
+    h.state.lock().unwrap().leave("test");
+    let after = busy(&h)?;
+    assert_eq!((&during.1, &after.1), (&json!(true), &json!(false)));
+    assert_eq!(during.0, after.0);
     // The generation outlives the restart above, and another one is refused.
     assert_eq!(generation.as_str(), Some(h.state.lock().unwrap().generation.as_str()));
     for other in [
@@ -1206,6 +1248,19 @@ fn interrupted_index_refuses_reexecution() -> Result {
     let again = hub(h.home.clone());
     again.restore(&[])?;
     assert_eq!(again.state.lock().unwrap().generation, generation);
+    // An index written before the harness map keeps what its events observed.
+    let older = hub(h.home.clone());
+    let mut s = State { generation: generation.clone(), ..State::default() };
+    s.event("harness.idle", "demo", &json!("i-1"), &Value::Null);
+    older.persist(&s)?;
+    let index = h.home.join("index");
+    let mut doc = crate::read(&index)?;
+    doc.as_object_mut().unwrap().remove("harness");
+    fs::write(&index, serde_json::to_vec(&doc)?)?;
+    let upgraded = hub(h.home.clone());
+    upgraded.restore(&[])?;
+    assert_eq!(upgraded.state.lock().unwrap().harness["demo"], json!({"incarnation":"i-1","state":"idle"}));
+    upgraded.persist(&State { generation: generation.clone(), ..State::default() })?;
     // This venue has no identifier, so no cursor can name it.
     for venue in [Value::Null, json!(5), json!("v-other")] {
         let cursor = json!({"venue":venue,"generation":generation});
