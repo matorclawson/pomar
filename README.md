@@ -26,10 +26,10 @@ Median of 20 real-VM samples on one shared Mac (12 cores, 64 GiB), with a synthe
 
 | Measure | Median |
 |---|---|
-| Wake a parked seat, sealed profile | 1.09 s |
-| Wake a parked seat, base image rehashed | 17.08 s |
-| Turn round trip | 51 ms |
-| Daemon restart | 34 ms |
+| Wake a parked seat, sealed profile | 1.05 s |
+| Wake a parked seat, base image rehashed | 16.97 s |
+| Turn round trip | 47 ms |
+| Daemon restart | 32 ms |
 
 The daemon was killed 40 times, each time after a new turn finished, and that turn's incident record read back unchanged every time. Ranges, limits, raw samples and how to reproduce: [BENCHMARKS.md](BENCHMARKS.md).
 

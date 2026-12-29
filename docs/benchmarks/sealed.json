@@ -1,595 +1,595 @@
 {
  "schema": "pomar.bench/v2",
- "started_utc": "2026-12-28T23:45:04Z",
+ "started_utc": "2026-12-29T00:03:43Z",
  "source_commit_declared": "973062bc4238300888855b7c41a6d31f25a2db69",
  "sealed_profile": true,
  "samples": {
   "first_boot": [
    {
-    "ms": 1104.7,
-    "load1": 3.84,
+    "ms": 1216.6,
+    "load1": 4.55,
     "host": {
      "verification": "sealed",
-     "seed_check": 0.4,
-     "store_clone": 12.2,
+     "seed_check": 0.5,
+     "store_clone": 10.1,
      "rootfs_clone": 0.3,
-     "vz_create_start": 417.7,
-     "guest_setup": 112.2,
-     "guestd_ready": 107.9,
-     "total_boot_to_ready": 1062.1
+     "vz_create_start": 361.3,
+     "guest_setup": 72.3,
+     "guestd_ready": 229.0,
+     "total_boot_to_ready": 1102.9
     }
    }
   ],
   "wake": [
    {
-    "ms": 1073.4,
-    "load1": 3.84,
+    "ms": 971.4,
+    "load1": 4.43,
     "host": {
      "verification": "sealed",
      "seed_check": 0.3,
-     "store_clone": 12.8,
-     "rootfs_clone": 0.3,
-     "vz_create_start": 339.4,
-     "guest_setup": 64.5,
-     "guestd_ready": 180.6,
-     "total_boot_to_ready": 941.9
+     "store_clone": 11.5,
+     "rootfs_clone": 0.4,
+     "vz_create_start": 317.4,
+     "guest_setup": 57.0,
+     "guestd_ready": 210.6,
+     "total_boot_to_ready": 943.4
     }
    },
    {
-    "ms": 990.5,
-    "load1": 3.93,
+    "ms": 1109.4,
+    "load1": 4.43,
     "host": {
      "verification": "sealed",
      "seed_check": 0.2,
-     "store_clone": 11.4,
+     "store_clone": 12.2,
      "rootfs_clone": 0.3,
-     "vz_create_start": 336.0,
-     "guest_setup": 59.7,
-     "guestd_ready": 204.1,
-     "total_boot_to_ready": 958.1
+     "vz_create_start": 339.1,
+     "guest_setup": 74.9,
+     "guestd_ready": 214.9,
+     "total_boot_to_ready": 1006.3
     }
    },
    {
-    "ms": 1090.8,
-    "load1": 3.93,
+    "ms": 1108.4,
+    "load1": 4.43,
     "host": {
      "verification": "sealed",
-     "seed_check": 0.3,
-     "store_clone": 11.7,
+     "seed_check": 0.2,
+     "store_clone": 12.3,
      "rootfs_clone": 0.3,
      "vz_create_start": 338.6,
-     "guest_setup": 68.3,
-     "guestd_ready": 205.2,
-     "total_boot_to_ready": 964.0
+     "guest_setup": 76.9,
+     "guestd_ready": 211.5,
+     "total_boot_to_ready": 981.8
     }
    },
    {
-    "ms": 1103.6,
-    "load1": 3.93,
-    "host": {
-     "verification": "sealed",
-     "seed_check": 0.3,
-     "store_clone": 12.7,
-     "rootfs_clone": 0.3,
-     "vz_create_start": 364.1,
-     "guest_setup": 59.5,
-     "guestd_ready": 219.3,
-     "total_boot_to_ready": 1012.7
-    }
-   },
-   {
-    "ms": 1201.3,
-    "load1": 3.94,
-    "host": {
-     "verification": "sealed",
-     "seed_check": 0.3,
-     "store_clone": 11.8,
-     "rootfs_clone": 0.3,
-     "vz_create_start": 379.5,
-     "guest_setup": 68.0,
-     "guestd_ready": 214.6,
-     "total_boot_to_ready": 1088.5
-    }
-   },
-   {
-    "ms": 1185.8,
-    "load1": 3.94,
+    "ms": 1103.7,
+    "load1": 4.39,
     "host": {
      "verification": "sealed",
      "seed_check": 0.2,
-     "store_clone": 12.0,
+     "store_clone": 12.2,
      "rootfs_clone": 0.3,
-     "vz_create_start": 393.8,
-     "guest_setup": 85.6,
-     "guestd_ready": 199.5,
-     "total_boot_to_ready": 1063.6
+     "vz_create_start": 332.7,
+     "guest_setup": 77.4,
+     "guestd_ready": 207.3,
+     "total_boot_to_ready": 980.3
     }
    },
    {
-    "ms": 1099.6,
-    "load1": 3.94,
+    "ms": 1116.9,
+    "load1": 4.39,
+    "host": {
+     "verification": "sealed",
+     "seed_check": 0.2,
+     "store_clone": 12.7,
+     "rootfs_clone": 0.3,
+     "vz_create_start": 336.8,
+     "guest_setup": 67.9,
+     "guestd_ready": 206.7,
+     "total_boot_to_ready": 974.9
+    }
+   },
+   {
+    "ms": 1010.1,
+    "load1": 4.39,
+    "host": {
+     "verification": "sealed",
+     "seed_check": 0.2,
+     "store_clone": 12.5,
+     "rootfs_clone": 0.3,
+     "vz_create_start": 337.6,
+     "guest_setup": 59.9,
+     "guestd_ready": 180.3,
+     "total_boot_to_ready": 940.7
+    }
+   },
+   {
+    "ms": 992.5,
+    "load1": 4.2,
+    "host": {
+     "verification": "sealed",
+     "seed_check": 0.2,
+     "store_clone": 12.1,
+     "rootfs_clone": 0.3,
+     "vz_create_start": 343.8,
+     "guest_setup": 89.0,
+     "guestd_ready": 125.4,
+     "total_boot_to_ready": 922.5
+    }
+   },
+   {
+    "ms": 1107.5,
+    "load1": 4.2,
     "host": {
      "verification": "sealed",
      "seed_check": 0.2,
      "store_clone": 11.9,
      "rootfs_clone": 0.3,
-     "vz_create_start": 401.3,
-     "guest_setup": 70.7,
-     "guestd_ready": 217.1,
-     "total_boot_to_ready": 1048.3
+     "vz_create_start": 341.0,
+     "guest_setup": 92.3,
+     "guestd_ready": 211.6,
+     "total_boot_to_ready": 1004.4
     }
    },
    {
-    "ms": 1117.8,
-    "load1": 4.9,
+    "ms": 996.9,
+    "load1": 4.2,
+    "host": {
+     "verification": "sealed",
+     "seed_check": 0.2,
+     "store_clone": 12.5,
+     "rootfs_clone": 0.3,
+     "vz_create_start": 318.5,
+     "guest_setup": 64.4,
+     "guestd_ready": 176.5,
+     "total_boot_to_ready": 925.9
+    }
+   },
+   {
+    "ms": 1004.2,
+    "load1": 4.2,
     "host": {
      "verification": "sealed",
      "seed_check": 0.3,
-     "store_clone": 10.9,
+     "store_clone": 11.4,
      "rootfs_clone": 0.3,
-     "vz_create_start": 355.8,
-     "guest_setup": 61.0,
-     "guestd_ready": 231.7,
-     "total_boot_to_ready": 1031.4
+     "vz_create_start": 344.5,
+     "guest_setup": 63.3,
+     "guestd_ready": 177.6,
+     "total_boot_to_ready": 945.9
     }
    },
    {
-    "ms": 1088.8,
-    "load1": 4.9,
+    "ms": 992.4,
+    "load1": 4.27,
     "host": {
      "verification": "sealed",
      "seed_check": 0.2,
-     "store_clone": 15.2,
-     "rootfs_clone": 0.3,
-     "vz_create_start": 363.4,
-     "guest_setup": 54.9,
-     "guestd_ready": 186.8,
-     "total_boot_to_ready": 976.7
+     "store_clone": 12.8,
+     "rootfs_clone": 0.4,
+     "vz_create_start": 295.2,
+     "guest_setup": 71.1,
+     "guestd_ready": 195.2,
+     "total_boot_to_ready": 930.0
     }
    },
    {
-    "ms": 982.7,
-    "load1": 4.9,
+    "ms": 1093.2,
+    "load1": 4.27,
     "host": {
      "verification": "sealed",
      "seed_check": 0.2,
-     "store_clone": 10.6,
+     "store_clone": 12.5,
      "rootfs_clone": 0.3,
-     "vz_create_start": 370.2,
-     "guest_setup": 58.6,
-     "guestd_ready": 102.0,
-     "total_boot_to_ready": 896.4
+     "vz_create_start": 341.8,
+     "guest_setup": 80.4,
+     "guestd_ready": 216.1,
+     "total_boot_to_ready": 996.9
     }
    },
    {
-    "ms": 1099.7,
-    "load1": 4.9,
+    "ms": 1000.3,
+    "load1": 4.27,
     "host": {
      "verification": "sealed",
      "seed_check": 0.2,
-     "store_clone": 11.5,
+     "store_clone": 11.7,
      "rootfs_clone": 0.3,
-     "vz_create_start": 386.4,
-     "guest_setup": 76.0,
-     "guestd_ready": 117.3,
-     "total_boot_to_ready": 948.0
+     "vz_create_start": 314.2,
+     "guest_setup": 75.4,
+     "guestd_ready": 201.0,
+     "total_boot_to_ready": 951.6
     }
    },
    {
-    "ms": 1188.9,
-    "load1": 4.91,
-    "host": {
-     "verification": "sealed",
-     "seed_check": 0.3,
-     "store_clone": 10.9,
-     "rootfs_clone": 0.3,
-     "vz_create_start": 348.6,
-     "guest_setup": 63.0,
-     "guestd_ready": 286.3,
-     "total_boot_to_ready": 1059.2
-    }
-   },
-   {
-    "ms": 1093.9,
-    "load1": 4.91,
+    "ms": 1087.5,
+    "load1": 4.08,
     "host": {
      "verification": "sealed",
      "seed_check": 0.2,
-     "store_clone": 10.9,
-     "rootfs_clone": 0.3,
-     "vz_create_start": 355.0,
-     "guest_setup": 72.4,
-     "guestd_ready": 126.7,
-     "total_boot_to_ready": 960.1
+     "store_clone": 11.8,
+     "rootfs_clone": 0.4,
+     "vz_create_start": 341.1,
+     "guest_setup": 75.2,
+     "guestd_ready": 211.9,
+     "total_boot_to_ready": 982.1
     }
    },
    {
-    "ms": 1006.1,
-    "load1": 4.91,
+    "ms": 1091.1,
+    "load1": 4.08,
     "host": {
      "verification": "sealed",
      "seed_check": 0.2,
      "store_clone": 11.1,
      "rootfs_clone": 0.3,
-     "vz_create_start": 338.1,
-     "guest_setup": 68.2,
-     "guestd_ready": 190.1,
-     "total_boot_to_ready": 959.3
+     "vz_create_start": 355.2,
+     "guest_setup": 79.1,
+     "guestd_ready": 204.0,
+     "total_boot_to_ready": 997.5
     }
    },
    {
-    "ms": 1100.7,
-    "load1": 5.96,
+    "ms": 999.4,
+    "load1": 4.08,
     "host": {
      "verification": "sealed",
      "seed_check": 0.2,
-     "store_clone": 11.8,
+     "store_clone": 10.4,
      "rootfs_clone": 0.3,
-     "vz_create_start": 340.1,
-     "guest_setup": 68.2,
-     "guestd_ready": 204.8,
-     "total_boot_to_ready": 978.7
+     "vz_create_start": 345.7,
+     "guest_setup": 67.9,
+     "guestd_ready": 186.2,
+     "total_boot_to_ready": 950.6
     }
    },
    {
-    "ms": 1090.9,
-    "load1": 5.96,
-    "host": {
-     "verification": "sealed",
-     "seed_check": 0.3,
-     "store_clone": 12.5,
-     "rootfs_clone": 0.3,
-     "vz_create_start": 335.0,
-     "guest_setup": 63.7,
-     "guestd_ready": 197.5,
-     "total_boot_to_ready": 958.1
-    }
-   },
-   {
-    "ms": 1117.2,
-    "load1": 5.96,
+    "ms": 1088.2,
+    "load1": 4.0,
     "host": {
      "verification": "sealed",
      "seed_check": 0.2,
-     "store_clone": 11.0,
-     "rootfs_clone": 0.3,
-     "vz_create_start": 341.0,
-     "guest_setup": 75.2,
-     "guestd_ready": 212.6,
-     "total_boot_to_ready": 989.5
-    }
-   },
-   {
-    "ms": 887.6,
-    "load1": 5.72,
-    "host": {
-     "verification": "sealed",
-     "seed_check": 0.3,
-     "store_clone": 10.7,
-     "rootfs_clone": 0.3,
-     "vz_create_start": 324.9,
-     "guest_setup": 80.8,
-     "guestd_ready": 75.9,
-     "total_boot_to_ready": 842.9
-    }
-   },
-   {
-    "ms": 989.1,
-    "load1": 5.72,
-    "host": {
-     "verification": "sealed",
-     "seed_check": 0.3,
      "store_clone": 12.2,
      "rootfs_clone": 0.3,
-     "vz_create_start": 331.6,
-     "guest_setup": 62.9,
-     "guestd_ready": 189.9,
-     "total_boot_to_ready": 936.4
+     "vz_create_start": 324.9,
+     "guest_setup": 76.1,
+     "guestd_ready": 184.9,
+     "total_boot_to_ready": 947.4
     }
    },
    {
-    "ms": 989.3,
-    "load1": 5.72,
+    "ms": 1107.7,
+    "load1": 4.0,
+    "host": {
+     "verification": "sealed",
+     "seed_check": 0.3,
+     "store_clone": 12.4,
+     "rootfs_clone": 0.3,
+     "vz_create_start": 328.2,
+     "guest_setup": 60.6,
+     "guestd_ready": 207.7,
+     "total_boot_to_ready": 965.1
+    }
+   },
+   {
+    "ms": 998.1,
+    "load1": 4.0,
+    "host": {
+     "verification": "sealed",
+     "seed_check": 0.2,
+     "store_clone": 12.6,
+     "rootfs_clone": 0.3,
+     "vz_create_start": 338.3,
+     "guest_setup": 61.9,
+     "guestd_ready": 172.1,
+     "total_boot_to_ready": 933.5
+    }
+   },
+   {
+    "ms": 1014.8,
+    "load1": 4.0,
     "host": {
      "verification": "sealed",
      "seed_check": 0.3,
      "store_clone": 12.3,
      "rootfs_clone": 0.3,
-     "vz_create_start": 318.4,
-     "guest_setup": 63.8,
-     "guestd_ready": 204.8,
-     "total_boot_to_ready": 946.4
+     "vz_create_start": 348.6,
+     "guest_setup": 57.5,
+     "guestd_ready": 190.7,
+     "total_boot_to_ready": 949.9
     }
    }
   ],
   "turn": [
    {
-    "ms": 93.1,
-    "load1": 5.72
+    "ms": 88.3,
+    "load1": 4.48
    },
    {
-    "ms": 34.8,
-    "load1": 5.72
+    "ms": 38.4,
+    "load1": 4.48
    },
    {
-    "ms": 77.7,
-    "load1": 5.72
+    "ms": 77.3,
+    "load1": 4.48
    },
    {
-    "ms": 59.5,
-    "load1": 5.72
+    "ms": 63.3,
+    "load1": 4.48
    },
    {
-    "ms": 37.7,
-    "load1": 5.72
+    "ms": 47.1,
+    "load1": 4.48
    },
    {
-    "ms": 45.1,
-    "load1": 5.72
-   },
-   {
-    "ms": 34.4,
-    "load1": 5.72
-   },
-   {
-    "ms": 42.1,
-    "load1": 5.72
-   },
-   {
-    "ms": 43.4,
-    "load1": 5.72
-   },
-   {
-    "ms": 45.4,
-    "load1": 5.72
-   },
-   {
-    "ms": 38.5,
-    "load1": 5.72
-   },
-   {
-    "ms": 51.2,
-    "load1": 5.5
-   },
-   {
-    "ms": 51.5,
-    "load1": 5.5
+    "ms": 48.8,
+    "load1": 4.48
    },
    {
     "ms": 50.5,
-    "load1": 5.5
+    "load1": 4.48
    },
    {
-    "ms": 62.1,
-    "load1": 5.5
+    "ms": 38.1,
+    "load1": 4.48
    },
    {
-    "ms": 53.7,
-    "load1": 5.5
+    "ms": 44.7,
+    "load1": 4.48
    },
    {
-    "ms": 49.4,
-    "load1": 5.5
+    "ms": 37.3,
+    "load1": 4.48
    },
    {
-    "ms": 62.6,
-    "load1": 5.5
+    "ms": 49.1,
+    "load1": 4.48
    },
    {
-    "ms": 58.2,
-    "load1": 5.5
+    "ms": 38.1,
+    "load1": 4.48
    },
    {
-    "ms": 56.6,
-    "load1": 5.5
+    "ms": 44.6,
+    "load1": 4.48
+   },
+   {
+    "ms": 44.1,
+    "load1": 4.48
+   },
+   {
+    "ms": 51.1,
+    "load1": 4.48
+   },
+   {
+    "ms": 41.1,
+    "load1": 4.48
+   },
+   {
+    "ms": 47.3,
+    "load1": 4.48
+   },
+   {
+    "ms": 51.1,
+    "load1": 4.48
+   },
+   {
+    "ms": 45.6,
+    "load1": 4.48
+   },
+   {
+    "ms": 60.1,
+    "load1": 4.48
    }
   ],
   "incident_read": [
    {
-    "ms": 21.2,
-    "load1": 5.5
+    "ms": 21.4,
+    "load1": 4.48
    },
    {
-    "ms": 17.7,
-    "load1": 5.5
+    "ms": 17.1,
+    "load1": 4.48
    },
    {
-    "ms": 19.6,
-    "load1": 5.5
+    "ms": 22.4,
+    "load1": 4.48
    },
    {
-    "ms": 16.3,
-    "load1": 5.5
+    "ms": 18.9,
+    "load1": 4.48
+   },
+   {
+    "ms": 21.6,
+    "load1": 4.48
    },
    {
     "ms": 22.5,
-    "load1": 5.5
-   },
-   {
-    "ms": 19.1,
-    "load1": 5.5
+    "load1": 4.48
    },
    {
     "ms": 19.2,
-    "load1": 5.5
+    "load1": 4.48
    },
    {
-    "ms": 17.7,
-    "load1": 5.5
+    "ms": 16.8,
+    "load1": 4.48
    },
    {
-    "ms": 19.6,
-    "load1": 5.5
-   },
-   {
-    "ms": 19.3,
-    "load1": 5.5
+    "ms": 16.5,
+    "load1": 4.48
    },
    {
     "ms": 22.3,
-    "load1": 5.5
+    "load1": 4.48
+   },
+   {
+    "ms": 20.0,
+    "load1": 4.48
+   },
+   {
+    "ms": 21.4,
+    "load1": 4.48
    },
    {
     "ms": 16.2,
-    "load1": 5.5
+    "load1": 4.48
    },
    {
-    "ms": 20.1,
-    "load1": 5.5
+    "ms": 22.1,
+    "load1": 4.48
    },
    {
-    "ms": 19.3,
-    "load1": 5.5
+    "ms": 21.1,
+    "load1": 4.48
    },
    {
-    "ms": 15.3,
-    "load1": 5.5
+    "ms": 18.3,
+    "load1": 4.48
    },
    {
-    "ms": 19.7,
-    "load1": 5.5
+    "ms": 21.7,
+    "load1": 4.48
    },
    {
-    "ms": 20.5,
-    "load1": 5.5
+    "ms": 20.0,
+    "load1": 4.48
    },
    {
-    "ms": 18.6,
-    "load1": 5.5
+    "ms": 22.4,
+    "load1": 4.48
    },
    {
-    "ms": 17.8,
-    "load1": 5.5
-   },
-   {
-    "ms": 20.7,
-    "load1": 5.5
+    "ms": 20.0,
+    "load1": 4.48
    }
   ],
   "daemon_restart": [
    {
-    "ms": 29.9,
-    "load1": 5.5
-   },
-   {
-    "ms": 29.5,
-    "load1": 5.5
-   },
-   {
-    "ms": 30.7,
-    "load1": 5.5
+    "ms": 27.6,
+    "load1": 4.48
    },
    {
     "ms": 31.3,
-    "load1": 5.5
+    "load1": 4.48
    },
    {
-    "ms": 31.6,
-    "load1": 5.5
+    "ms": 27.6,
+    "load1": 4.48
+   },
+   {
+    "ms": 32.4,
+    "load1": 4.48
+   },
+   {
+    "ms": 32.0,
+    "load1": 4.48
+   },
+   {
+    "ms": 28.6,
+    "load1": 4.48
+   },
+   {
+    "ms": 32.3,
+    "load1": 4.48
+   },
+   {
+    "ms": 31.2,
+    "load1": 4.48
+   },
+   {
+    "ms": 34.3,
+    "load1": 4.48
+   },
+   {
+    "ms": 33.9,
+    "load1": 4.48
+   },
+   {
+    "ms": 30.1,
+    "load1": 4.48
+   },
+   {
+    "ms": 38.2,
+    "load1": 4.48
+   },
+   {
+    "ms": 37.2,
+    "load1": 4.48
+   },
+   {
+    "ms": 33.0,
+    "load1": 4.48
+   },
+   {
+    "ms": 31.0,
+    "load1": 4.48
+   },
+   {
+    "ms": 31.8,
+    "load1": 4.48
    },
    {
     "ms": 33.5,
-    "load1": 5.5
+    "load1": 4.48
    },
    {
-    "ms": 33.2,
-    "load1": 5.5
+    "ms": 32.1,
+    "load1": 4.48
    },
    {
-    "ms": 33.6,
-    "load1": 5.5
+    "ms": 33.0,
+    "load1": 4.48
    },
    {
-    "ms": 34.0,
-    "load1": 5.5
-   },
-   {
-    "ms": 34.8,
-    "load1": 5.5
-   },
-   {
-    "ms": 34.1,
-    "load1": 5.5
-   },
-   {
-    "ms": 34.1,
-    "load1": 5.5
-   },
-   {
-    "ms": 34.5,
-    "load1": 5.5
-   },
-   {
-    "ms": 36.1,
-    "load1": 5.5
-   },
-   {
-    "ms": 37.9,
-    "load1": 5.5
-   },
-   {
-    "ms": 36.5,
-    "load1": 5.5
-   },
-   {
-    "ms": 39.5,
-    "load1": 5.5
-   },
-   {
-    "ms": 36.4,
-    "load1": 5.5
-   },
-   {
-    "ms": 41.1,
-    "load1": 5.5
-   },
-   {
-    "ms": 38.9,
-    "load1": 5.5
+    "ms": 33.4,
+    "load1": 4.48
    }
   ],
   "wake_all_seats": [
    {
-    "ms": 1893.6,
-    "load1": 5.3
+    "ms": 1925.7,
+    "load1": 4.36
    },
    {
-    "ms": 1897.5,
-    "load1": 5.2
+    "ms": 1853.6,
+    "load1": 4.49
    },
    {
-    "ms": 1850.9,
-    "load1": 5.18
+    "ms": 1939.9,
+    "load1": 4.53
    },
    {
-    "ms": 1870.1,
-    "load1": 5.18
+    "ms": 1873.5,
+    "load1": 4.53
    },
    {
-    "ms": 1889.6,
-    "load1": 5.25
+    "ms": 1865.8,
+    "load1": 4.41
    }
   ],
   "turn_all_seats": [
    {
-    "ms": 291.0,
-    "load1": 5.2
+    "ms": 237.3,
+    "load1": 4.49
    },
    {
-    "ms": 250.1,
-    "load1": 5.2
+    "ms": 268.8,
+    "load1": 4.49
    },
    {
-    "ms": 263.5,
-    "load1": 5.18
+    "ms": 239.6,
+    "load1": 4.53
    },
    {
-    "ms": 286.8,
-    "load1": 5.25
+    "ms": 295.5,
+    "load1": 4.41
    },
    {
-    "ms": 306.0,
-    "load1": 5.25
+    "ms": 303.9,
+    "load1": 4.46
    }
   ]
  },
@@ -603,12 +603,19 @@
    "b1": "stopped",
    "b2": "stopped",
    "b3": "stopped"
+  },
+  "daemon_stopped_when_asked": true,
+  "kit_processes_left": 0,
+  "venue_reserved": {
+   "cpus": 0,
+   "disk": 34359738368,
+   "memory": 0
   }
  },
  "measured": true,
  "teardown_ok": true,
  "version": "pomar 0.1.0-rc.3 slice19",
- "harness_sha256": "4dc43c2de53f97ebb4e1458a1331700dd94c552a2f9354e0eaa875b1fde26572",
+ "harness_sha256": "d1dddef019266e86878d0c6be1510792788cb8d32b1c7cd14093913970243872",
  "kit_sha256": {
   "pomar": "670958cc7f9e10648fc163b44ad0e2381a4b037363363dac1fc14b667cefdeca",
   "pomar-host": "abd3f43c643e89294046fe3b173b5d86873335a4537c6705bf5f3a678cd832e6",
@@ -635,5 +642,5 @@
  },
  "agent": "synthetic offline shell script; no provider, credential or guest network",
  "seats": 4,
- "ended_utc": "2026-12-28T23:47:29Z"
+ "ended_utc": "2026-12-29T00:06:05Z"
 }
