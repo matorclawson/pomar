@@ -673,9 +673,9 @@ fn machine_loss_is_unconfirmed(h: &Arc<Hub>, d: &Path, row: &Value, lock: &File)
     lock.unlock()?;
     thread::sleep(Duration::from_millis(800));
     assert!(watch.is_finished(), "the watch waited for the venue");
-    assert!(!watch.join().unwrap());
+    assert_eq!(watch.join().unwrap(), None);
     drop(venue_held);
-    assert!(machine_uncertain("test", inc));
+    assert_eq!(machine_uncertain("test", inc), Some(true));
     lock.try_lock().unwrap();
     // The boundary: an owner that dies after the watch ends goes unrecorded,
     // and nothing later adds it.
@@ -684,7 +684,7 @@ fn machine_loss_is_unconfirmed(h: &Arc<Hub>, d: &Path, row: &Value, lock: &File)
     drop(peer);
     let turn = call(h, "turn.wait", query)?;
     lock.unlock()?;
-    assert!(machine_uncertain("test", inc));
+    assert_eq!(machine_uncertain("test", inc), Some(true));
     let scope = json!({"schema":"pomar.incident/v2","venue":venue,"seat":"test",
         "incarnation":inc,"turn":turn["turn_id"]});
     let restarted = hub(h.home.clone());
@@ -715,6 +715,62 @@ fn machine_loss_is_unconfirmed(h: &Arc<Hub>, d: &Path, row: &Value, lock: &File)
         }
         h.state.lock().unwrap().blocked.clear();
     }
+    // Every watch so far read the seat, so none of them cost coverage.
+    let coverage = |h: &Arc<Hub>| -> Result<Value> {
+        Ok(call(h, "daemon.status", json!({}))?["incident_coverage"].clone())
+    };
+    let before = coverage(h)?;
+    // A venue taken after a good read: held to the end of the watch, the rest
+    // is unknown. Released in time, the watch looks again.
+    lock.try_lock().unwrap();
+    for (hold, expected) in [(None, None), (Some(100), Some(false))] {
+        persistent::open()?.put(row)?;
+        let watched = inc.to_owned();
+        let watch = thread::spawn(move || machine_uncertain("test", &watched));
+        thread::sleep(Duration::from_millis(50));
+        let venue_held = persistent::open()?;
+        match hold {
+            Some(ms) => {
+                thread::sleep(Duration::from_millis(ms));
+                drop(venue_held);
+                assert_eq!(watch.join().unwrap(), expected);
+            }
+            None => {
+                assert_eq!(watch.join().unwrap(), expected);
+                drop(venue_held);
+            }
+        }
+    }
+    // The marker when the turn's ending cannot be written: before the index is
+    // replaced a restart finds the turn still running, after it the new index.
+    // Either way coverage must not read complete.
+    let index = h.home.join("index");
+    let clean = fs::read(&index)?;
+    lock.unlock()?;
+    for replaced in [false, true] {
+        persistent::open()?.put(row)?;
+        lock.try_lock().unwrap();
+        let one = hub(h.home.clone());
+        let (query, peer) = admitted(&one)?;
+        let venue_held = persistent::open()?;
+        if replaced {
+            one.test_unsynced_home.store(true, Ordering::Release);
+        } else {
+            fs::set_permissions(&h.home, fs::Permissions::from_mode(0o500))?;
+        }
+        lock.unlock()?;
+        drop(peer);
+        let waited = call(&one, "turn.wait", query);
+        fs::set_permissions(&h.home, fs::Permissions::from_mode(0o700))?;
+        waited?;
+        drop(venue_held);
+        assert!(one.stopping.load(Ordering::Acquire), "{replaced}");
+        let restarted = hub(h.home.clone());
+        restarted.restore(&seats()?)?;
+        assert_eq!(coverage(&restarted)?, "incomplete", "{replaced}");
+        fs::write(&index, &clean)?;
+    }
+    lock.try_lock().unwrap();
     // The same gap seen from a turn: its owner dies with the connection while
     // the venue is held. It ends without waiting and records only its start.
     lock.try_lock().unwrap();
@@ -727,7 +783,7 @@ fn machine_loss_is_unconfirmed(h: &Arc<Hub>, d: &Path, row: &Value, lock: &File)
     drop(venue_held);
     assert_eq!(turn["reason"], "peer_eof", "{turn}");
     assert!(turn["teardown"] != "uncertain", "{turn}");
-    assert!(machine_uncertain("test", inc));
+    assert_eq!(machine_uncertain("test", inc), Some(true));
     let scope = json!({"schema":"pomar.incident/v2","venue":venue,"seat":"test",
         "incarnation":inc,"turn":turn["turn_id"]});
     let restarted = hub(h.home.clone());
@@ -736,9 +792,12 @@ fn machine_loss_is_unconfirmed(h: &Arc<Hub>, d: &Path, row: &Value, lock: &File)
         let seen = reader.incident(&scope)?;
         let events = seen["events"].as_array().unwrap();
         assert!(events.iter().map(|e| &e["kind"]).eq(["start"].iter()), "{seen}");
+        // The record cannot say what was missed, so coverage does.
+        assert_eq!(coverage(reader)?, "incomplete");
     }
+    assert_eq!(before, "complete");
     h.state.lock().unwrap().blocked.clear();
-    assert!(!machine_uncertain("test", "i-another"));
+    assert_eq!(machine_uncertain("test", "i-another"), Some(false));
     Ok(())
 }
 fn restart_in_flight(h: &Arc<Hub>) -> Result {
