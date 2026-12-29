@@ -111,7 +111,10 @@ def boot_record(venue, seat):
     mode = {0: "base", 1: "sealed", 2: "full"}[record["mode"]]
     phases = ("seed_check", "store_clone", "rootfs_clone", "vz_create_start",
               "guest_setup", "guestd_ready", "total_boot_to_ready")
-    return {"verification": mode, **{k: round(record[k] / 1e6, 1) for k in phases}}
+    # Newer hosts also time the steps between those phases.
+    spans = ("archive_check", "manager_init", "image_lookup", "launch_custody")
+    return {"verification": mode, **{k: round(record[k] / 1e6, 1)
+                                     for k in phases + tuple(k for k in spans if k in record)}}
 
 
 def processes_left(binary):
