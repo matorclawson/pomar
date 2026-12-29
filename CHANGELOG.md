@@ -4,7 +4,7 @@
 
 ## v0.1.0-rc.3 · Source preview
 
-Covers PRs #253-#299 since rc.2. Source preview only: signed macOS binaries are not published. A real provider failure racing a late cancel has not been exercised live.
+Covers the merged PRs from #253 to #297 (#273 was closed without merging) and #299, which merges before this release. Source preview only: signed macOS binaries are not published. A real provider failure racing a late cancel has not been exercised live.
 
 ### Fixed
 - `tools/teardown_race.py` keeps 32 GiB of disk margin above the 85 percent line, and no longer needs Python 3.11.

@@ -1,6 +1,6 @@
 # Pomar Slice 19 — cutover review candidate
 
-Latest source preview: v0.1.0-rc.3. Changes are listed in the [changelog](CHANGELOG.md).
+Source preview version of this tree: v0.1.0-rc.3. Changes are listed in the [changelog](CHANGELOG.md).
 
 See [NanoClaw runner skill and offline configuration generation](docs/nanoclaw.md) for `pomar integrate openclaw|hermes|nanoclaw` and optional release staging.
 
