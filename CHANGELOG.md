@@ -4,9 +4,7 @@
 
 ### Fixed
 - `tools/teardown_race.py` could not record a pass: it expected `coverage` in a `turn.incident` reply, which has no such field. It now reads `incident_coverage` from `daemon.status`, can also try the cancel-first order (`--order machine`), keeps 50 GiB of disk margin, takes at most two attempts and requires `--accept-unenforced-budget`.
-
-## Fixed
-- `tools/teardown_race.py` keeps 32 GiB of disk margin above the 85 percent line, and no longer needs Python 3.11.
+- `tools/teardown_race.py` no longer needs Python 3.11.
 - `tools/teardown_race.py` refuses a profile for another agent than `agy` before allocating, and `tools/bench_audit.py` refuses a report that pins a file twice.
 - `events.subscribe` sends an event only once the index holding it is on disk, and expires a cursor the retained history no longer covers.
 - `incident_coverage` reads `incomplete` when a turn lost its connection and the daemon could not look at its machine, at all or at the end of its watch, because the venue was held.
