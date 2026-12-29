@@ -17,6 +17,10 @@ DL = pathlib.Path(sys.argv[1]).resolve()
 DL.mkdir(mode=0o700, parents=True, exist_ok=True)
 LOCK, OUT = pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
 (DL / "package-lock.json").write_bytes(LOCK.read_bytes())
+LOCK_SOURCE = "RasaHQ/rasa-video d5f501af2a9726d1e23adf8beb34576d607137e3 package-lock.json"
+LOCK_SHA256 = "12eb19fe010dfe1c8a5602632e3bdd54f95a5cba48a598695b835fb3a49455c8"
+if hashlib.sha256(LOCK.read_bytes()).hexdigest() != LOCK_SHA256:
+    raise SystemExit(f"pin mismatch: the lockfile is not {LOCK_SOURCE}")
 NODE = "v24.24.0"
 CHROMIUM = "159.0.8154.6"  # playwright-core 1.65.2 browsers.json, revision 1255
 MODEL = "c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0"
@@ -75,7 +79,7 @@ def node_and_npm():
     print(len(out),"npm tarballs verified", sum(x["size"] for x in out))
     sums = cached("node-shasums.txt", f"https://nodejs.org/dist/{NODE}/SHASUMS256.txt").decode()
     f = f"node-{NODE}-linux-arm64.tar.xz"
-    want = next(l.split()[0] for l in sums.splitlines() if l.endswith(f))
+    want = next(l.split()[0] for l in sums.splitlines() if l.split()[1] == f)
     need(sha(cached(f, f"https://nodejs.org/dist/{NODE}/{f}")) == want, "node tarball")
 
 def resolve_debs():
@@ -117,22 +121,27 @@ def resolve_debs():
         if op is None: return True
         if have is None: return False
         c=vcmp(have,want); return {"<<":c<0,"<=":c<=0,"=":c==0,">=":c>=0,">>":c>0}[op]
-    # archive keyring from the pinned base
+    # archive keyring from the pinned base, taken again from the verified layers on every run
     ring=DL/"debian-archive-keyring.gpg"
-    if not ring.exists():
-        i=1
-        while (DL/f"base-blob-{i}").exists():
-            with tarfile.open(DL/f"base-blob-{i}",mode="r:*") as t:
-                for n in t:
-                    if n.name.lstrip("./")=="usr/share/keyrings/debian-archive-keyring.gpg" and n.isfile(): ring.write_bytes(t.extractfile(n).read())
-            i+=1
+    ring.unlink(missing_ok=True)
+    i=1
+    while (DL/f"base-blob-{i}").exists():
+        with tarfile.open(DL/f"base-blob-{i}",mode="r:*") as t:
+            for n in t:
+                if n.name.lstrip("./")=="usr/share/keyrings/debian-archive-keyring.gpg" and n.isfile(): ring.write_bytes(t.extractfile(n).read())
+        i+=1
+    need(ring.exists() and ring.stat().st_size>0, "no archive keyring in the base image")
     avail={}; prov={}; indexes=[]
     for tag,root,suite in SUITES:
         cached(f"{tag}-InRelease",f"{root}/dists/{suite}/InRelease")
-        p=subprocess.run(["gpgv","--keyring",str(ring),"--output","-",str(DL/f"{tag}-InRelease")],capture_output=True)
-        good=p.stderr.decode().count("Good signature"); assert good>=1, p.stderr.decode()
-        rel=p.stdout.decode()
-        sums={l.split()[2]:l.split()[0] for l in rel.split("SHA256:")[1].splitlines() if len(l.split())==3}
+        p=subprocess.run(["gpgv","--status-fd","2","--keyring",str(ring),"--output","-",str(DL/f"{tag}-InRelease")],capture_output=True)
+        status=[l.split()[1] for l in p.stderr.decode(errors="replace").splitlines() if l.startswith("[GNUPG:] ")]
+        good=status.count("VALIDSIG")
+        need(p.returncode==0 and good>=1 and not {"BADSIG","ERRSIG","EXPSIG","EXPKEYSIG","REVKEYSIG"}&set(status), f"{suite} signature (gpgv {p.returncode}): {status}")
+        sums={}; section=None
+        for l in p.stdout.decode().splitlines():
+            if l[:1]!=" ": section=l
+            elif section=="SHA256:": digest,_,name=l.split(); sums[name]=digest
         b=cached(f"{tag}-Packages.xz",f"{root}/dists/{suite}/main/binary-arm64/Packages.xz")
         assert sha(b)==sums["main/binary-arm64/Packages.xz"]
         indexes.append({"suite":suite,"snapshot":root,"inrelease_sha256":sha((DL/f"{tag}-InRelease").read_bytes()),"packages_xz_sha256":sha(b),"good_signatures":good})
@@ -178,16 +187,18 @@ def resolve_debs():
         for f in ("Pre-Depends","Depends"): queue.extend(parse(s.get(f,"")))
     # base packages the new set would break must be upgraded with it
     print(len(chosen),"debs,",sum(int(s["Size"]) for s in chosen.values()),"bytes;",len([n for n in chosen if n in base]),"upgrade a base package")
-    bad=[]
-    for n,s in {**base,**chosen}.items():
+    bad=[]; installed={**base,**chosen}
+    for n,s in installed.items():
         for f in ("Pre-Depends","Depends"):
             for alts in parse(s.get(f,"")):
                 if not any(satisfied(*a) for a in alts): bad.append((n,alts))
         for f in ("Breaks","Conflicts"):
             for alts in parse(s.get(f,"")):
                 for m,op,v in alts:
-                    t=chosen.get(m) or base.get(m)
+                    t=installed.get(m)
                     if m!=n and t and ok(t["Version"],op,v): bad.append((n,f,m,op,v))
+                    for other,o in installed.items():
+                        if other!=n and any(x==m and ok(ver,op,v) for x,ver in provides(o)): bad.append((n,f,m,op,v,"provided by",other))
     need(not bad, f"unmet or conflicting dependencies: {bad}")
     out=[]
     for n,s in sorted(chosen.items()):
@@ -230,7 +241,7 @@ OUT.write_text(json.dumps({
     "debian": deb,
     "node": {"version": NODE, "url": f"https://nodejs.org/dist/{NODE}/{node_file}",
              "sha256": sha((DL / node_file).read_bytes()), "size": (DL / node_file).stat().st_size},
-    "npm": {"lock_sha256": sha(LOCK.read_bytes()), "packages": npm},
+    "npm": {"lock_source": LOCK_SOURCE, "lock_sha256": sha(LOCK.read_bytes()), "packages": npm},
     "chromium_headless_shell": browser(),
     "person_outline_model": model(),
 }, indent=1, sort_keys=True) + "\n")

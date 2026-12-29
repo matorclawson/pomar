@@ -2211,6 +2211,7 @@
  },
  "npm": {
   "lock_sha256": "12eb19fe010dfe1c8a5602632e3bdd54f95a5cba48a598695b835fb3a49455c8",
+  "lock_source": "RasaHQ/rasa-video d5f501af2a9726d1e23adf8beb34576d607137e3 package-lock.json",
   "packages": [
    {
     "path": "node_modules/@astrojs/compiler-binding",
