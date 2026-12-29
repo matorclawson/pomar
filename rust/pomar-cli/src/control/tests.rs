@@ -185,6 +185,7 @@ fn hub(home: PathBuf) -> Arc<Hub> {
         test_unsynced_journal: AtomicBool::new(false),
         #[cfg(test)]
         test_unsynced_home: AtomicBool::new(false),
+        test_snapshot_events: Default::default(),
     })
 }
 /// Only stops a hung test. A loaded machine can take several seconds to
@@ -1040,6 +1041,15 @@ fn control_roundtrip() -> Result {
     let mut resumed = request(&h, "events.subscribe", resume)?;
     resumed.get_ref().set_read_timeout(Some(Duration::from_millis(400)))?;
     assert!(next(&mut resumed).is_err(), "nothing follows the snapshot yet");
+    // An event published while the seat rows are read restarts the snapshot,
+    // so its cursor is never older than its rows; one that cannot settle says so.
+    let seq = now["seq"].as_u64().unwrap();
+    h.test_snapshot_events.store(1, Ordering::Release);
+    assert_eq!(call(&h, "events.snapshot", json!({}))?["seq"], seq + 1);
+    h.test_snapshot_events.store(100, Ordering::Release);
+    assert_eq!(call(&h, "events.snapshot", json!({}))?["error"], "unavailable");
+    h.test_snapshot_events.store(0, Ordering::Release);
+    assert_eq!(seat["busy"], false, "{now}");
     // The generation outlives the restart above, and another one is refused.
     assert_eq!(generation.as_str(), Some(h.state.lock().unwrap().generation.as_str()));
     for other in [
