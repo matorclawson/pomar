@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="252" viewBox="0 0 720 252" font-family="system-ui,-apple-system,Segoe UI,sans-serif" role="img" aria-label="Time to wake a parked seat">
+<rect width="720" height="252" fill="#fcfcfb"/>
+<text x="16" y="28" font-size="16" font-weight="600" fill="#0b0b0b">Time to wake a parked seat</text>
+<text x="16" y="48" font-size="12" fill="#52514e">Median, line shows min to max. Mac16,11, synthetic agent, 2026-12-29.</text>
+<line x1="250" y1="60" x2="250" y2="240" stroke="#d9d8d3"/>
+<text x="240" y="83" font-size="13" text-anchor="end" fill="#0b0b0b">Wake, sealed profile</text>
+<path d="M250 70H265.9Q269.9 70 269.9 74.0V84.0Q269.9 88 265.9 88H250Z" fill="#2a78d6"/>
+<line x1="268.4" y1="79" x2="271.1" y2="79" stroke="#0b0b0b" stroke-width="2"/>
+<text x="279.1" y="83" font-size="13" fill="#0b0b0b">1.05 s</text>
+<text x="240" y="127" font-size="13" text-anchor="end" fill="#0b0b0b">Wake, base rehashed</text>
+<path d="M250 114H567.2Q571.2 114 571.2 118.0V128.0Q571.2 132 567.2 132H250Z" fill="#2a78d6"/>
+<line x1="568.6" y1="123" x2="602.5" y2="123" stroke="#0b0b0b" stroke-width="2"/>
+<text x="610.5" y="127" font-size="13" fill="#0b0b0b">16.97 s</text>
+<text x="240" y="171" font-size="13" text-anchor="end" fill="#0b0b0b">4 seats at once, sealed</text>
+<path d="M250 158H281.5Q285.5 158 285.5 162.0V172.0Q285.5 176 281.5 176H250Z" fill="#2a78d6"/>
+<line x1="285.1" y1="167" x2="286.7" y2="167" stroke="#0b0b0b" stroke-width="2"/>
+<text x="294.7" y="171" font-size="13" fill="#0b0b0b">1.87 s</text>
+<text x="240" y="215" font-size="13" text-anchor="end" fill="#0b0b0b">4 seats at once, rehashed</text>
+<path d="M250 202H622.1Q626.1 202 626.1 206.0V216.0Q626.1 220 622.1 220H250Z" fill="#2a78d6"/>
+<line x1="612.9" y1="211" x2="630.0" y2="211" stroke="#0b0b0b" stroke-width="2"/>
+<text x="638.0" y="215" font-size="13" fill="#0b0b0b">19.87 s</text>
+</svg>

@@ -1,0 +1,216 @@
+{
+ "schema": "pomar.bench.site/v1",
+ "source_commit": "973062bc4238300888855b7c41a6d31f25a2db69",
+ "source_commit_is": "declared",
+ "measured_utc": "2026-12-29T00:03:43Z",
+ "method": {
+  "wake": "wall time of the `pomar seat wake` CLI process for a parked seat; the park is not timed",
+  "wake_all_seats": "wall time until every concurrent `seat wake` returned",
+  "turn": "`turn start` then `turn wait`, as two CLI processes",
+  "turn_all_seats": "one such turn on every seat at once, until the last returned",
+  "incident_read": "one `turn incident` CLI process; repeated reads of one finished turn",
+  "daemon_restart": "from starting a new daemon until `daemon status` answers; killing and reaping the old one is not timed; one seat's machine is running",
+  "first_boot": "`seat up` of a new seat; one sample per run",
+  "incident_unchanged_after_daemon_kill": "for each kill a new finished turn's incident is read before and after",
+  "end_of_run": "every seat stopped, the daemon stopped when asked, no kit process left, no CPU or memory reservation (stopped seats keep their disk); Apple's virtualization helpers are not checked"
+ },
+ "limitations": [
+  "no more than 4 seats at once, and no sustained load",
+  "a synthetic agent: no real harness, model, provider or guest network",
+  "no daemon killed during a running turn, no host crash or power loss",
+  "one shared, loaded machine; percentiles beyond the median are not claimed",
+  "the source commit is declared by whoever ran it; a kit does not record its commit",
+  "not a measurement of ARCHITECT.md's 200 ms target, which runs from request acceptance to a successful guest probe"
+ ],
+ "runs": {
+  "sealed": {
+   "started_utc": "2026-12-29T00:03:43Z",
+   "ended_utc": "2026-12-29T00:06:05Z",
+   "sealed_profile": true
+  },
+  "rehashed": {
+   "started_utc": "2026-12-29T00:06:06Z",
+   "ended_utc": "2026-12-29T00:17:12Z",
+   "sealed_profile": false
+  }
+ },
+ "inputs": {
+  "base_sha256": "8b628c92ff74970dbdf96778308cc4b503e62e6e65c2f3be191ba88ccd396b6a",
+  "kernel_sha256": "fb2cfb79eb1ae19447a85d75682d7fa5cfec97e24beb2609a492b806e8072c8d",
+  "image_digest": "sha256:ded31c68586d2e49e760acc2e65a884b23d032e9bbbed0ae0c55abd3fcaf4452",
+  "init_digest": "sha256:aa6ab59d0938f7fadb54ac27e80959bdd2f1dafa8050011086d5f8ab1350fd6c",
+  "source_bundle_commit": "f17a19f4de41725b917d33af963481ea40ed0979",
+  "agent_sha256": "ca5a42c8c9f8e1ec472db2625f3ac6dcbd29d022bdc904b34757dcf53855fd60"
+ },
+ "host": {
+  "model": "Mac16,11",
+  "cpus": 12,
+  "memory_bytes": 68719476736,
+  "macos": "27.2.1"
+ },
+ "guest": {
+  "cpus": 2,
+  "memory_bytes": 4294967296
+ },
+ "agent": "synthetic offline shell script; no provider, credential or guest network",
+ "seats": 4,
+ "kit_sha256": {
+  "pomar": "670958cc7f9e10648fc163b44ad0e2381a4b037363363dac1fc14b667cefdeca",
+  "pomar-host": "abd3f43c643e89294046fe3b173b5d86873335a4537c6705bf5f3a678cd832e6",
+  "guestd": "32ee78bb5de2517600001bb327760b8e0ca94d10389b83c1d3e4585407cb64b2",
+  "launch": "0897efde0d31b114a1c839753cf837bd55bde96f2391b7304d759f2971fe5e58"
+ },
+ "harness_sha256": "d1dddef019266e86878d0c6be1510792788cb8d32b1c7cd14093913970243872",
+ "results": {
+  "sealed": {
+   "daemon_restart": {
+    "n": 20,
+    "median_ms": 32.2,
+    "min_ms": 27.6,
+    "max_ms": 38.2,
+    "load1_min": 4.48,
+    "load1_max": 4.48
+   },
+   "first_boot": {
+    "n": 1,
+    "median_ms": 1216.6,
+    "min_ms": 1216.6,
+    "max_ms": 1216.6,
+    "load1_min": 4.55,
+    "load1_max": 4.55
+   },
+   "incident_read": {
+    "n": 20,
+    "median_ms": 20.6,
+    "min_ms": 16.2,
+    "max_ms": 22.5,
+    "load1_min": 4.48,
+    "load1_max": 4.48
+   },
+   "turn": {
+    "n": 20,
+    "median_ms": 47.2,
+    "min_ms": 37.3,
+    "max_ms": 88.3,
+    "load1_min": 4.48,
+    "load1_max": 4.48
+   },
+   "turn_all_seats": {
+    "n": 5,
+    "median_ms": 268.8,
+    "min_ms": 237.3,
+    "max_ms": 303.9,
+    "load1_min": 4.41,
+    "load1_max": 4.53
+   },
+   "wake": {
+    "n": 20,
+    "median_ms": 1051.2,
+    "min_ms": 971.4,
+    "max_ms": 1116.9,
+    "load1_min": 4.0,
+    "load1_max": 4.43
+   },
+   "wake_all_seats": {
+    "n": 5,
+    "median_ms": 1873.5,
+    "min_ms": 1853.6,
+    "max_ms": 1939.9,
+    "load1_min": 4.36,
+    "load1_max": 4.53
+   }
+  },
+  "rehashed": {
+   "daemon_restart": {
+    "n": 20,
+    "median_ms": 30.3,
+    "min_ms": 25.2,
+    "max_ms": 40.0,
+    "load1_min": 4.57,
+    "load1_max": 4.6
+   },
+   "first_boot": {
+    "n": 1,
+    "median_ms": 17132.0,
+    "min_ms": 17132.0,
+    "max_ms": 17132.0,
+    "load1_min": 4.41,
+    "load1_max": 4.41
+   },
+   "incident_read": {
+    "n": 20,
+    "median_ms": 19.1,
+    "min_ms": 9.7,
+    "max_ms": 22.8,
+    "load1_min": 4.57,
+    "load1_max": 4.57
+   },
+   "turn": {
+    "n": 20,
+    "median_ms": 41.1,
+    "min_ms": 34.5,
+    "max_ms": 59.1,
+    "load1_min": 4.57,
+    "load1_max": 4.57
+   },
+   "turn_all_seats": {
+    "n": 5,
+    "median_ms": 249.3,
+    "min_ms": 209.1,
+    "max_ms": 278.9,
+    "load1_min": 5.93,
+    "load1_max": 9.96
+   },
+   "wake": {
+    "n": 20,
+    "median_ms": 16968.4,
+    "min_ms": 16830.9,
+    "max_ms": 18623.7,
+    "load1_min": 3.02,
+    "load1_max": 5.41
+   },
+   "wake_all_seats": {
+    "n": 5,
+    "median_ms": 19870.5,
+    "min_ms": 19170.0,
+    "max_ms": 20075.1,
+    "load1_min": 5.1,
+    "load1_max": 8.65
+   }
+  }
+ },
+ "boot_phase_median_ms": {
+  "seed_check": {
+   "sealed": 0.2,
+   "rehashed": 15904.5
+  },
+  "vz_create_start": {
+   "sealed": 338.5,
+   "rehashed": 343.1
+  },
+  "guest_setup": {
+   "sealed": 73.0,
+   "rehashed": 64.7
+  },
+  "guestd_ready": {
+   "sealed": 202.5,
+   "rehashed": 199.9
+  },
+  "total_boot_to_ready": {
+   "sealed": 951.1,
+   "rehashed": 16883.9
+  }
+ },
+ "incident_unchanged_after_daemon_kill": {
+  "held": 40,
+  "tried": 40
+ },
+ "charts": [
+  "wake.svg",
+  "control.svg"
+ ],
+ "raw": [
+  "sealed.json",
+  "rehashed.json"
+ ]
+}
