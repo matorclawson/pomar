@@ -14,7 +14,8 @@ possible; the load average is recorded with every sample either way. Once the
 arguments are accepted, OUT.json is written for a failed run too.
 
 teardown_ok means every seat stopped, the daemon stopped when asked, no process
-of the kit was left and the venue held no CPU, memory or disk reservation.
+of the kit was left and the venue held no CPU or memory reservation (stopped
+seats keep their disk).
 Apple's virtualization helper processes are not checked. Run one at a time per
 kit: another run's processes would count as left over.
 """
@@ -287,7 +288,8 @@ def main():
         report["teardown_ok"] = (
             sorted(stopped) == sorted(names) and set(stopped.values()) == {"stopped"}
             and daemon_stopped and checks.get("kit_processes_left") == 0
-            and checks.get("venue_reserved") == {"cpus": 0, "memory": 0, "disk": 0})
+            # A stopped retained seat keeps its disk reserved, by design.
+            and all(checks.get("venue_reserved", {}).get(k) == 0 for k in ("cpus", "memory")))
         report["ended_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         with open(options.out, "x") as out:
             json.dump(report, out, indent=1)
