@@ -458,6 +458,20 @@ fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
         assert!(s.events.iter().any(|e| e["type"] == format!("turn.{ended}").as_str()
             || e["event"] == format!("turn.{ended}").as_str()));
     }
+    // Idle is claimed for a clean ending only.
+    for (id, ended, ambiguous, harness) in [
+        ("clean-end", "completed", false, "harness.idle"),
+        ("lost-end", "failed", true, "harness.state_unknown"),
+    ] {
+        let one = hub(h.home.clone());
+        {
+            let mut s = one.state.lock().unwrap();
+            s.enter(id)?;
+            s.turns.push_back(json!({"turn_id":id,"seat":id,"incarnation":"i-1","status":"running","seq":0}));
+        }
+        one.finish(id, id, "i-1", ended, (None, None, None), 0, Instant::now(), ambiguous, None);
+        assert_eq!(one.state.lock().unwrap().events.back().unwrap()["event"], harness);
+    }
     // An index that cannot be written or replaced: nothing uncommitted is served.
     let index = h.home.join("index");
     let durable = fs::read(&index)?;
@@ -519,6 +533,16 @@ fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
     assert_eq!(next(&mut late)?["error"], "event history expired");
     one.test_unsynced_home.store(false, Ordering::Release);
     one.stopping.store(true, Ordering::Release);
+    // A completion that could not be committed reads running again, and still
+    // has its output age.
+    let unkept = hub(h.home.clone());
+    unkept.test_unsynced_home.store(true, Ordering::Release);
+    let heard = wire::Heard::new(Mutex::new(Instant::now()));
+    unkept.state.lock().unwrap().heard.insert("unkept".into(), heard);
+    finish_directly(&unkept, "unkept", "completed", false)?;
+    let status = call(&unkept, "turn.status", json!({"turn_id":"unkept"}))?;
+    assert_eq!(status["status"], "running", "{status}");
+    assert!(status["last_output_age_ms"].is_u64(), "{status}");
     // A directory that cannot be synced is as uncommitted as the rest.
     let one = hub(h.home.clone());
     one.test_unsynced_home.store(true, Ordering::Release);
@@ -544,6 +568,42 @@ fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
     let restarted = hub(h.home.clone());
     restarted.restore(&seats()?)?;
     assert_eq!(restarted.state.lock().unwrap().find("no-directory-sync")?["status"], "completed");
+    // Real exchanges: only an ending that says the turn is over reads idle.
+    for (stop, harness) in [
+        ("result\":{\"stopReason\":\"end_turn\"}", "harness.idle"),
+        ("result\":{\"stopReason\":\"cancelled\"}", "harness.state_unknown"),
+        ("result\":{}", "harness.state_unknown"),
+        ("error\":{}", "harness.idle"),
+    ] {
+        let one = hub(h.home.clone());
+        let (query, mut peer) = admitted_with(&one, json!({"id":1,"method":"session/prompt"}))?;
+        peer.get_mut()
+            .write_all(format!("{{\"id\":1,\"{stop}}}\n").as_bytes())?;
+        call(&one, "turn.wait", query)?;
+        let s = one.state.lock().unwrap();
+        assert_eq!(s.events.back().unwrap()["event"], harness, "{stop}");
+    }
+    // A turn keeps its output age for as long as it reads running, teardown
+    // included. Holding the venue keeps the teardown waiting.
+    let one = hub(h.home.clone());
+    let (query, _peer) = admitted_with(&one, json!({"id":1,"method":"session/prompt"}))?;
+    let venue = persistent::open()?;
+    // Cancel answers only once the turn ends, so it is read afterwards.
+    let mut cancel = request(&one, "turn.cancel", query.clone())?;
+    thread::sleep(Duration::from_millis(500));
+    let status = call(&one, "turn.status", query.clone())?;
+    assert_eq!(status["status"], "running", "{status}");
+    assert!(status["last_output_age_ms"].is_u64(), "{status}");
+    // There is no machine to stop, so let the teardown find none.
+    let row = persistent::current(&venue, "test")?.1;
+    let mut stopped = row.clone();
+    stopped["phase"] = json!("stopped");
+    venue.put(&stopped)?;
+    drop(venue);
+    next(&mut cancel)?;
+    persistent::open()?.put(&row)?;
+    let status = call(&one, "turn.status", query)?;
+    assert!(status.get("last_output_age_ms").is_none(), "{status}");
     // An ending seen but not synced to the journal is lost, not still to come.
     let one = hub(h.home.clone());
     one.test_unsynced_journal.store(true, Ordering::Release);
@@ -927,12 +987,19 @@ fn control_roundtrip() -> Result {
     let mut input = String::new();
     BufReader::new(&vendor).read_line(&mut input)?;
     assert!(input.contains("ask"));
+    let age = |h: &Arc<Hub>| -> Result<u64> {
+        let status = call(h, "turn.status", json!({"turn_id":id}))?;
+        Ok(status["last_output_age_ms"].as_u64().unwrap())
+    };
+    thread::sleep(Duration::from_millis(500));
+    assert!(age(&h)? >= 500, "a silent turn ages");
     let mut first = request(&h, "turn.subscribe", json!({"turn_id":id}))?;
     let mut second = request(&h, "turn.subscribe", json!({"turn_id":id,"from_seq":2}))?;
     assert_eq!(next(&mut first)?["seq"], 1);
     write_line(&mut vendor, &json!({"method":"delta"}))?;
     assert_eq!(next(&mut first)?["seq"], 2);
     assert_eq!(next(&mut second)?["seq"], 2);
+    assert!(age(&h)? < 500, "output resets the age");
     write_line(&mut vendor, &json!({"id":1,"result":{}}))?;
     for reader in [&mut first, &mut second] {
         assert_eq!(next(reader)?["seq"], 3);
@@ -953,7 +1020,23 @@ fn control_roundtrip() -> Result {
         "completed"
     );
     let mut events = request(&h, "events.subscribe", json!({"seat":"test","since":1}))?;
-    assert_eq!(next(&mut events)?["event"], "turn.completed");
+    let mut generation = Value::Null;
+    for kind in ["harness.busy", "turn.completed", "harness.idle"] {
+        let e = next(&mut events)?;
+        assert_eq!(e["event"], kind);
+        assert_eq!(e["schema"], "pomar.events/v1");
+        assert!(e["at_ms"].is_u64(), "{e}");
+        generation = e["generation"].clone();
+    }
+    // The generation outlives the restart above, and another one is refused.
+    assert_eq!(generation.as_str(), Some(h.state.lock().unwrap().generation.as_str()));
+    for other in [
+        json!({"since":1,"generation":"g-other","venue":h.venue_id()}),
+        json!({"since":1,"generation":generation}),
+    ] {
+        let mut refused = request(&h, "events.subscribe", other)?;
+        assert_eq!(next(&mut refused)?["error"], "event history expired");
+    }
     // Exercise the actual control route with a subscriber and a single
     // vendor stream. A callback reuses the original request ID.
     let (a, peer) = UnixStream::pair()?;
@@ -1116,7 +1199,24 @@ fn interrupted_index_refuses_reexecution() -> Result {
         s.prior("demo", &json!("digest")).unwrap()["status"],
         "failed"
     );
-    assert_eq!(s.events.back().unwrap()["event"], "turn.failed");
+    let kinds = s.events.iter().map(|e| e["event"].as_str().unwrap());
+    assert!(kinds.eq(["turn.failed", "harness.state_unknown", "daemon.restarted"]));
+    let generation = s.generation.clone();
+    drop(s);
+    let again = hub(h.home.clone());
+    again.restore(&[])?;
+    assert_eq!(again.state.lock().unwrap().generation, generation);
+    // This venue has no identifier, so no cursor can name it.
+    for venue in [Value::Null, json!(5), json!("v-other")] {
+        let cursor = json!({"venue":venue,"generation":generation});
+        let mut refused = request(&again, "events.subscribe", cursor)?;
+        assert_eq!(next(&mut refused)?["error"], "event history expired", "{venue}");
+    }
+    // A reader that follows one seat still learns that the daemon restarted.
+    let mut seat = request(&again, "events.subscribe", json!({"seat":"demo"}))?;
+    let seen: Vec<_> = (0..4).map(|_| next(&mut seat)).collect::<Result<_>>()?;
+    assert_eq!(seen[3]["event"], "daemon.restarted");
+    again.stopping.store(true, Ordering::Release);
     fs::remove_dir_all(root)
 }
 

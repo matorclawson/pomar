@@ -11,6 +11,8 @@
 - The formula written by `tools/package-macos.sh --homebrew` runs `pomar` through an exec script, so the CLI finds `pomar-host`, `guestd` and `launch`. Its test checks the CLI version (#260).
 
 ### Added
+- `turn.status` reports `last_output_age_ms` for a running turn.
+- `events.subscribe` events carry the `pomar.events/v1` envelope (`schema`, `venue`, `generation`, `at_ms`), and add `harness.busy`, `harness.idle`, `harness.state_unknown` and `daemon.restarted`. Every subscriber receives the new kinds, and the 256 retained events now cover about half as many turns.
 - Measured real-VM benchmarks in BENCHMARKS.md, with the harness that produces them (`tools/bench-live.py`).
 - The daemon method `turn.incidents` lists the turns whose incident records are retained, in pages.
 - `pomar acp-bridge` translates ACP for Codex seats; not yet qualified with a live guest turn.

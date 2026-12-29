@@ -81,7 +81,10 @@ pub(super) struct Journal<'a> {
     /// Set when the frame that ended the turn was the provider's word on it:
     /// whether that frame was written.
     pub(super) ending: Option<bool>,
+    /// When the peer last completed a frame, or else when the turn began.
+    pub(super) heard: Heard,
 }
+pub(super) type Heard = std::sync::Arc<std::sync::Mutex<std::time::Instant>>;
 impl<'a> Journal<'a> {
     pub(super) fn new(id: &'a str, sink: &'a mut dyn Write) -> Self {
         Self {
@@ -89,6 +92,7 @@ impl<'a> Journal<'a> {
             sink,
             lost: None,
             ending: None,
+            heard: std::sync::Arc::new(std::sync::Mutex::new(std::time::Instant::now())),
             seq: 0,
             bytes: 0,
             reserved: 0,
@@ -551,6 +555,8 @@ pub(super) fn exchange(
                         }
                     }
                     let bound = done.is_some() && started.authoritative(&end, &v);
+                    // Heard even if the journal cannot keep it.
+                    *log.heard.lock().unwrap() = Instant::now();
                     let saved = log.emit("in", &v);
                     if bound {
                         log.ending = Some(saved.is_ok());

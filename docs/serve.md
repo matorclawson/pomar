@@ -228,8 +228,32 @@ An operation that reports an index error may still have taken effect, and its
 event may be sent after a later write succeeds.
 Managed lifecycle changes emit seat.up, seat.parked, seat.stopped,
 seat.recovered, seat.uncertain and turn.started, turn.completed, turn.failed, turn.cancelled
-or turn.timed_out. Events carry metadata only. After a cursor expires, inspect
-current state before resubscribing. Out-of-band operations need a fresh status
+or turn.timed_out. Events carry metadata only.
+
+Each event has `schema` (`pomar.events/v1`), `venue`, `generation`, `seq` and
+`at_ms`. `seq` orders events within one generation; `at_ms` is wall clock, is
+absent on events recorded by an earlier version, and orders nothing. To resume,
+pass `venue` and `generation` with `since`: unless both match, the call answers
+`event history expired`. A call with neither is accepted as before, and cannot
+tell that the sequence numbers started again.
+
+`harness.busy` follows an admitted turn. `harness.idle` follows a turn that
+completed, or that the provider itself ended in failure, on a machine left
+running. `harness.state_unknown` follows any other ending that leaves the
+machine up, including an unfinished or refused turn, a lost connection and a
+daemon restart, and claims neither. A confirmed stop is reported by `seat.stopped`
+alone. `daemon.restarted` names no seat and reaches every reader. Pomar does
+not see timers or scheduled work queued inside a harness, so their silence is
+not reported.
+
+There are no heartbeat or stall events. `turn.status` on a running turn has
+`last_output_age_ms`: the time since the peer last completed a frame, or since
+the turn began. The reader applies its own threshold.
+
+After a cursor expires, inspect
+current state before resubscribing. There is no atomic snapshot yet, so
+`seat.list` and `turn.list` can miss a transition between the read and the new
+subscription. Out-of-band operations need a fresh status
 read.
 
 The private .control index retains 256 lifecycle events and 128 recent turns
