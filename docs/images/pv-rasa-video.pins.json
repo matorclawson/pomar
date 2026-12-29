@@ -1,0 +1,3928 @@
+{
+ "base": {
+  "index": "sha256:ded31c68586d2e49e760acc2e65a884b23d032e9bbbed0ae0c55abd3fcaf4452",
+  "manifest": "sha256:4220c5d84f685eb34a728d389bab47674b46f433b5218ae9a75a5fbd5e0be724",
+  "ref": "docker.io/library/golang:1.27.0-bookworm"
+ },
+ "chromium_headless_shell": {
+  "sha256": "e1262e9f4f244c441dcb54aa0e9abe4cf7b266ab02dc666fd975bd55aba9b3dc",
+  "size": 130286843,
+  "url": "https://cdn.playwright.dev/builds/cft/159.0.8154.6/linux-arm64/chrome-headless-shell-linux-arm64.zip",
+  "version": "159.0.8154.6"
+ },
+ "debian": {
+  "debs": [
+   {
+    "arch": "all",
+    "data": "data.tar.xz",
+    "package": "at-spi2-common",
+    "sha256": "441bc1c6cefdc01f519310abf55823deb868898480dee09a05aa44e8c83cabc2",
+    "size": 161668,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/a/at-spi2-core/at-spi2-common_2.46.0-5_all.deb",
+    "version": "2.46.0-5"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "ffmpeg",
+    "sha256": "7890aeb19a94d73e5d9281afa5ca07005804c1fca4f10791f4f2ce0df741b610",
+    "size": 1807012,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/f/ffmpeg/ffmpeg_5.1.9-0+deb12u1_arm64.deb",
+    "version": "7:5.1.9-0+deb12u1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "fontconfig",
+    "sha256": "5fe5ce908c360fb5e9376ce26484477948f8182c982fee495b8ab024a0f22c6f",
+    "size": 449296,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/f/fontconfig/fontconfig_2.14.1-4_arm64.deb",
+    "version": "2.14.1-4"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "fontconfig-config",
+    "sha256": "297b5a63f9214ffebe08892cdf2effdaf2b408e719811d5e8e98870f710cd35c",
+    "size": 314864,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/f/fontconfig/fontconfig-config_2.14.1-4_arm64.deb",
+    "version": "2.14.1-4"
+   },
+   {
+    "arch": "all",
+    "data": "data.tar.xz",
+    "package": "fonts-freefont-ttf",
+    "sha256": "4ca1c21ebc479198a3a5879d236c8317d6f7b2f1c403f7890e24c02eead05615",
+    "size": 2552432,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/f/fonts-freefont/fonts-freefont-ttf_20120503-10_all.deb",
+    "version": "20120503-10"
+   },
+   {
+    "arch": "all",
+    "data": "data.tar.xz",
+    "package": "fonts-ipafont-gothic",
+    "sha256": "5f8e0270654fec6577fffa96015067352440065c0b49bbc8b076745a6b4bf3d3",
+    "size": 3514948,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/f/fonts-ipafont/fonts-ipafont-gothic_00303-23_all.deb",
+    "version": "00303-23"
+   },
+   {
+    "arch": "all",
+    "data": "data.tar.xz",
+    "package": "fonts-liberation",
+    "sha256": "efd381517f958b01969343634ffcbdd60056be7779af84c6f53a005090430204",
+    "size": 827812,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/f/fonts-liberation/fonts-liberation_1.07.4-11_all.deb",
+    "version": "1:1.07.4-11"
+   },
+   {
+    "arch": "all",
+    "data": "data.tar.xz",
+    "package": "fonts-noto-color-emoji",
+    "sha256": "a5ab0f69c7938423862320d9aca5dd187b3fd879d6a9a57dd52e17c3fa8d2751",
+    "size": 9893872,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/f/fonts-noto-color-emoji/fonts-noto-color-emoji_2.042-0+deb12u1_all.deb",
+    "version": "2.042-0+deb12u1"
+   },
+   {
+    "arch": "all",
+    "data": "data.tar.xz",
+    "package": "fonts-tlwg-loma-otf",
+    "sha256": "a775452dfa77de3176bbb2b06f1fa61d5a95177a74a460a768ae82940e9407fc",
+    "size": 147048,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/f/fonts-tlwg/fonts-tlwg-loma-otf_0.7.3-1_all.deb",
+    "version": "1:0.7.3-1"
+   },
+   {
+    "arch": "all",
+    "data": "data.tar.xz",
+    "package": "fonts-unifont",
+    "sha256": "cd46245f1b228d1277ed2b453ce893fde1cf4bf4ec317e82b0079395bdc9c2b5",
+    "size": 2019152,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/u/unifont/fonts-unifont_15.0.01-2_all.deb",
+    "version": "1:15.0.01-2"
+   },
+   {
+    "arch": "all",
+    "data": "data.tar.xz",
+    "package": "fonts-wqy-zenhei",
+    "sha256": "cfed2c29164ff2f133e40ed2046610b172b8618d174840936ac4ec9b6fd668e7",
+    "size": 7478908,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/f/fonts-wqy-zenhei/fonts-wqy-zenhei_0.9.45-8_all.deb",
+    "version": "0.9.45-8"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libaom3",
+    "sha256": "ddf3745b08f612ba9cc290cb874f28f756b37b56ede4b3aaee6230803dad7f29",
+    "size": 1373556,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian-security/20261229T000000Z/pool/updates/main/a/aom/libaom3_3.6.0-1+deb12u3_arm64.deb",
+    "version": "3.6.0-1+deb12u3"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libarchive13",
+    "sha256": "0be76b2a5c9f1ff3f97ed44731175a5bf69fe0b89a8ebfb3cee7ad77777ee918",
+    "size": 318348,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian-security/20261229T000000Z/pool/updates/main/liba/libarchive/libarchive13_3.6.2-1+deb12u5_arm64.deb",
+    "version": "3.6.2-1+deb12u5"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libasound2",
+    "sha256": "9fa889400fcee4b92c8f4a2fafbb7f2cd33444d9ec1665a71002ab67c06114bb",
+    "size": 327044,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/a/alsa-lib/libasound2_1.2.8-1+b1_arm64.deb",
+    "version": "1.2.8-1+b1"
+   },
+   {
+    "arch": "all",
+    "data": "data.tar.xz",
+    "package": "libasound2-data",
+    "sha256": "fe0780d2d3674b2977e0acb0d48b448ad72ba1642564b7dc537f55e839984c2d",
+    "size": 20488,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/a/alsa-lib/libasound2-data_1.2.8-1_all.deb",
+    "version": "1.2.8-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libass9",
+    "sha256": "6086660245201528762ccfbc49694dffbc4db3714de4a7531f2f1e0d75eda4f8",
+    "size": 91240,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian-security/20261229T000000Z/pool/updates/main/liba/libass/libass9_0.17.1-1+deb12u1_arm64.deb",
+    "version": "1:0.17.1-1+deb12u1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libasyncns0",
+    "sha256": "30ec77ed3695fc09863427bf30e27318b74909089144ac24db17c3ab1f184a62",
+    "size": 12456,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/liba/libasyncns/libasyncns0_0.8-6+b3_arm64.deb",
+    "version": "0.8-6+b3"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libatk-bridge2.0-0",
+    "sha256": "3f2229723e1f8337282f74c44f139eda2aab5829fc0bca9adb2976f3a8d83b44",
+    "size": 61416,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/a/at-spi2-core/libatk-bridge2.0-0_2.46.0-5_arm64.deb",
+    "version": "2.46.0-5"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libatk1.0-0",
+    "sha256": "c7508adb33e42c35b516e8456d801d5d246e36f1ebb2f1ebb8d2ce7a70ce1d2b",
+    "size": 47376,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/a/at-spi2-core/libatk1.0-0_2.46.0-5_arm64.deb",
+    "version": "2.46.0-5"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libatspi2.0-0",
+    "sha256": "5408f7d48e84f3b140fb4496215078cb9da997937e3702086476690374d60311",
+    "size": 70980,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/a/at-spi2-core/libatspi2.0-0_2.46.0-5_arm64.deb",
+    "version": "2.46.0-5"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libavahi-client3",
+    "sha256": "1bd0aa97b536ae39a90a44988b4fbb903352aa7c91d7cd914727b82f39ff0d81",
+    "size": 44284,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/a/avahi/libavahi-client3_0.8-10+deb12u1_arm64.deb",
+    "version": "0.8-10+deb12u1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libavahi-common-data",
+    "sha256": "9fb985c54d65586b1e13d734852c9cc26d91f2ea4922b90cb6d684a52a46f449",
+    "size": 107176,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/a/avahi/libavahi-common-data_0.8-10+deb12u1_arm64.deb",
+    "version": "0.8-10+deb12u1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libavahi-common3",
+    "sha256": "f55666f45c6ccf6853fd444524ff2c255292cbb3c5b49d8aa0afffa3510a9d9f",
+    "size": 41244,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/a/avahi/libavahi-common3_0.8-10+deb12u1_arm64.deb",
+    "version": "0.8-10+deb12u1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libavc1394-0",
+    "sha256": "5a6ad45da10d69ca6ca7757882fe696ace8af98fccac781697ef280ea13e770f",
+    "size": 18368,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/liba/libavc1394/libavc1394-0_0.5.4-5_arm64.deb",
+    "version": "0.5.4-5"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libavcodec59",
+    "sha256": "74468871b1b95f28476a3cb63deafe21c97e57289ac286e760384273b0c39fc1",
+    "size": 4811760,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/f/ffmpeg/libavcodec59_5.1.9-0+deb12u1_arm64.deb",
+    "version": "7:5.1.9-0+deb12u1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libavdevice59",
+    "sha256": "46c574e3ca73624d88af636e89703820b1c57657090bd89eb02cef727076ed1b",
+    "size": 119244,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/f/ffmpeg/libavdevice59_5.1.9-0+deb12u1_arm64.deb",
+    "version": "7:5.1.9-0+deb12u1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libavfilter8",
+    "sha256": "6156525ccfd083bca35545a2b227839b2978f6d6c02cd10a1fe4691989e80a4e",
+    "size": 3321836,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/f/ffmpeg/libavfilter8_5.1.9-0+deb12u1_arm64.deb",
+    "version": "7:5.1.9-0+deb12u1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libavformat59",
+    "sha256": "600ddadab359b552bc890323c9ca603bd0f08f4e324378e4530321c0f1900990",
+    "size": 1054596,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/f/ffmpeg/libavformat59_5.1.9-0+deb12u1_arm64.deb",
+    "version": "7:5.1.9-0+deb12u1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libavutil57",
+    "sha256": "9c5bd3feecf46c9eab1d6b4e65830acaf8e2d6caee008bd4f94e1adf22a63f31",
+    "size": 341460,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/f/ffmpeg/libavutil57_5.1.9-0+deb12u1_arm64.deb",
+    "version": "7:5.1.9-0+deb12u1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libblas3",
+    "sha256": "054aec63b247d157b4b475ca26763538d5dcbd32894734db6b5cae6c7aa335f2",
+    "size": 91444,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/l/lapack/libblas3_3.11.0-2_arm64.deb",
+    "version": "3.11.0-2"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libbluray2",
+    "sha256": "f8f28e8e099f6c872053abf79755514a83d1cdc035b3774c29b0d75ebc7f0d11",
+    "size": 123524,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libb/libbluray/libbluray2_1.3.4-1_arm64.deb",
+    "version": "1:1.3.4-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libbs2b0",
+    "sha256": "6145ea38842a1cc5d2f49e1a00bfb65426024c8c8fe48edbe59d3f8366ef565b",
+    "size": 10656,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libb/libbs2b/libbs2b0_3.1.0+dfsg-7_arm64.deb",
+    "version": "3.1.0+dfsg-7"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libcaca0",
+    "sha256": "2a1cba3e489daa6c7252fa435c51272a94fe195145505ec8cede89d69dda5e5f",
+    "size": 195792,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libc/libcaca/libcaca0_0.99.beta20-3+deb12u1_arm64.deb",
+    "version": "0.99.beta20-3+deb12u1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libcairo-gobject2",
+    "sha256": "05a0e107ab9d7512b0ee9421da705c268b7381dc66041c188993f6fb4600792e",
+    "size": 111652,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/c/cairo/libcairo-gobject2_1.16.0-7_arm64.deb",
+    "version": "1.16.0-7"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libcairo2",
+    "sha256": "48b5c5ae1972ea0757c6285463d611d0ca32c9c808957961e5c7924126f30289",
+    "size": 526680,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/c/cairo/libcairo2_1.16.0-7_arm64.deb",
+    "version": "1.16.0-7"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libcdio-cdda2",
+    "sha256": "20515c1a5df7fce5c3ff41b5a5abf10f0294b485577ea4d461186ebc4e79c014",
+    "size": 20112,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libc/libcdio-paranoia/libcdio-cdda2_10.2+2.0.1-1_arm64.deb",
+    "version": "10.2+2.0.1-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libcdio-paranoia2",
+    "sha256": "f960dc3ab9f6bd6aee925350a19736a86d44ef8326177ce8127ae8df443490b6",
+    "size": 19568,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libc/libcdio-paranoia/libcdio-paranoia2_10.2+2.0.1-1_arm64.deb",
+    "version": "10.2+2.0.1-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libcdio19",
+    "sha256": "f1b9c80716ba707e46ced45b454246b4b03f93ef9772e92af0e3b86ab0d56e2d",
+    "size": 201476,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libc/libcdio/libcdio19_2.1.0-4_arm64.deb",
+    "version": "2.1.0-4"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libchromaprint1",
+    "sha256": "6f73d7b541247024746730858ebd5729acf6c017e189c2be25b13c6e7d92853f",
+    "size": 37404,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/c/chromaprint/libchromaprint1_1.5.1-2+b1_arm64.deb",
+    "version": "1.5.1-2+b1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libcjson1",
+    "sha256": "67b9f4d780a401b28bcce3d23a0a26efbdf040d7a012f1d73f8142a641925e2e",
+    "size": 22724,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/c/cjson/libcjson1_1.7.15-1+deb12u4_arm64.deb",
+    "version": "1.7.15-1+deb12u4"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libcodec2-1.0",
+    "sha256": "13c5182958d011333d30e1459e5e72acb24a2b3433ac4dd027d35f1afdcb6338",
+    "size": 8163248,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/c/codec2/libcodec2-1.0_1.0.5-1_arm64.deb",
+    "version": "1.0.5-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libcups2",
+    "sha256": "6521e64bf776cb278f06da4142c0b3a8b9804696f46df8b470dddd1f764310fb",
+    "size": 230180,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian-security/20261229T000000Z/pool/updates/main/c/cups/libcups2_2.4.2-3+deb12u11_arm64.deb",
+    "version": "2.4.2-3+deb12u11"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libdatrie1",
+    "sha256": "d7c52aa971278e7f298b7e74f8ed50ad25579f9b344212fd4a91744cffa58cc9",
+    "size": 42624,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libd/libdatrie/libdatrie1_0.2.13-2+b1_arm64.deb",
+    "version": "0.2.13-2+b1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libdav1d6",
+    "sha256": "579c820b80ce3491143c411a342b3a222ce3a381c7c052e8c8501de5bace954f",
+    "size": 274856,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/d/dav1d/libdav1d6_1.0.0-2+deb12u1_arm64.deb",
+    "version": "1.0.0-2+deb12u1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libdbus-1-3",
+    "sha256": "483f8aa12425cf60409db7ae7e7cd9dd8716c59a4dd1ff95c69fc87577d43b75",
+    "size": 194172,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian-security/20261229T000000Z/pool/updates/main/d/dbus/libdbus-1-3_1.14.10-1~deb12u2_arm64.deb",
+    "version": "1.14.10-1~deb12u2"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libdc1394-25",
+    "sha256": "82c939e239dc710675344c25f792341d00b9c4329c0c62b4146e06ffe928310a",
+    "size": 105424,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libd/libdc1394/libdc1394-25_2.2.6-4_arm64.deb",
+    "version": "2.2.6-4"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libdecor-0-0",
+    "sha256": "e88d3c2dd3336a97b8cf10ef270a264388fce81cedf8032b18f2a36b021bc6a3",
+    "size": 14152,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libd/libdecor-0/libdecor-0-0_0.1.1-2_arm64.deb",
+    "version": "0.1.1-2"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libdeflate0",
+    "sha256": "32576ec45ad51662e02f5381e09cca75bc114065eaf28090f7294a4d84526451",
+    "size": 54340,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libd/libdeflate/libdeflate0_1.14-1_arm64.deb",
+    "version": "1.14-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libdrm-amdgpu1",
+    "sha256": "24692e933b98b2b8b80d87c45728efa2bc7176120ce9efcb8793407e508b5a32",
+    "size": 20392,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libd/libdrm/libdrm-amdgpu1_2.4.114-1+b1_arm64.deb",
+    "version": "2.4.114-1+b1"
+   },
+   {
+    "arch": "all",
+    "data": "data.tar.xz",
+    "package": "libdrm-common",
+    "sha256": "32f9664138b38b224383c6986457d5ad2ec8efd559b1a0ce7749405f7a451aad",
+    "size": 7112,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libd/libdrm/libdrm-common_2.4.114-1_all.deb",
+    "version": "2.4.114-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libdrm-nouveau2",
+    "sha256": "2acf0db609e8569dd89eea5f3e6f27968de50474d31213665901ad1c6d1133de",
+    "size": 18396,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libd/libdrm/libdrm-nouveau2_2.4.114-1+b1_arm64.deb",
+    "version": "2.4.114-1+b1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libdrm-radeon1",
+    "sha256": "e53c2b4be53b4a8e6413887525c9172bdc95ed3a140a52ce23d6e1a68789aaa0",
+    "size": 20876,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libd/libdrm/libdrm-radeon1_2.4.114-1+b1_arm64.deb",
+    "version": "2.4.114-1+b1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libdrm2",
+    "sha256": "f5f15a46d02cf5d9fa52d4f1c54b8cf80c398711ad771a9938b12399b8d8090c",
+    "size": 36744,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libd/libdrm/libdrm2_2.4.114-1+b1_arm64.deb",
+    "version": "2.4.114-1+b1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libelf1",
+    "sha256": "32971952d8f5d563447bf275f24e26057500924da2d855c1edb53b0f0400bd11",
+    "size": 172708,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/e/elfutils/libelf1_0.188-2.1_arm64.deb",
+    "version": "0.188-2.1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libepoxy0",
+    "sha256": "f9cf8272b5abbcc872999347dc086dbacb4fb5896024f6d9d466369c26c1b9eb",
+    "size": 197548,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libe/libepoxy/libepoxy0_1.5.10-1_arm64.deb",
+    "version": "1.5.10-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libflac12",
+    "sha256": "338f78e2a140ed4ffca36d4240a7fc6f7867999bea000762a0c1b3924245a868",
+    "size": 161192,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/f/flac/libflac12_1.4.2+ds-2_arm64.deb",
+    "version": "1.4.2+ds-2"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libflite1",
+    "sha256": "a32d8cfe4eda5e98dc4332ffb2520d3fb65565265bb869eb101f6b8b21f0115d",
+    "size": 12814836,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/f/flite/libflite1_2.2-5_arm64.deb",
+    "version": "2.2-5"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libfontconfig1",
+    "sha256": "4836d9deca824883f0de33d4f8f3718ba776c6e7c80cd7c418b5a0f86c009b9e",
+    "size": 381416,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/f/fontconfig/libfontconfig1_2.14.1-4_arm64.deb",
+    "version": "2.14.1-4"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libfontenc1",
+    "sha256": "0ec21487b4e9b23043353fe51be8576d70a8860aef40104ca52df14bf1dc476c",
+    "size": 23564,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libf/libfontenc/libfontenc1_1.1.4-1_arm64.deb",
+    "version": "1:1.1.4-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libfreetype6",
+    "sha256": "b8d32e54ebc9020637f8fa16b6afa64a5731e40845a6e01880d38d6f632237c9",
+    "size": 367860,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/f/freetype/libfreetype6_2.12.1+dfsg-5+deb12u4_arm64.deb",
+    "version": "2.12.1+dfsg-5+deb12u4"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libfribidi0",
+    "sha256": "8ab3adcf64b318252d37669468fecb8e0478e1cf5f096d065611ac7dda68ccf4",
+    "size": 64880,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/f/fribidi/libfribidi0_1.0.8-2.1_arm64.deb",
+    "version": "1.0.8-2.1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libgbm1",
+    "sha256": "f5c8fdddbf365259d74af270fb10f30d7fddb3fbe7b2ff62f0fdd556f8db0dc8",
+    "size": 37104,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/m/mesa/libgbm1_22.3.6-1+deb12u2_arm64.deb",
+    "version": "22.3.6-1+deb12u2"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libgdk-pixbuf-2.0-0",
+    "sha256": "1ee7ed6fa461a5421dbc541e85d169608bffe9e84558c0839a6a9009df6f7251",
+    "size": 130260,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/g/gdk-pixbuf/libgdk-pixbuf-2.0-0_2.42.10+dfsg-1+deb12u4_arm64.deb",
+    "version": "2.42.10+dfsg-1+deb12u4"
+   },
+   {
+    "arch": "all",
+    "data": "data.tar.xz",
+    "package": "libgdk-pixbuf2.0-common",
+    "sha256": "0f3df073ca7eed5564ea3faceff819d94932d924c56474f1e42799a8017a2d30",
+    "size": 306756,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/g/gdk-pixbuf/libgdk-pixbuf2.0-common_2.42.10+dfsg-1+deb12u4_all.deb",
+    "version": "2.42.10+dfsg-1+deb12u4"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libgfortran5",
+    "sha256": "583497cf5a95960c11f2006586050375c4adbc4b0c569a7e7df346f2bf380cbc",
+    "size": 339792,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/g/gcc-12/libgfortran5_12.2.0-14+deb12u1_arm64.deb",
+    "version": "12.2.0-14+deb12u1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libgif7",
+    "sha256": "be2d59e3e3f630391b72fd5c4a3430dbd6eb6d98c6b6012082135aff860ae580",
+    "size": 42572,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/g/giflib/libgif7_5.2.1-2.5+deb12u1_arm64.deb",
+    "version": "5.2.1-2.5+deb12u1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libgl1",
+    "sha256": "f4043ab47f52325973d2b608514b3469b055b65c744861c7f378755a32e799d6",
+    "size": 90232,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libg/libglvnd/libgl1_1.6.0-1_arm64.deb",
+    "version": "1.6.0-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libgl1-mesa-dri",
+    "sha256": "2381957e885754c0aa59ffef0a3671ad4aeb9e83476d87c979bb2d7675a6a342",
+    "size": 6281392,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/m/mesa/libgl1-mesa-dri_22.3.6-1+deb12u2_arm64.deb",
+    "version": "22.3.6-1+deb12u2"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libglapi-mesa",
+    "sha256": "bc604daab873ed7ddf82667903cd84070dde7b99d78a9f7d51a6ffac45575183",
+    "size": 45060,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/m/mesa/libglapi-mesa_22.3.6-1+deb12u2_arm64.deb",
+    "version": "22.3.6-1+deb12u2"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libglib2.0-0",
+    "sha256": "61d92fffada7e27fc0ed9d23e047b45bca3b2e3bfe1a918f4ec16559282859f4",
+    "size": 1315904,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/g/glib2.0/libglib2.0-0_2.74.6-2+deb12u9_arm64.deb",
+    "version": "2.74.6-2+deb12u9"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libglvnd0",
+    "sha256": "d5063205fab5322ee686f33f87c6315b3fcd1335ea4e7bc8202b48ed4f9c9e83",
+    "size": 41396,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libg/libglvnd/libglvnd0_1.6.0-1_arm64.deb",
+    "version": "1.6.0-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libglx-mesa0",
+    "sha256": "59642b0dceb0932ba98dfc40de97c1592ac278fa21749c1283ad4b7332696f8c",
+    "size": 146024,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/m/mesa/libglx-mesa0_22.3.6-1+deb12u2_arm64.deb",
+    "version": "22.3.6-1+deb12u2"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libglx0",
+    "sha256": "523f9b71f75e48ae605d8ef298a4b03ade26ade9a808a85329a3bd82a54b9b0d",
+    "size": 30848,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libg/libglvnd/libglx0_1.6.0-1_arm64.deb",
+    "version": "1.6.0-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libgme0",
+    "sha256": "561758595dc64d42e3ef48da13f87025af713a6dd240631eb68334bfcfcf8c97",
+    "size": 117960,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/g/game-music-emu/libgme0_0.6.3-6_arm64.deb",
+    "version": "0.6.3-6"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libgraphite2-3",
+    "sha256": "fca82a3f01cb2cfe607efb6f21f489081716ddcf8a71e2f588d3d67ad39107a2",
+    "size": 68660,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/g/graphite2/libgraphite2-3_1.3.14-1+deb12u1_arm64.deb",
+    "version": "1.3.14-1+deb12u1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libgsm1",
+    "sha256": "4c0041b45a3e2535dfcdb91222fbd9cb2a79c9ba0e38d6d44ad727424b457775",
+    "size": 28816,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libg/libgsm/libgsm1_1.0.22-1_arm64.deb",
+    "version": "1.0.22-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libharfbuzz0b",
+    "sha256": "64b1d4aa672dc4eda5e11b9ff8061122060fc7aba6ad16908c89a269ffa174ee",
+    "size": 1914384,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/h/harfbuzz/libharfbuzz0b_6.0.0+dfsg-3_arm64.deb",
+    "version": "6.0.0+dfsg-3"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libhwy1",
+    "sha256": "bfd492bb0c5c5072c67ea053c3ca8863df67d14d066b4dddd519eeae8cbcd92f",
+    "size": 225744,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/h/highway/libhwy1_1.0.3-3+deb12u1_arm64.deb",
+    "version": "1.0.3-3+deb12u1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libicu72",
+    "sha256": "4f5d892fd81110435e45ed0a5f1b12899d7ff989d51db283cbc043f5631646d8",
+    "size": 9202292,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/i/icu/libicu72_72.1-3+deb12u1_arm64.deb",
+    "version": "72.1-3+deb12u1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libiec61883-0",
+    "sha256": "55dbcc899d6f647b0a6d0299f8430e3737059185c72f7d51ba8798ce797a140c",
+    "size": 29032,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libi/libiec61883/libiec61883-0_1.2.0-6+b1_arm64.deb",
+    "version": "1.2.0-6+b1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libjack-jackd2-0",
+    "sha256": "9b4bef2006edefa4d015918b954b315a91829a3c5a34ca5f9ca1a752b90f4ea8",
+    "size": 261068,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/j/jackd2/libjack-jackd2-0_1.9.21~dfsg-3_arm64.deb",
+    "version": "1.9.21~dfsg-3"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libjbig0",
+    "sha256": "098a382f51781c149e37aa25aeacfd54f26fdadfcbe5dc3ebf8713ef72efa6bd",
+    "size": 30024,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/j/jbigkit/libjbig0_2.1-6.1_arm64.deb",
+    "version": "2.1-6.1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libjpeg62-turbo",
+    "sha256": "de66f186f3ff3c1d10c2e75ae056b019b3f7f091f51096a06cade48b2dea875b",
+    "size": 171432,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libj/libjpeg-turbo/libjpeg62-turbo_2.1.5-2_arm64.deb",
+    "version": "1:2.1.5-2"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libjxl0.7",
+    "sha256": "fc46d9d24c22e16726cc0fe131f52c4b3cc08db7ba408ef15173841bd3933f2e",
+    "size": 643892,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/j/jpeg-xl/libjxl0.7_0.7.0-10+deb12u1_arm64.deb",
+    "version": "0.7.0-10+deb12u1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "liblapack3",
+    "sha256": "7f6310fbd910326a63dedd87da046cd6eff3f644e9c00173f3afce20b7b2a93e",
+    "size": 1664496,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/l/lapack/liblapack3_3.11.0-2_arm64.deb",
+    "version": "3.11.0-2"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "liblcms2-2",
+    "sha256": "753a2c7baa2d0a84b7c6ca6e80bbe37beadc2410939e5b34cbb4341234428a92",
+    "size": 143756,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/l/lcms2/liblcms2-2_2.14-2+deb12u1_arm64.deb",
+    "version": "2.14-2+deb12u1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "liblept5",
+    "sha256": "8558ed0ca34daace46cedebb8f13374d4248c4f47faf337c736f1ad1dfcc23fd",
+    "size": 972528,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/l/leptonlib/liblept5_1.82.0-3+b3_arm64.deb",
+    "version": "1.82.0-3+b3"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "liblerc4",
+    "sha256": "c5294ed128ac375249098c43be9805c787ed1c65703fe1d877ead4213904f123",
+    "size": 137640,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/l/lerc/liblerc4_4.0.0+ds-2_arm64.deb",
+    "version": "4.0.0+ds-2"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "liblilv-0-0",
+    "sha256": "e3c0ebc8374617e26fa81e87714dbcbf7a04002cd3a11470ec4240692bf29ced",
+    "size": 46808,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/l/lilv/liblilv-0-0_0.24.14-1_arm64.deb",
+    "version": "0.24.14-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libllvm15",
+    "sha256": "9eecca617a53fb80ce0de5c6f475817528b3284cd43eec3863126715dc850dd2",
+    "size": 20662856,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/l/llvm-toolchain-15/libllvm15_15.0.6-4+b1_arm64.deb",
+    "version": "1:15.0.6-4+b1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libmbedcrypto7",
+    "sha256": "018c421355f3fbbf11a5132a2d5e3b2c2f6b057ead517002da5547be2817a731",
+    "size": 262868,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/m/mbedtls/libmbedcrypto7_2.28.3-1_arm64.deb",
+    "version": "2.28.3-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libmp3lame0",
+    "sha256": "4259ab5810ec52b03344e8c8fbcad330561ad6758f35f07233af3224d2824547",
+    "size": 357228,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/l/lame/libmp3lame0_3.100-6_arm64.deb",
+    "version": "3.100-6"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libmpg123-0",
+    "sha256": "a4348cc2939baabb498158c94229941d09fc42070af765dc45ef9b26eab727d2",
+    "size": 140704,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/m/mpg123/libmpg123-0_1.31.2-1+deb12u1_arm64.deb",
+    "version": "1.31.2-1+deb12u1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libmysofa1",
+    "sha256": "ec983f89355ac7f22fc486eaabc10c5c6192c56f02aec0c0ff50a7ce8e86a9ea",
+    "size": 1155764,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libm/libmysofa/libmysofa1_1.3.1~dfsg0-1_arm64.deb",
+    "version": "1.3.1~dfsg0-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libnorm1",
+    "sha256": "3974ddba57ed9bbfff10a144baae64d647adbb38ebce5fa122e4f0dd16b77866",
+    "size": 202432,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/n/norm/libnorm1_1.5.9+dfsg-2_arm64.deb",
+    "version": "1.5.9+dfsg-2"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libnspr4",
+    "sha256": "3aa6bc5a1a3f83627f735b9712eed74ed2c345ae9148e9d876887a97982ae28d",
+    "size": 105324,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/n/nspr/libnspr4_4.35-1_arm64.deb",
+    "version": "2:4.35-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libnss3",
+    "sha256": "aaa1b291b6330590079a0eb1404650c7c4f6c788f9213ab6911149dc22b2b6d0",
+    "size": 1215528,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian-security/20261229T000000Z/pool/updates/main/n/nss/libnss3_3.87.1-1+deb12u4_arm64.deb",
+    "version": "2:3.87.1-1+deb12u4"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libnuma1",
+    "sha256": "b4ed2547f387eb2e97d13c0b423b034d2a4d052b2131dfe043e45a84915452c5",
+    "size": 20312,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/n/numactl/libnuma1_2.0.16-1_arm64.deb",
+    "version": "2.0.16-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libogg0",
+    "sha256": "1a3e6c2a934a4099dcd982785d1563212fc6ad20f021a6f06aa0d6e6582416d3",
+    "size": 23040,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libo/libogg/libogg0_1.3.5-3_arm64.deb",
+    "version": "1.3.5-3"
+   },
+   {
+    "arch": "all",
+    "data": "data.tar.xz",
+    "package": "libopenal-data",
+    "sha256": "695a650803f885459994bb921132d956c2b693759572005351a5b13773c754cd",
+    "size": 170228,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/o/openal-soft/libopenal-data_1.19.1-2_all.deb",
+    "version": "1:1.19.1-2"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libopenal1",
+    "sha256": "848f7cb93823c780ab58c0da67535316ef797666934d06ed6d64e902d4e2df11",
+    "size": 485416,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/o/openal-soft/libopenal1_1.19.1-2_arm64.deb",
+    "version": "1:1.19.1-2"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libopenjp2-7",
+    "sha256": "c3cfa6f3ec67bb3caa361c21034df0a5a1c8359a16e00a460f62920fc07e561a",
+    "size": 176232,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/o/openjpeg2/libopenjp2-7_2.5.0-2+deb12u3_arm64.deb",
+    "version": "2.5.0-2+deb12u3"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libopenmpt0",
+    "sha256": "168a759cc2cfec251b757527fae13989b2306a8f778627aedf61000378149a52",
+    "size": 621956,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libo/libopenmpt/libopenmpt0_0.6.9-1_arm64.deb",
+    "version": "0.6.9-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libopus0",
+    "sha256": "a7efb06da15cc7f1ffff62bfdd77ba43f2a2065b8b59185ad1d14031c5a9e354",
+    "size": 175924,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/o/opus/libopus0_1.3.1-3_arm64.deb",
+    "version": "1.3.1-3"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libpango-1.0-0",
+    "sha256": "88afa1481f9e520a3068e85dad776ed09a3751c7638a877333af6cec927db3ee",
+    "size": 199908,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/p/pango1.0/libpango-1.0-0_1.50.12+ds-1_arm64.deb",
+    "version": "1.50.12+ds-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libpangocairo-1.0-0",
+    "sha256": "6a13b03932612d8515857f696376a6b4a8c25c8b52cee44c87a1a1edc5e9462a",
+    "size": 32032,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/p/pango1.0/libpangocairo-1.0-0_1.50.12+ds-1_arm64.deb",
+    "version": "1.50.12+ds-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libpangoft2-1.0-0",
+    "sha256": "57f52f354ebe0cf818fe7f764d1b97d3127d19640e0ca6958ec49831883ee060",
+    "size": 44540,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/p/pango1.0/libpangoft2-1.0-0_1.50.12+ds-1_arm64.deb",
+    "version": "1.50.12+ds-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libpgm-5.3-0",
+    "sha256": "6a632aa13cafe154d6212a57710f058405dd895fb62d464e16961b28d7325cbb",
+    "size": 151640,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libp/libpgm/libpgm-5.3-0_5.3.128~dfsg-2_arm64.deb",
+    "version": "5.3.128~dfsg-2"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libpixman-1-0",
+    "sha256": "a18db1a3bdbad168c7168b528bbb07b47316ff9fe977206a780dcc21b376e501",
+    "size": 470200,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/p/pixman/libpixman-1-0_0.42.2-1_arm64.deb",
+    "version": "0.42.2-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libplacebo208",
+    "sha256": "ea1d0e24255b74e94155daaba32f4467d6a746447ce2dc4e6d122a670d600f6c",
+    "size": 2003668,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libp/libplacebo/libplacebo208_4.208.0-3_arm64.deb",
+    "version": "4.208.0-3"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libpng16-16",
+    "sha256": "9fa66d01197efe73f44ed566a3bffbb476675826326e9c32ffa80b29495de482",
+    "size": 270552,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian-security/20261229T000000Z/pool/updates/main/libp/libpng1.6/libpng16-16_1.6.39-2+deb12u6_arm64.deb",
+    "version": "1.6.39-2+deb12u6"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libpocketsphinx3",
+    "sha256": "5792065cf9dc3e1c5413f1f87ba95845b3daf90ef542ed2786bf64c36b846a60",
+    "size": 114020,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/p/pocketsphinx/libpocketsphinx3_0.8+5prealpha+1-15_arm64.deb",
+    "version": "0.8+5prealpha+1-15"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libpostproc56",
+    "sha256": "ffafb4b6fc84108c2113386fe2d9a7f8ab2c1bcb0dca1b8d84f2ccf4ecba6177",
+    "size": 82604,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/f/ffmpeg/libpostproc56_5.1.9-0+deb12u1_arm64.deb",
+    "version": "7:5.1.9-0+deb12u1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libpulse0",
+    "sha256": "26f17e3457c5fce0104a6b2f0efb75a3256b24b32ca7cfda6266373758a930cb",
+    "size": 230964,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/p/pulseaudio/libpulse0_16.1+dfsg1-2+b1_arm64.deb",
+    "version": "16.1+dfsg1-2+b1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "librabbitmq4",
+    "sha256": "5e59bedc95b96a4f272b260e08c8d0a8f7d305e651be15219220929403289da2",
+    "size": 40308,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian-security/20261229T000000Z/pool/updates/main/libr/librabbitmq/librabbitmq4_0.11.0-1+deb12u3_arm64.deb",
+    "version": "0.11.0-1+deb12u3"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "librav1e0",
+    "sha256": "054bff7e2f2dae8693e933d8505d1ad4d99a0c8bae5d5cfe47508b007cb44555",
+    "size": 551912,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/r/rust-rav1e/librav1e0_0.5.1-6_arm64.deb",
+    "version": "0.5.1-6"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libraw1394-11",
+    "sha256": "81a1e9bd2b790aa7ce7c426dd1742d3310894b01f124bc41962331b834da6cc3",
+    "size": 40316,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libr/libraw1394/libraw1394-11_2.1.2-2_arm64.deb",
+    "version": "2.1.2-2"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "librist4",
+    "sha256": "35df536e53aed81b4da5c4568ad7f98375318e6611ebaae4c4140e9a5c4ca2a9",
+    "size": 69620,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libr/librist/librist4_0.2.7+dfsg-1_arm64.deb",
+    "version": "0.2.7+dfsg-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "librsvg2-2",
+    "sha256": "ab53957a986168bf36aa09a259bf5674ca2402e34aa753a58c8566fe8bc0e92d",
+    "size": 2288780,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian-security/20261229T000000Z/pool/updates/main/libr/librsvg/librsvg2-2_2.54.7+dfsg-1~deb12u2_arm64.deb",
+    "version": "2.54.7+dfsg-1~deb12u2"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "librubberband2",
+    "sha256": "fb97c395697ab03ce4d06d82ef293a6f1fef62ea79299b686d0f498eb6839d7e",
+    "size": 117612,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/r/rubberband/librubberband2_3.1.2+dfsg0-1_arm64.deb",
+    "version": "3.1.2+dfsg0-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libsamplerate0",
+    "sha256": "07f8fe4c8c54aa93e9ebc0f45bb6ca22421ad84234e5942b55d08b3b7819021f",
+    "size": 945412,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libs/libsamplerate/libsamplerate0_0.2.2-3_arm64.deb",
+    "version": "0.2.2-3"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libsdl2-2.0-0",
+    "sha256": "7d875b119108a240015e7739c7a0de402616975281bcd8169cb434326fa93a66",
+    "size": 565580,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libs/libsdl2/libsdl2-2.0-0_2.26.5+dfsg-1_arm64.deb",
+    "version": "2.26.5+dfsg-1"
+   },
+   {
+    "arch": "all",
+    "data": "data.tar.xz",
+    "package": "libsensors-config",
+    "sha256": "7f3c9fbd822858a9e30335e4a7f66c9468962eb26cd375b93bc8b789660bf02f",
+    "size": 14252,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/l/lm-sensors/libsensors-config_3.6.0-7.1_all.deb",
+    "version": "1:3.6.0-7.1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libsensors5",
+    "sha256": "adfdf7c7ee1a1c7bc61b5bf691d3a501e857c44243c7cdb6c8b81de86592e03b",
+    "size": 33276,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/l/lm-sensors/libsensors5_3.6.0-7.1_arm64.deb",
+    "version": "1:3.6.0-7.1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libserd-0-0",
+    "sha256": "cf26049564c27b60e1de39c3207743ca05d9ee34e25d8ed4027033d1afa22852",
+    "size": 44708,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/s/serd/libserd-0-0_0.30.16-1_arm64.deb",
+    "version": "0.30.16-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libshine3",
+    "sha256": "d64982ddfbdfcef714dc35a760a752ab1f3739aaee8011bc5c3f03afa73f465f",
+    "size": 22980,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/s/shine/libshine3_3.1.1-2_arm64.deb",
+    "version": "3.1.1-2"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libslang2",
+    "sha256": "9dafcae211f5fccd147858384dd4ef161fae8a7d681256aaa7a772cbce15df55",
+    "size": 501736,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/s/slang2/libslang2_2.3.3-3_arm64.deb",
+    "version": "2.3.3-3"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libsnappy1v5",
+    "sha256": "7d9a01c7f175cdc6f1ac23dde7b21c0ff840f098069e95a896fda56c824a5828",
+    "size": 25412,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/s/snappy/libsnappy1v5_1.1.9-3_arm64.deb",
+    "version": "1.1.9-3"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libsndfile1",
+    "sha256": "9113167979c64bae0a73d2ee0740e662b25bb45b2f76e4745ea27db9f43f7b24",
+    "size": 183460,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libs/libsndfile/libsndfile1_1.2.0-1+deb12u1_arm64.deb",
+    "version": "1.2.0-1+deb12u1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libsndio7.0",
+    "sha256": "e7c787895eacf8363a4dea6a0cb3237a78857691d8d53f60a1a3ffeea3819808",
+    "size": 25716,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/s/sndio/libsndio7.0_1.9.0-0.3+b2_arm64.deb",
+    "version": "1.9.0-0.3+b2"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libsodium23",
+    "sha256": "9ba45ca22ac46604f1ac2a48cd1dc9f38f8e72bcd84e51f65be2c89400017d7d",
+    "size": 117556,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libs/libsodium/libsodium23_1.0.18-1+deb12u1_arm64.deb",
+    "version": "1.0.18-1+deb12u1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libsord-0-0",
+    "sha256": "fbfcbb5115fc85c8e659ef283f1eb588f08c77d89f762feaa96589ad9143e58c",
+    "size": 20004,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/s/sord/libsord-0-0_0.16.14+git221008-1_arm64.deb",
+    "version": "0.16.14+git221008-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libsoxr0",
+    "sha256": "8f1b1780a5ced7a0821a8040d0f3ab5815acd5d2f38b12cca915a9a9d0ee28b7",
+    "size": 54376,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libs/libsoxr/libsoxr0_0.1.3-4_arm64.deb",
+    "version": "0.1.3-4"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libspeex1",
+    "sha256": "5fc81ad2d0ead5b811381fbb47ef98c1bf063c9283470d795541f3c1cb95991a",
+    "size": 48304,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/s/speex/libspeex1_1.2.1-2_arm64.deb",
+    "version": "1.2.1-2"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libsphinxbase3",
+    "sha256": "bd42e9aaf59b23e3c3d9014875b148e5cf056f0582d22ba9f882c09f57507060",
+    "size": 108904,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/s/sphinxbase/libsphinxbase3_0.8+5prealpha+1-16_arm64.deb",
+    "version": "0.8+5prealpha+1-16"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libsratom-0-0",
+    "sha256": "a2f9d014bf2acaf67499b1cae7dd7f1a857a676d99849219b23ae2f4980a9b20",
+    "size": 15868,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/s/sratom/libsratom-0-0_0.6.14-1_arm64.deb",
+    "version": "0.6.14-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libsrt1.5-gnutls",
+    "sha256": "06ce709745bf9537e9fa00543e6742c69fd3e953923f9975657cd575126b6767",
+    "size": 273428,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian-security/20261229T000000Z/pool/updates/main/s/srt/libsrt1.5-gnutls_1.5.1-1+deb12u2_arm64.deb",
+    "version": "1.5.1-1+deb12u2"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libssh-gcrypt-4",
+    "sha256": "439ccd23ed5cff148b4d75a0c3f0dbb9b139058d6702a2929a03001f8f753863",
+    "size": 208388,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian-security/20261229T000000Z/pool/updates/main/libs/libssh/libssh-gcrypt-4_0.10.6-0+deb12u3_arm64.deb",
+    "version": "0.10.6-0+deb12u3"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libsvtav1enc1",
+    "sha256": "8615692e13797a345b2aea777e396ad6f9c19e6ff49459625f9078bb33199afe",
+    "size": 1074308,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/s/svt-av1/libsvtav1enc1_1.4.1+dfsg-1_arm64.deb",
+    "version": "1.4.1+dfsg-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libswresample4",
+    "sha256": "c723d38ce00cdcbf779add81d90d3510525424dd174ce6880520a0147453ddeb",
+    "size": 98904,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/f/ffmpeg/libswresample4_5.1.9-0+deb12u1_arm64.deb",
+    "version": "7:5.1.9-0+deb12u1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libswscale6",
+    "sha256": "deb1abe7e40fdc9f38f54d7a87d1d2601f54447198221c4e1bb98da64a60d1ef",
+    "size": 190152,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/f/ffmpeg/libswscale6_5.1.9-0+deb12u1_arm64.deb",
+    "version": "7:5.1.9-0+deb12u1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libtesseract5",
+    "sha256": "d6c8de87768190ab1adfc9a9954bfb3c79c9dbd51b43eab06812db471f4ad1c3",
+    "size": 1122688,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/t/tesseract/libtesseract5_5.3.0-2_arm64.deb",
+    "version": "5.3.0-2"
+   },
+   {
+    "arch": "all",
+    "data": "data.tar.xz",
+    "package": "libthai-data",
+    "sha256": "eed65a75269411e47d7b393d82bc30471da5c499e9f311abbfd8c54ca1a42d9e",
+    "size": 176200,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libt/libthai/libthai-data_0.1.29-1_all.deb",
+    "version": "0.1.29-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libthai0",
+    "sha256": "1374f50f4e96397f2830f3fdf09e95a5fe8e4d584fdc70dd187eec5f8832d08c",
+    "size": 56248,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libt/libthai/libthai0_0.1.29-1_arm64.deb",
+    "version": "0.1.29-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libtheora0",
+    "sha256": "d9da79696a6a886a606ecbc259497978f4d616dcb61544011a48a0e0486dd105",
+    "size": 143864,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libt/libtheora/libtheora0_1.1.1+dfsg.1-16.1+deb12u1_arm64.deb",
+    "version": "1.1.1+dfsg.1-16.1+deb12u1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libtiff6",
+    "sha256": "7d5497e0301ad322c5c9efabbd75edb65071caa0761877c3def531cda068f0ac",
+    "size": 301404,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian-security/20261229T000000Z/pool/updates/main/t/tiff/libtiff6_4.5.0-6+deb12u5_arm64.deb",
+    "version": "4.5.0-6+deb12u5"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libtwolame0",
+    "sha256": "73780c555796569a252ec5cf1ea919e59ef4031298bc4be1516a6a0e83f06b5a",
+    "size": 48548,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/t/twolame/libtwolame0_0.4.0-2_arm64.deb",
+    "version": "0.4.0-2"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libudfread0",
+    "sha256": "693e1e62806759c6f55585cd1884cc851ac9a1b0a3ea7df55c51176b0b450fd4",
+    "size": 15700,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libu/libudfread/libudfread0_1.1.2-1_arm64.deb",
+    "version": "1.1.2-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libusb-1.0-0",
+    "sha256": "e0648086b231c9204514d31480d517cb1b51e301ac39e69335a67d01ec785608",
+    "size": 59976,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libu/libusb-1.0/libusb-1.0-0_1.0.26-1_arm64.deb",
+    "version": "2:1.0.26-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libva-drm2",
+    "sha256": "dd1c3981a81171f3886f14b56e2c13cb879111109e5b1e3e786c26641ab2cc2f",
+    "size": 16328,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libv/libva/libva-drm2_2.17.0-1_arm64.deb",
+    "version": "2.17.0-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libva-x11-2",
+    "sha256": "326f1a6d764adae4ccdc606913ba60b3aecc62788c509444751e7fea75a13584",
+    "size": 20808,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libv/libva/libva-x11-2_2.17.0-1_arm64.deb",
+    "version": "2.17.0-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libva2",
+    "sha256": "b737136a783067f8f202115ed820d955aea16b95a6f06c406cc4305f99d20d3e",
+    "size": 65168,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libv/libva/libva2_2.17.0-1_arm64.deb",
+    "version": "2.17.0-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libvdpau1",
+    "sha256": "2f13f0bce02b7c5c5caecf5522e22852e296d93b2275c6a445dbf5427605b93c",
+    "size": 23712,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libv/libvdpau/libvdpau1_1.5-2_arm64.deb",
+    "version": "1.5-2"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libvidstab1.1",
+    "sha256": "39a88b11d1c727f43a4301d8408dfcbde2d6980e4d6295fe9f9f0447c9436971",
+    "size": 36440,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libv/libvidstab/libvidstab1.1_1.1.0-2+b1_arm64.deb",
+    "version": "1.1.0-2+b1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libvorbis0a",
+    "sha256": "2f902ae456bcada7b0d494d7bd7c994feb81c4158209d8a12c0b2d9e255edda7",
+    "size": 86196,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libv/libvorbis/libvorbis0a_1.3.7-1_arm64.deb",
+    "version": "1.3.7-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libvorbisenc2",
+    "sha256": "f1089e220c81e267caec859bf2e440bb78ed9f318bbb51cfd6c85d35bf80144b",
+    "size": 80416,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libv/libvorbis/libvorbisenc2_1.3.7-1_arm64.deb",
+    "version": "1.3.7-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libvorbisfile3",
+    "sha256": "f8f418e15f99905d4a2d532617511a11d700e814f8ead1a883deea2f7241970c",
+    "size": 25376,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libv/libvorbis/libvorbisfile3_1.3.7-1_arm64.deb",
+    "version": "1.3.7-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libvpx7",
+    "sha256": "4932b9515748ca48311e00ca548741aef7822300c9c149c400fd0a7cb0b6c394",
+    "size": 892420,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libv/libvpx/libvpx7_1.12.0-1+deb12u5_arm64.deb",
+    "version": "1.12.0-1+deb12u5"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libvulkan1",
+    "sha256": "3a21d49fef3a9799a21ffd5faa5bd7a1bd35604417cd9f5cf74155afd3b5282e",
+    "size": 111080,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/v/vulkan-loader/libvulkan1_1.3.239.0-1_arm64.deb",
+    "version": "1.3.239.0-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libwayland-client0",
+    "sha256": "ae390cc04c2eb1de90b9a6373505b22c730ada5e72daa50c507b7f99c12faf06",
+    "size": 27604,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/w/wayland/libwayland-client0_1.21.0-1_arm64.deb",
+    "version": "1.21.0-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libwayland-cursor0",
+    "sha256": "8c8d1a3942bc3fc9dd3ea7c679c1a314e59cdaaa700883d54d1bb3ec89db256b",
+    "size": 14120,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/w/wayland/libwayland-cursor0_1.21.0-1_arm64.deb",
+    "version": "1.21.0-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libwayland-egl1",
+    "sha256": "c08124a4d9af24f058b45c88867a84697882e755ea94965795d152fe26fe57c9",
+    "size": 8696,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/w/wayland/libwayland-egl1_1.21.0-1_arm64.deb",
+    "version": "1.21.0-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libwayland-server0",
+    "sha256": "4d99e7e0503fdaa999e67d47d8612c0465e775eafa47819573da50bdb09064f2",
+    "size": 34940,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/w/wayland/libwayland-server0_1.21.0-1_arm64.deb",
+    "version": "1.21.0-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libwebp7",
+    "sha256": "7aafdb66662df9e1f68c80980fe3567bd29f93a03677d0cf408c21ce49da29ff",
+    "size": 259868,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libw/libwebp/libwebp7_1.2.4-0.2+deb12u1_arm64.deb",
+    "version": "1.2.4-0.2+deb12u1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libwebpmux3",
+    "sha256": "e2780b058ecf06261ee1b7788307e56537dceb1da538cfd7fa44f379c12186e3",
+    "size": 108976,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libw/libwebp/libwebpmux3_1.2.4-0.2+deb12u1_arm64.deb",
+    "version": "1.2.4-0.2+deb12u1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libx11-6",
+    "sha256": "d1d533e983582282a9ea82c87ac5ce715a9b67bd6d1acbd2439a11c63c36549b",
+    "size": 735284,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libx/libx11/libx11-6_1.8.4-2+deb12u2_arm64.deb",
+    "version": "2:1.8.4-2+deb12u2"
+   },
+   {
+    "arch": "all",
+    "data": "data.tar.xz",
+    "package": "libx11-data",
+    "sha256": "987a848aeb1c358e4186368871b0526f10bb14c6b53214ab3bf8b69abb830191",
+    "size": 291884,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libx/libx11/libx11-data_1.8.4-2+deb12u2_all.deb",
+    "version": "2:1.8.4-2+deb12u2"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libx11-xcb1",
+    "sha256": "21c7e6f19909bb1e02bb3c2089789791858c54d37e86cef9d7872782c1cb711e",
+    "size": 192472,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libx/libx11/libx11-xcb1_1.8.4-2+deb12u2_arm64.deb",
+    "version": "2:1.8.4-2+deb12u2"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libx264-164",
+    "sha256": "95475856611f971affe2dfaccc85253d1c6bb2fcb1d67c3147b32021cf304b8e",
+    "size": 442908,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/x/x264/libx264-164_0.164.3095+gitbaee400-3_arm64.deb",
+    "version": "2:0.164.3095+gitbaee400-3"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libx265-199",
+    "sha256": "3142b9c9fb005013cee57abee51abbd78ca0a693fc61aa252fefd5be5d074b03",
+    "size": 602616,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/x/x265/libx265-199_3.5-2+b1_arm64.deb",
+    "version": "3.5-2+b1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libxau6",
+    "sha256": "36c2bf400641a80521093771dc2562c903df4065f9eb03add50d90564337ea6c",
+    "size": 19696,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libx/libxau/libxau6_1.0.9-1_arm64.deb",
+    "version": "1:1.0.9-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libxcb-dri2-0",
+    "sha256": "ec012de2f5945a5662b32ab1eb59be944e4b5b5ddae89ae28765819df62817f6",
+    "size": 106984,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libx/libxcb/libxcb-dri2-0_1.15-1_arm64.deb",
+    "version": "1.15-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libxcb-dri3-0",
+    "sha256": "a4b2a700d0da1dcaddc6435986d2ae45e8efdb58a2892a2e87cebb0c85dca359",
+    "size": 106796,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libx/libxcb/libxcb-dri3-0_1.15-1_arm64.deb",
+    "version": "1.15-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libxcb-glx0",
+    "sha256": "4ad61651315a9267e4447af9cc1a63b08eded03697af34fa65cc3128f5466e37",
+    "size": 122504,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libx/libxcb/libxcb-glx0_1.15-1_arm64.deb",
+    "version": "1.15-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libxcb-present0",
+    "sha256": "df2148b69f25b6a31af73bcfb355b2ae3724678167457996febb3d335377ca17",
+    "size": 105532,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libx/libxcb/libxcb-present0_1.15-1_arm64.deb",
+    "version": "1.15-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libxcb-randr0",
+    "sha256": "9e09fe9b7f6ac596f8b14499e9a10c336b7d3ff27e78f751dffeac9975113004",
+    "size": 116728,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libx/libxcb/libxcb-randr0_1.15-1_arm64.deb",
+    "version": "1.15-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libxcb-render0",
+    "sha256": "8d431caeae9dd0f7490caef1d66de0b7a7d3817afe021b6d55bedbba7b19bf43",
+    "size": 114956,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libx/libxcb/libxcb-render0_1.15-1_arm64.deb",
+    "version": "1.15-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libxcb-shape0",
+    "sha256": "8fd520c537f00cc5d29ff3ef4417d1182c4a7475c5d5c0998f137a9f52eb02a5",
+    "size": 105880,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libx/libxcb/libxcb-shape0_1.15-1_arm64.deb",
+    "version": "1.15-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libxcb-shm0",
+    "sha256": "825931950d42f51cd795cf2e5b9399d840225491e95ec530e0c5a9145c4ba5a0",
+    "size": 105620,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libx/libxcb/libxcb-shm0_1.15-1_arm64.deb",
+    "version": "1.15-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libxcb-sync1",
+    "sha256": "63f165fb851ffacf021cdc4224fb93f5694a5c03dc699f2f4237aa67e1550d25",
+    "size": 108904,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libx/libxcb/libxcb-sync1_1.15-1_arm64.deb",
+    "version": "1.15-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libxcb-xfixes0",
+    "sha256": "e6cfc1f2a68d4c7f0c10e8bf24ebab20d791ba96ec1ca70824ccd927f0fa9e21",
+    "size": 109596,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libx/libxcb/libxcb-xfixes0_1.15-1_arm64.deb",
+    "version": "1.15-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libxcb1",
+    "sha256": "041d9a68415c3ccf3ce8f4f8b88e4bbfb5dc1f0d97013c6ef8423e620ea50f84",
+    "size": 142664,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libx/libxcb/libxcb1_1.15-1_arm64.deb",
+    "version": "1.15-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libxcomposite1",
+    "sha256": "cfe39326fdb822e9d060ed5eb3f95b14459dd6b73793c5290000f9b27f8bad37",
+    "size": 16620,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libx/libxcomposite/libxcomposite1_0.4.5-1_arm64.deb",
+    "version": "1:0.4.5-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libxcursor1",
+    "sha256": "a93dd172bdd940de4ac6fd2b7a3f0213604c975f9f2f51eb3013f50886aaa87c",
+    "size": 40180,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libx/libxcursor/libxcursor1_1.2.1-1_arm64.deb",
+    "version": "1:1.2.1-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libxdamage1",
+    "sha256": "489d20cf78c8ee4428f3e26c5b3edcd87a71b5beb6bed992c45f47c6d01a1c92",
+    "size": 15248,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libx/libxdamage/libxdamage1_1.1.6-1_arm64.deb",
+    "version": "1:1.1.6-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libxdmcp6",
+    "sha256": "e92569ac33247261aa09adfadc34ced3994ac301cf8b58de415a2d5dbf15ccfc",
+    "size": 25358,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libx/libxdmcp/libxdmcp6_1.1.2-3_arm64.deb",
+    "version": "1:1.1.2-3"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libxext6",
+    "sha256": "5e9c0ad606eb4674c645fe8e0e64330c47d2729f7a59ed569848610efd5d5b62",
+    "size": 51744,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libx/libxext/libxext6_1.3.4-1+b1_arm64.deb",
+    "version": "2:1.3.4-1+b1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libxfixes3",
+    "sha256": "d47bda8fed01b19b41d503e2df05d9166c58e30e2376f2f8784ceb7a834befe6",
+    "size": 22880,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libx/libxfixes/libxfixes3_6.0.0-2_arm64.deb",
+    "version": "1:6.0.0-2"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libxi6",
+    "sha256": "b26383c9929d8bfba051eee22301e064d17039ed022bbf31990feb0d7a03b36c",
+    "size": 82304,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libx/libxi/libxi6_1.8-1+b1_arm64.deb",
+    "version": "2:1.8-1+b1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libxkbcommon0",
+    "sha256": "ec518d8a19796a399ab95e7bc4dfbb6bd2ed8e151f77b222df26208db412d852",
+    "size": 100032,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libx/libxkbcommon/libxkbcommon0_1.5.0-1_arm64.deb",
+    "version": "1.5.0-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libxml2",
+    "sha256": "0bc00975e459387535a4bbabe98a398f0e77c9ab82474face18d01ae8ed0dae4",
+    "size": 620500,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libx/libxml2/libxml2_2.9.14+dfsg-1.3~deb12u6_arm64.deb",
+    "version": "2.9.14+dfsg-1.3~deb12u6"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libxrandr2",
+    "sha256": "f0bc7f79fee182caae176652fdb1bf349d13b9591b10ad4dc1c896521da8e49f",
+    "size": 38364,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libx/libxrandr/libxrandr2_1.5.2-2+b1_arm64.deb",
+    "version": "2:1.5.2-2+b1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libxrender1",
+    "sha256": "f260193deb4eaf0b410a1c61e1f84804366ee3372b8bad9f38005f7dbcd89aae",
+    "size": 32004,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libx/libxrender/libxrender1_0.9.10-1.1_arm64.deb",
+    "version": "1:0.9.10-1.1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libxshmfence1",
+    "sha256": "fa2edaae6902681ecd02534dcdf8389ac48714d3385d572cc17747160957acc8",
+    "size": 8712,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libx/libxshmfence/libxshmfence1_1.3-1_arm64.deb",
+    "version": "1.3-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libxss1",
+    "sha256": "e0ff80e309eacda5face68b9a3bd56718fed2750af429324c35d7c9491c335f4",
+    "size": 17764,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libx/libxss/libxss1_1.2.3-1_arm64.deb",
+    "version": "1:1.2.3-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libxv1",
+    "sha256": "61d831c3094903a9afe7cd148615d522f84254ccf952d28a68550d3d1ff9c964",
+    "size": 24500,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libx/libxv/libxv1_1.0.11-1.1_arm64.deb",
+    "version": "2:1.0.11-1.1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libxvidcore4",
+    "sha256": "b950edcb42803f158f94cd2ee44850082c98c92d54e20982ad933936f5f1d181",
+    "size": 202152,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/x/xvidcore/libxvidcore4_1.3.7-1_arm64.deb",
+    "version": "2:1.3.7-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libxxf86vm1",
+    "sha256": "8a4826772ac480804d6b8d776a4130d95260c036b9b218de4c8a0f07eb9c5bba",
+    "size": 20062,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/libx/libxxf86vm/libxxf86vm1_1.1.4-1+b2_arm64.deb",
+    "version": "1:1.1.4-1+b2"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libz3-4",
+    "sha256": "115080b0aee2d75f316da4be24c8a5e88ed7c362c7b4a4cd13f3af9b9da130f2",
+    "size": 6281640,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/z/z3/libz3-4_4.8.12-3.1_arm64.deb",
+    "version": "4.8.12-3.1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libzimg2",
+    "sha256": "407502547272e72490f7434c51a2c5c69fedcbd627ff06d17b7ffedea7e9c310",
+    "size": 110352,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/z/zimg/libzimg2_3.0.4+ds1-1_arm64.deb",
+    "version": "3.0.4+ds1-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libzmq5",
+    "sha256": "f5e6f10a2e01b016369f2d1687d39ab5ed5e5ecdb6ca5fb248b6100a3a7069e9",
+    "size": 244304,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/z/zeromq3/libzmq5_4.3.4-6_arm64.deb",
+    "version": "4.3.4-6"
+   },
+   {
+    "arch": "all",
+    "data": "data.tar.xz",
+    "package": "libzvbi-common",
+    "sha256": "2115a125736144bc46bec2c185a24e4fd67b392f1b069950f4f45f11633de0e1",
+    "size": 69944,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/z/zvbi/libzvbi-common_0.2.41-1+deb12u1_all.deb",
+    "version": "0.2.41-1+deb12u1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "libzvbi0",
+    "sha256": "b6fb4091ca76c31d5ea1113e6ff9c482227a516508a7bff1d9e4baa723f3b49e",
+    "size": 259548,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/z/zvbi/libzvbi0_0.2.41-1+deb12u1_arm64.deb",
+    "version": "0.2.41-1+deb12u1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "ocl-icd-libopencl1",
+    "sha256": "a021fd47d5c0d802e4f688694dae4c1e3601cd8b651294df3d327a5e6fa72a72",
+    "size": 42068,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/o/ocl-icd/ocl-icd-libopencl1_2.3.1-1_arm64.deb",
+    "version": "2.3.1-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "shared-mime-info",
+    "sha256": "d27522479f4959d1dc9f5bf0ea68b43b3bb5b1c45041193201cb3b2cd857244b",
+    "size": 726788,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/s/shared-mime-info/shared-mime-info_2.2-1_arm64.deb",
+    "version": "2.2-1"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "tesseract-ocr",
+    "sha256": "b547619f12d974916322ca9a2c7628dff8fbcb4b097adc8e277891b03239a6c1",
+    "size": 363072,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/t/tesseract/tesseract-ocr_5.3.0-2_arm64.deb",
+    "version": "5.3.0-2"
+   },
+   {
+    "arch": "all",
+    "data": "data.tar.xz",
+    "package": "tesseract-ocr-eng",
+    "sha256": "9242d054563262398f8cf41fbd96fcc72f9dde70db16de18539882a6cff74f9d",
+    "size": 1593640,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/t/tesseract-lang/tesseract-ocr-eng_4.1.0-2_all.deb",
+    "version": "1:4.1.0-2"
+   },
+   {
+    "arch": "all",
+    "data": "data.tar.xz",
+    "package": "tesseract-ocr-osd",
+    "sha256": "72cc0ba5a04e4d38e5d7901ae2f0319f4941fddaa4a77d1a86110909c036bacb",
+    "size": 2992152,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/t/tesseract-lang/tesseract-ocr-osd_4.1.0-2_all.deb",
+    "version": "1:4.1.0-2"
+   },
+   {
+    "arch": "all",
+    "data": "data.tar.xz",
+    "package": "x11-common",
+    "sha256": "fc97c2f4495eb33a77501c7960928c0d2001e5c4b2aa438f1713e2082c23bacd",
+    "size": 252272,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/x/xorg/x11-common_7.7+23_all.deb",
+    "version": "1:7.7+23"
+   },
+   {
+    "arch": "all",
+    "data": "data.tar.xz",
+    "package": "xfonts-encodings",
+    "sha256": "56143f317d241b6dee0275aa1066df936a776810d3bb83fe58563965d9bbe3d3",
+    "size": 577104,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/x/xfonts-encodings/xfonts-encodings_1.0.4-2.2_all.deb",
+    "version": "1:1.0.4-2.2"
+   },
+   {
+    "arch": "all",
+    "data": "data.tar.xz",
+    "package": "xfonts-scalable",
+    "sha256": "0371d7944a7c972c715efa1e7635b636320508f433777ed575e5281de61f20cf",
+    "size": 306272,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/x/xfonts-scalable/xfonts-scalable_1.0.3-1.3_all.deb",
+    "version": "1:1.0.3-1.3"
+   },
+   {
+    "arch": "arm64",
+    "data": "data.tar.xz",
+    "package": "xfonts-utils",
+    "sha256": "d6decd33203119e5a373749033716a4a0d1ed3f0cc14bd34ae7ad5043c9e97e2",
+    "size": 85604,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/x/xfonts-utils/xfonts-utils_7.7+6_arm64.deb",
+    "version": "1:7.7+6"
+   },
+   {
+    "arch": "all",
+    "data": "data.tar.xz",
+    "package": "xkb-data",
+    "sha256": "28a79c61b785f403da93af58c39aed13c022032935e3e54362c6707169cfe982",
+    "size": 763516,
+    "upgrades_base": null,
+    "url": "https://snapshot.debian.org/archive/debian/20261229T000000Z/pool/main/x/xkeyboard-config/xkb-data_2.35.1-1_all.deb",
+    "version": "2.35.1-1"
+   }
+  ],
+  "indexes": [
+   {
+    "good_signatures": 3,
+    "inrelease_sha256": "77737fa4b34f2693e982cc9ee35736816c35a7778fc2d326cc1bbf5b301fe1aa",
+    "packages_xz_sha256": "2ddb1737692e8c45c53e8d57c0ce4cd21c78c5703b830c3226b1423566a06c00",
+    "snapshot": "https://snapshot.debian.org/archive/debian/20261229T000000Z",
+    "suite": "bookworm"
+   },
+   {
+    "good_signatures": 2,
+    "inrelease_sha256": "91c40f6352d7c0943e109c5d2913ad164b986b3f90cae4926eef6a6522686588",
+    "packages_xz_sha256": "5dfd52317071685ad6e58c4ef0720128b7db68624079f83be02bdf55f07ac070",
+    "snapshot": "https://snapshot.debian.org/archive/debian/20261229T000000Z",
+    "suite": "bookworm-updates"
+   },
+   {
+    "good_signatures": 2,
+    "inrelease_sha256": "e787f9a6365b0e67ca5c9f0d212faab0d0c7558a8f4142bd783ccd007c287e44",
+    "packages_xz_sha256": "2779c37e7c23b3a317ac2a150827748bea5a195bf80c7c904b9f568309aaf57c",
+    "snapshot": "https://snapshot.debian.org/archive/debian-security/20261229T000000Z",
+    "suite": "bookworm-security"
+   }
+  ],
+  "roots": [
+   "ffmpeg",
+   "tesseract-ocr",
+   "tesseract-ocr-eng",
+   "fonts-noto-color-emoji",
+   "fonts-unifont",
+   "libfontconfig1",
+   "libfreetype6",
+   "xfonts-scalable",
+   "fonts-liberation",
+   "fonts-ipafont-gothic",
+   "fonts-wqy-zenhei",
+   "fonts-tlwg-loma-otf",
+   "fonts-freefont-ttf",
+   "libasound2",
+   "libatk-bridge2.0-0",
+   "libatk1.0-0",
+   "libatspi2.0-0",
+   "libcairo2",
+   "libcups2",
+   "libdbus-1-3",
+   "libdrm2",
+   "libgbm1",
+   "libglib2.0-0",
+   "libnspr4",
+   "libnss3",
+   "libpango-1.0-0",
+   "libx11-6",
+   "libxcb1",
+   "libxcomposite1",
+   "libxdamage1",
+   "libxext6",
+   "libxfixes3",
+   "libxkbcommon0",
+   "libxrandr2"
+  ]
+ },
+ "node": {
+  "sha256": "1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31",
+  "size": 31173808,
+  "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-arm64.tar.xz",
+  "version": "v24.24.0"
+ },
+ "npm": {
+  "lock_sha256": "12eb19fe010dfe1c8a5602632e3bdd54f95a5cba48a598695b835fb3a49455c8",
+  "packages": [
+   {
+    "path": "node_modules/@astrojs/compiler-binding",
+    "sha256": "fe73d6cc8a9b4b2163d0b3d9b6775cc7ad0982256ea19bf525b2fb8005a0e9e2",
+    "size": 8063,
+    "url": "https://registry.npmjs.org/@astrojs/compiler-binding/-/compiler-binding-0.5.3.tgz"
+   },
+   {
+    "path": "node_modules/@astrojs/compiler-binding-linux-arm64-gnu",
+    "sha256": "d231eee076defda53fbf08dfb7d2e654053befbfbefa4da9bb024767de20ad42",
+    "size": 2553819,
+    "url": "https://registry.npmjs.org/@astrojs/compiler-binding-linux-arm64-gnu/-/compiler-binding-linux-arm64-gnu-0.5.3.tgz"
+   },
+   {
+    "path": "node_modules/@astrojs/compiler-rs",
+    "sha256": "abb726e2dd4747ed1e44004c4979a65b97046e220a4dd5b40ef45f63328fca09",
+    "size": 5628,
+    "url": "https://registry.npmjs.org/@astrojs/compiler-rs/-/compiler-rs-0.5.3.tgz"
+   },
+   {
+    "path": "node_modules/@astrojs/internal-helpers",
+    "sha256": "4813583fcc83f1a7372a5902f695b270b183dab869eea0c8a231ccca6faa8724",
+    "size": 24647,
+    "url": "https://registry.npmjs.org/@astrojs/internal-helpers/-/internal-helpers-0.13.3.tgz"
+   },
+   {
+    "path": "node_modules/@astrojs/markdown-satteri",
+    "sha256": "b5a3813e56fc7185b59c67c0f61e80b2ac22460ee6e8946fb3133bc6a2f1b1f3",
+    "size": 12230,
+    "url": "https://registry.npmjs.org/@astrojs/markdown-satteri/-/markdown-satteri-0.4.10.tgz"
+   },
+   {
+    "path": "node_modules/@astrojs/prism",
+    "sha256": "5e6c132d837bda64a4d7896e278bcbd34c50ecf3e3c398d59093f05ba0fbda9a",
+    "size": 5717,
+    "url": "https://registry.npmjs.org/@astrojs/prism/-/prism-4.1.2.tgz"
+   },
+   {
+    "path": "node_modules/@astrojs/runtime",
+    "sha256": "15ad36393c432157744df6ad63be86c95842d8c7ab282ed62aa1b64ddf1b1843",
+    "size": 136700,
+    "url": "https://registry.npmjs.org/@astrojs/runtime/-/runtime-0.1.4.tgz"
+   },
+   {
+    "path": "node_modules/@astrojs/telemetry",
+    "sha256": "90e1a4d13fd08e8b2ea821c6a55e6a60aea7acb07f42a2e897bf36c077f7afa0",
+    "size": 7379,
+    "url": "https://registry.npmjs.org/@astrojs/telemetry/-/telemetry-3.4.2.tgz"
+   },
+   {
+    "path": "node_modules/@babel/helper-string-parser",
+    "sha256": "e3546329a9de293ba17fb4637fdd98c2f51b8eebd6e25a01c917f981f336fef1",
+    "size": 8578,
+    "url": "https://registry.npmjs.org/@babel/helper-string-parser/-/helper-string-parser-7.29.17.tgz"
+   },
+   {
+    "path": "node_modules/@babel/helper-validator-identifier",
+    "sha256": "73fba61c436bfc9aecd2bfd11bef50d20014d6110e793c167ff8cbf40c842194",
+    "size": 14245,
+    "url": "https://registry.npmjs.org/@babel/helper-validator-identifier/-/helper-validator-identifier-7.29.17.tgz"
+   },
+   {
+    "path": "node_modules/@babel/parser",
+    "sha256": "8021ecbe72f23ab79641e6cd5005b9fc8f1c477170c1daf9cb6076f847760ac6",
+    "size": 459539,
+    "url": "https://registry.npmjs.org/@babel/parser/-/parser-7.29.18.tgz"
+   },
+   {
+    "path": "node_modules/@babel/types",
+    "sha256": "748934c8d4239f81927e6f923a0b92353b24b5e783da93d77a602f8ed0f914cd",
+    "size": 302336,
+    "url": "https://registry.npmjs.org/@babel/types/-/types-7.29.18.tgz"
+   },
+   {
+    "path": "node_modules/@bruits/satteri-linux-arm64-gnu",
+    "sha256": "ccf137fced25175973d4bed8006f7e35a041ae83bb3af0945d6c69d2b8085954",
+    "size": 1667386,
+    "url": "https://registry.npmjs.org/@bruits/satteri-linux-arm64-gnu/-/satteri-linux-arm64-gnu-0.11.7.tgz"
+   },
+   {
+    "path": "node_modules/@bruits/satteri-wasm32-wasi/node_modules/@emnapi/core",
+    "sha256": "caf1d94fa748509b3fa6c91bf051547df62bcae204ec521d418759da1f573950",
+    "size": 246183,
+    "url": "https://registry.npmjs.org/@emnapi/core/-/core-1.11.1.tgz"
+   },
+   {
+    "path": "node_modules/@bruits/satteri-wasm32-wasi/node_modules/@emnapi/runtime",
+    "sha256": "0acb45d7992e5fba729bb1d8f2586af7e522518aebd9b2859441b387ef890ad8",
+    "size": 67772,
+    "url": "https://registry.npmjs.org/@emnapi/runtime/-/runtime-1.11.1.tgz"
+   },
+   {
+    "path": "node_modules/@bruits/satteri-wasm32-wasi/node_modules/@emnapi/wasi-threads",
+    "sha256": "bc2f73bba7ec3f0bf52da313ed1e32b73e0ba36a300c9226cdc1d21383abcba6",
+    "size": 38848,
+    "url": "https://registry.npmjs.org/@emnapi/wasi-threads/-/wasi-threads-1.2.2.tgz"
+   },
+   {
+    "path": "node_modules/@capsizecss/unpack",
+    "sha256": "923d58c144c9724af03638f2b26a57d42eda88dabe81dbf9b8a42a1992b791e3",
+    "size": 5779,
+    "url": "https://registry.npmjs.org/@capsizecss/unpack/-/unpack-4.0.1.tgz"
+   },
+   {
+    "path": "node_modules/@clack/core",
+    "sha256": "eb6115a68af58d1e4bb4813caebd5b1b106f8df2884321f59086b63b88c6c2f7",
+    "size": 15155,
+    "url": "https://registry.npmjs.org/@clack/core/-/core-1.6.0.tgz"
+   },
+   {
+    "path": "node_modules/@clack/prompts",
+    "sha256": "9aaf9cc3bed05f92decf2aa6d495a28f29f8ec8185f2913d07f12b458f443c69",
+    "size": 23452,
+    "url": "https://registry.npmjs.org/@clack/prompts/-/prompts-1.9.0.tgz"
+   },
+   {
+    "path": "node_modules/@emnapi/core",
+    "sha256": "2f902aa197cf64722e5afddabecf4af94f8cab161d06b2f036bc29f2039136de",
+    "size": 261957,
+    "url": "https://registry.npmjs.org/@emnapi/core/-/core-1.11.3.tgz"
+   },
+   {
+    "path": "node_modules/@emnapi/runtime",
+    "sha256": "e6eb8913a08b551436d65f9a5cfbdcc8006f58e6798226d24e695c25679b5e49",
+    "size": 68501,
+    "url": "https://registry.npmjs.org/@emnapi/runtime/-/runtime-1.11.3.tgz"
+   },
+   {
+    "path": "node_modules/@emnapi/wasi-threads",
+    "sha256": "e1fc19dd8ecfde1313fd6afdf9b41a1a22c690c59cd6b384a5c7c97f96acde33",
+    "size": 40991,
+    "url": "https://registry.npmjs.org/@emnapi/wasi-threads/-/wasi-threads-1.2.3.tgz"
+   },
+   {
+    "path": "node_modules/@fastify/accept-negotiator",
+    "sha256": "3359493ab27cfba1e1cf4bb39fff659cede281118490db23de19e6f030897ef0",
+    "size": 6276,
+    "url": "https://registry.npmjs.org/@fastify/accept-negotiator/-/accept-negotiator-2.1.3.tgz"
+   },
+   {
+    "path": "node_modules/@fastify/ajv-compiler",
+    "sha256": "e6a3b6cc90909f314a333e56a4c70116391bf582e0f1dfa833479973339175cc",
+    "size": 16685,
+    "url": "https://registry.npmjs.org/@fastify/ajv-compiler/-/ajv-compiler-4.0.9.tgz"
+   },
+   {
+    "path": "node_modules/@fastify/ajv-compiler/node_modules/fast-uri",
+    "sha256": "09da5831be009707e2459d49e749734dd52ec5dd18c7ddc5839f8e1dcdccdf56",
+    "size": 79361,
+    "url": "https://registry.npmjs.org/fast-uri/-/fast-uri-4.2.4.tgz"
+   },
+   {
+    "path": "node_modules/@fastify/deepmerge",
+    "sha256": "adf38f7ca0e728fbce7db57989aabf92eda7aaf3dbc461d71f1c793fbf5cc42e",
+    "size": 14823,
+    "url": "https://registry.npmjs.org/@fastify/deepmerge/-/deepmerge-3.2.4.tgz"
+   },
+   {
+    "path": "node_modules/@fastify/error",
+    "sha256": "7980a744147a40ec297d746481377cc5b227fb567376e723a3cfd15d04bf6c0a",
+    "size": 10714,
+    "url": "https://registry.npmjs.org/@fastify/error/-/error-4.3.0.tgz"
+   },
+   {
+    "path": "node_modules/@fastify/fast-json-stringify-compiler",
+    "sha256": "3a6f103fe2d0d4d2243ae01ad81a57435602dc402e5722374e34bbdced4981d3",
+    "size": 8320,
+    "url": "https://registry.npmjs.org/@fastify/fast-json-stringify-compiler/-/fast-json-stringify-compiler-5.2.0.tgz"
+   },
+   {
+    "path": "node_modules/@fastify/forwarded",
+    "sha256": "95e4fb5d279b8275b02c6e4cb55a3b61e6fec2e6e43763baf9b268423b8ee8a6",
+    "size": 4671,
+    "url": "https://registry.npmjs.org/@fastify/forwarded/-/forwarded-3.1.2.tgz"
+   },
+   {
+    "path": "node_modules/@fastify/merge-json-schemas",
+    "sha256": "fabcf6f570e0874273e1933b800cc0e17d69750227be0288f137f308199d5745",
+    "size": 13392,
+    "url": "https://registry.npmjs.org/@fastify/merge-json-schemas/-/merge-json-schemas-0.2.2.tgz"
+   },
+   {
+    "path": "node_modules/@fastify/proxy-addr",
+    "sha256": "751de9bba7c54102c6ed2368c6a06a64125499030616de097b260690af5fbb86",
+    "size": 9670,
+    "url": "https://registry.npmjs.org/@fastify/proxy-addr/-/proxy-addr-5.1.3.tgz"
+   },
+   {
+    "path": "node_modules/@fastify/send",
+    "sha256": "059fe300f8b07c8faad6d9045004f4c44fa5abefdbd6be07a2d702eb8f18b982",
+    "size": 30053,
+    "url": "https://registry.npmjs.org/@fastify/send/-/send-4.2.1.tgz"
+   },
+   {
+    "path": "node_modules/@fastify/static",
+    "sha256": "a12ae89ddbbd419e7f4d24e417d8cd6df9efdaedaf2c9687f357f074b150d9f7",
+    "size": 269047,
+    "url": "https://registry.npmjs.org/@fastify/static/-/static-11.0.0.tgz"
+   },
+   {
+    "path": "node_modules/@img/colour",
+    "sha256": "6c2df3ac33d4b8647191ad8942a579e6004be00c25846677eab85f04702d85b1",
+    "size": 17410,
+    "url": "https://registry.npmjs.org/@img/colour/-/colour-1.1.0.tgz"
+   },
+   {
+    "path": "node_modules/@img/sharp-libvips-linux-arm64",
+    "sha256": "f84ec2e063e030d8aaa223f6461b01788544a8aac4b989d7e33b0c6e3797bc1b",
+    "size": 8600345,
+    "url": "https://registry.npmjs.org/@img/sharp-libvips-linux-arm64/-/sharp-libvips-linux-arm64-1.3.5.tgz"
+   },
+   {
+    "path": "node_modules/@img/sharp-linux-arm64",
+    "sha256": "5e0db562d3aa96cabed71d41bf9b527f60140923096b91014565e298e34c1493",
+    "size": 175605,
+    "url": "https://registry.npmjs.org/@img/sharp-linux-arm64/-/sharp-linux-arm64-0.35.6.tgz"
+   },
+   {
+    "path": "node_modules/@img/sharp-wasm32",
+    "sha256": "011130ad2328435c4bedb619466518ea5429150b5ae20eed9db8d5a40d65d5d9",
+    "size": 3512237,
+    "url": "https://registry.npmjs.org/@img/sharp-wasm32/-/sharp-wasm32-0.35.6.tgz"
+   },
+   {
+    "path": "node_modules/@isaacs/nonrecursive-glob-match",
+    "sha256": "d8eab172188bcaa83b950160fcd7c0b9dc68f44f7c470660e5d7f4c8a437d658",
+    "size": 106359,
+    "url": "https://registry.npmjs.org/@isaacs/nonrecursive-glob-match/-/nonrecursive-glob-match-1.1.0.tgz"
+   },
+   {
+    "path": "node_modules/@jridgewell/gen-mapping",
+    "sha256": "bc16f658c1f6d63e0c8738ab881d03f49f1955d8f853cdcb8f7d315cf62f0082",
+    "size": 17972,
+    "url": "https://registry.npmjs.org/@jridgewell/gen-mapping/-/gen-mapping-0.3.13.tgz"
+   },
+   {
+    "path": "node_modules/@jridgewell/remapping",
+    "sha256": "70b16782a39ad16672e47c33473559a25bff9640214df91cb9dd153005d71a02",
+    "size": 14624,
+    "url": "https://registry.npmjs.org/@jridgewell/remapping/-/remapping-2.3.5.tgz"
+   },
+   {
+    "path": "node_modules/@jridgewell/resolve-uri",
+    "sha256": "09e2fd7a6d33bac00b0f2d8a40701c941fcc25c968be108568650f6a06b8fb22",
+    "size": 9689,
+    "url": "https://registry.npmjs.org/@jridgewell/resolve-uri/-/resolve-uri-3.1.3.tgz"
+   },
+   {
+    "path": "node_modules/@jridgewell/sourcemap-codec",
+    "sha256": "f30a35f6af8c347d01b8ff2f8662272f7d986cf21b916704d86c249a90b97e25",
+    "size": 18401,
+    "url": "https://registry.npmjs.org/@jridgewell/sourcemap-codec/-/sourcemap-codec-1.6.0.tgz"
+   },
+   {
+    "path": "node_modules/@jridgewell/trace-mapping",
+    "sha256": "c64c71a119630d5abe8246889edf334b2ca9ddad094e20d623332956b1453ccf",
+    "size": 30747,
+    "url": "https://registry.npmjs.org/@jridgewell/trace-mapping/-/trace-mapping-0.3.31.tgz"
+   },
+   {
+    "path": "node_modules/@lukeed/ms",
+    "sha256": "fed80c8ee4923ee7d5a08fe6e30ba9244c45da7e19f7592b72dee235eb65f7d4",
+    "size": 3704,
+    "url": "https://registry.npmjs.org/@lukeed/ms/-/ms-2.0.2.tgz"
+   },
+   {
+    "path": "node_modules/@mediapipe/tasks-vision",
+    "sha256": "469602650dab70256df387983ea44e85fa66020335bae85a54fa8fda062ca0a0",
+    "size": 8798983,
+    "url": "https://registry.npmjs.org/@mediapipe/tasks-vision/-/tasks-vision-1.2.3.tgz"
+   },
+   {
+    "path": "node_modules/@napi-rs/wasm-runtime",
+    "sha256": "7c5870bcf5fd3580b28a2a23f1708939aa166cb766839885286aac7449185e89",
+    "size": 179560,
+    "url": "https://registry.npmjs.org/@napi-rs/wasm-runtime/-/wasm-runtime-1.3.0.tgz"
+   },
+   {
+    "path": "node_modules/@oslojs/encoding",
+    "sha256": "3bb63f0032de73814387e42b747d2e4b2b5a5f9a536e4dba87037ce524679a05",
+    "size": 4131,
+    "url": "https://registry.npmjs.org/@oslojs/encoding/-/encoding-1.1.0.tgz"
+   },
+   {
+    "path": "node_modules/@oxc-project/types",
+    "sha256": "03ef8a911a980f1d88b55d553b147c082bb09f93bf2b39712fa306f7429885e4",
+    "size": 7643,
+    "url": "https://registry.npmjs.org/@oxc-project/types/-/types-0.160.0.tgz"
+   },
+   {
+    "path": "node_modules/@pinojs/redact",
+    "sha256": "d66004def64efb6c13629b0740639344e0775fe537373674571711a2bb2fc704",
+    "size": 19289,
+    "url": "https://registry.npmjs.org/@pinojs/redact/-/redact-0.4.0.tgz"
+   },
+   {
+    "path": "node_modules/@rolldown/binding-linux-arm64-gnu",
+    "sha256": "65f3a1d829a842439b835bd26f9e005738ab6244c23709bb33e42cc03c945eda",
+    "size": 8917053,
+    "url": "https://registry.npmjs.org/@rolldown/binding-linux-arm64-gnu/-/binding-linux-arm64-gnu-1.3.4.tgz"
+   },
+   {
+    "path": "node_modules/@rolldown/pluginutils",
+    "sha256": "1705b7ef154c758e2251e74f38f38cc6f7537291014c12b059fdc7c3fc9b37f5",
+    "size": 7163,
+    "url": "https://registry.npmjs.org/@rolldown/pluginutils/-/pluginutils-1.1.2.tgz"
+   },
+   {
+    "path": "node_modules/@shikijs/core",
+    "sha256": "4e7491a8643b861dd1035f5693195fc8a0b63a6a24c6fdc4f9ff1f8fffd0ab4b",
+    "size": 19425,
+    "url": "https://registry.npmjs.org/@shikijs/core/-/core-4.6.1.tgz"
+   },
+   {
+    "path": "node_modules/@shikijs/engine-javascript",
+    "sha256": "02c76acc3251c9381ca5f62108434e2dca5824c88f689f8d30608d6cb51dd202",
+    "size": 10594,
+    "url": "https://registry.npmjs.org/@shikijs/engine-javascript/-/engine-javascript-4.6.1.tgz"
+   },
+   {
+    "path": "node_modules/@shikijs/engine-oniguruma",
+    "sha256": "3fdbe55cacc04f8af828e488df5791a5a9a5e4e1dea8777f9f1a6fb439ae7c7a",
+    "size": 167050,
+    "url": "https://registry.npmjs.org/@shikijs/engine-oniguruma/-/engine-oniguruma-4.6.1.tgz"
+   },
+   {
+    "path": "node_modules/@shikijs/langs",
+    "sha256": "35be32fe65a4c82ff7ba1f2aaf2ef1fc81e72db8cdc1de022805b5c11a948506",
+    "size": 1330731,
+    "url": "https://registry.npmjs.org/@shikijs/langs/-/langs-4.6.1.tgz"
+   },
+   {
+    "path": "node_modules/@shikijs/primitive",
+    "sha256": "af8647aa83e6cec3a298d1833a9b7610f92b50294bc962447d6465b7d2863904",
+    "size": 14032,
+    "url": "https://registry.npmjs.org/@shikijs/primitive/-/primitive-4.6.1.tgz"
+   },
+   {
+    "path": "node_modules/@shikijs/themes",
+    "sha256": "dbc29e7a6a9b1594ae1d83e0599617b42ca54d55672bbcf900672e9d08611e68",
+    "size": 180244,
+    "url": "https://registry.npmjs.org/@shikijs/themes/-/themes-4.6.1.tgz"
+   },
+   {
+    "path": "node_modules/@shikijs/types",
+    "sha256": "59851f36e37a86125aa73c086b20c8880a1fea910f3c05ae9f9faf0579f71e6c",
+    "size": 8678,
+    "url": "https://registry.npmjs.org/@shikijs/types/-/types-4.6.1.tgz"
+   },
+   {
+    "path": "node_modules/@shikijs/vscode-textmate",
+    "sha256": "2a2c14196cf3677469134bfab5fbaa73d1e7dcffba0a5c11321dc5448c873aff",
+    "size": 26381,
+    "url": "https://registry.npmjs.org/@shikijs/vscode-textmate/-/vscode-textmate-10.1.0.tgz"
+   },
+   {
+    "path": "node_modules/@tailwindcss/node",
+    "sha256": "4a617a868ef241b0de7ed87414a3a40d1f01681fd681d38eff2687f9ebdd38a0",
+    "size": 41760,
+    "url": "https://registry.npmjs.org/@tailwindcss/node/-/node-4.3.5.tgz"
+   },
+   {
+    "path": "node_modules/@tailwindcss/oxide",
+    "sha256": "eaed7889065c382fc8b7054e1c10831f98be8e838940fbd5dcc67a962f190243",
+    "size": 4404,
+    "url": "https://registry.npmjs.org/@tailwindcss/oxide/-/oxide-4.3.5.tgz"
+   },
+   {
+    "path": "node_modules/@tailwindcss/oxide-linux-arm64-gnu",
+    "sha256": "1caeb47c280b4a3aa6714c6f742ebd8b3f2c62c602151d20dc8401c07670b2b0",
+    "size": 1195539,
+    "url": "https://registry.npmjs.org/@tailwindcss/oxide-linux-arm64-gnu/-/oxide-linux-arm64-gnu-4.3.5.tgz"
+   },
+   {
+    "path": "node_modules/@tailwindcss/oxide-wasm32-wasi",
+    "sha256": "29c1af8d0a3d3646c95f0b4f39c7e713165e0d5426a233d312f4767848b08905",
+    "size": 1344042,
+    "url": "https://registry.npmjs.org/@tailwindcss/oxide-wasm32-wasi/-/oxide-wasm32-wasi-4.3.5.tgz"
+   },
+   {
+    "path": "node_modules/@tailwindcss/vite",
+    "sha256": "1fcfd2d9a7dc04bdf728220d3a43469b5abf9b89f95307164f5e4b421c406843",
+    "size": 5027,
+    "url": "https://registry.npmjs.org/@tailwindcss/vite/-/vite-4.3.5.tgz"
+   },
+   {
+    "path": "node_modules/@tybys/wasm-util",
+    "sha256": "2fde32883fdd2533f5c594b6bd861456ba1f351170878b10df5158d849c95499",
+    "size": 140980,
+    "url": "https://registry.npmjs.org/@tybys/wasm-util/-/wasm-util-0.10.5.tgz"
+   },
+   {
+    "path": "node_modules/@types/estree",
+    "sha256": "7a36d18f2a13dec9bf6b2f51ddfdefc9f7e11478a9d651f08149277f74b76850",
+    "size": 5988,
+    "url": "https://registry.npmjs.org/@types/estree/-/estree-1.0.11.tgz"
+   },
+   {
+    "path": "node_modules/@types/estree-jsx",
+    "sha256": "51e4a90e34bab73ec7c2ab32d2a0f166e3a1675559d5e7200575317b7db8883f",
+    "size": 2149,
+    "url": "https://registry.npmjs.org/@types/estree-jsx/-/estree-jsx-1.0.5.tgz"
+   },
+   {
+    "path": "node_modules/@types/hast",
+    "sha256": "a9b9ae07cbef416c00a5f1d7149ca03c5e20e7f5addb67203b7849ac80f1f761",
+    "size": 7146,
+    "url": "https://registry.npmjs.org/@types/hast/-/hast-3.0.5.tgz"
+   },
+   {
+    "path": "node_modules/@types/mdast",
+    "sha256": "ca9d3f571a96c57b9412fa9ccc009a356990e5334ce2c56587218a2fa2d57ef3",
+    "size": 6109,
+    "url": "https://registry.npmjs.org/@types/mdast/-/mdast-4.0.4.tgz"
+   },
+   {
+    "path": "node_modules/@types/nlcst",
+    "sha256": "5bb2157f620c7f86e456d14011ea6b1e63254fa6d9b7744e5aa194d92d5c40e0",
+    "size": 3769,
+    "url": "https://registry.npmjs.org/@types/nlcst/-/nlcst-2.0.3.tgz"
+   },
+   {
+    "path": "node_modules/@types/node",
+    "sha256": "8690bfe81dcd0dd4c62284edd4ab0526be15dae1d6654a7d652c5ccaf2288a27",
+    "size": 475096,
+    "url": "https://registry.npmjs.org/@types/node/-/node-24.19.4.tgz"
+   },
+   {
+    "path": "node_modules/@types/unist",
+    "sha256": "b50fd32f739207d1e8c96ef0b0c9dd003ef9cb0403c5b4eb71796b87332a2843",
+    "size": 2597,
+    "url": "https://registry.npmjs.org/@types/unist/-/unist-3.0.3.tgz"
+   },
+   {
+    "path": "node_modules/@typescript/typescript-linux-arm64",
+    "sha256": "c83d931ac9dd7549cde6e71246aa9d6a9812843023df3e277fe3b5dcf41dd0ea",
+    "size": 8900516,
+    "url": "https://registry.npmjs.org/@typescript/typescript-linux-arm64/-/typescript-linux-arm64-7.0.2.tgz"
+   },
+   {
+    "path": "node_modules/@ungap/structured-clone",
+    "sha256": "f481575dc2f23f404e3eec77eb6726bdf9c7d130f1b43f214291e601acf50996",
+    "size": 7755,
+    "url": "https://registry.npmjs.org/@ungap/structured-clone/-/structured-clone-1.4.0.tgz"
+   },
+   {
+    "path": "node_modules/abstract-logging",
+    "sha256": "9a2ab6159e9d3b04e10f1536fab762d18e09d353941a298171e57b6e25640994",
+    "size": 1223,
+    "url": "https://registry.npmjs.org/abstract-logging/-/abstract-logging-2.0.1.tgz"
+   },
+   {
+    "path": "node_modules/ajv",
+    "sha256": "b2f0b3a893bbb8cc5efb6814f08b1499e19e31d5dd73683f5893382f48f6e7b3",
+    "size": 217611,
+    "url": "https://registry.npmjs.org/ajv/-/ajv-8.20.0.tgz"
+   },
+   {
+    "path": "node_modules/ajv-formats",
+    "sha256": "f4d6980fd367381fd29199066911e863db8d97496613b6c2c5b91563a150acc5",
+    "size": 15999,
+    "url": "https://registry.npmjs.org/ajv-formats/-/ajv-formats-3.0.1.tgz"
+   },
+   {
+    "path": "node_modules/am-i-vibing",
+    "sha256": "04355987537ac8578954e6f70a60c39b8d00bd151c0fdb90e2c7be50a311b7bc",
+    "size": 15152,
+    "url": "https://registry.npmjs.org/am-i-vibing/-/am-i-vibing-0.5.0.tgz"
+   },
+   {
+    "path": "node_modules/anymatch",
+    "sha256": "bb629d6c832b73a127f1623867a2bf2f161fa0bb185dbecb632a878621b8f78f",
+    "size": 3652,
+    "url": "https://registry.npmjs.org/anymatch/-/anymatch-3.1.3.tgz"
+   },
+   {
+    "path": "node_modules/anymatch/node_modules/picomatch",
+    "sha256": "4c843ba015bec815ac52116162559ab7b4b4efbd3b86f7fcf38f3d770decace6",
+    "size": 23492,
+    "url": "https://registry.npmjs.org/picomatch/-/picomatch-2.3.2.tgz"
+   },
+   {
+    "path": "node_modules/aria-query",
+    "sha256": "62691953222d8acef97db2daa0e84adedc8eb6b074c33ec02367291a32e4ad37",
+    "size": 25695,
+    "url": "https://registry.npmjs.org/aria-query/-/aria-query-5.3.2.tgz"
+   },
+   {
+    "path": "node_modules/astro",
+    "sha256": "59b720b9f24c350f624d3f6eace87c2856cdd9c66e5d4257f1e6edc7c15abf06",
+    "size": 878979,
+    "url": "https://registry.npmjs.org/astro/-/astro-7.4.14.tgz"
+   },
+   {
+    "path": "node_modules/astro/node_modules/@astrojs/vite-plugin-astro",
+    "sha256": "a70c94973e8ab54a64addefaa5963ba8dd21d5cdb2ae69e5e67cd72ba7a53fea",
+    "size": 42490,
+    "url": "https://registry.npmjs.org/@astrojs/vite-plugin-astro/-/vite-plugin-astro-0.1.4.tgz"
+   },
+   {
+    "path": "node_modules/atomic-sleep",
+    "sha256": "44749ee4b82d2b5fa66323af77c5b836c08368667015a9c8a966033801a56964",
+    "size": 2822,
+    "url": "https://registry.npmjs.org/atomic-sleep/-/atomic-sleep-1.0.0.tgz"
+   },
+   {
+    "path": "node_modules/avvio",
+    "sha256": "5a620668020a86e2e73e59d43d331cb5c5aaa369ebbe3bd2fc68c2f87f3b174d",
+    "size": 41130,
+    "url": "https://registry.npmjs.org/avvio/-/avvio-9.3.1.tgz"
+   },
+   {
+    "path": "node_modules/axobject-query",
+    "sha256": "040d97829212e5e9f48fb4069ca38d2d23b34d4e65b7c7cab2a55ae3546c8d02",
+    "size": 19716,
+    "url": "https://registry.npmjs.org/axobject-query/-/axobject-query-4.1.0.tgz"
+   },
+   {
+    "path": "node_modules/bail",
+    "sha256": "11719f7e1f7a31432177dd0cd987e7c967a826426d281c39c0025b474056c88b",
+    "size": 2935,
+    "url": "https://registry.npmjs.org/bail/-/bail-2.0.2.tgz"
+   },
+   {
+    "path": "node_modules/balanced-match",
+    "sha256": "9025508d9125eee531bbc49ce3ae560183975ad595f058c378bd56af4152fb16",
+    "size": 4199,
+    "url": "https://registry.npmjs.org/balanced-match/-/balanced-match-4.0.4.tgz"
+   },
+   {
+    "path": "node_modules/boolbase",
+    "sha256": "69628ff8092c5ff940ea4a0f29da98d520615bae138755c9e059033606c6caa8",
+    "size": 851,
+    "url": "https://registry.npmjs.org/boolbase/-/boolbase-1.0.0.tgz"
+   },
+   {
+    "path": "node_modules/brace-expansion",
+    "sha256": "6f6cf999c98328b9da171ea8606e11b48bf59e0d46e8a3a86084fa4dfdf25e61",
+    "size": 37087,
+    "url": "https://registry.npmjs.org/brace-expansion/-/brace-expansion-5.1.4.tgz"
+   },
+   {
+    "path": "node_modules/ccount",
+    "sha256": "bdda8b4b3c7c3049bb118a9a01e3638033473b90c09f58eee1e9f2dda27984ca",
+    "size": 3163,
+    "url": "https://registry.npmjs.org/ccount/-/ccount-2.0.1.tgz"
+   },
+   {
+    "path": "node_modules/character-entities-html4",
+    "sha256": "a1cdca963945f3fbb4ac4932d4b8e54ceb66aba5a9bfc7254fb87a1f17cd04e6",
+    "size": 4613,
+    "url": "https://registry.npmjs.org/character-entities-html4/-/character-entities-html4-2.1.0.tgz"
+   },
+   {
+    "path": "node_modules/character-entities-legacy",
+    "sha256": "f36404294f0713ab8e3a08f133195d3085d0367816fc6c74136babcf90fdc988",
+    "size": 3544,
+    "url": "https://registry.npmjs.org/character-entities-legacy/-/character-entities-legacy-3.0.0.tgz"
+   },
+   {
+    "path": "node_modules/chokidar",
+    "sha256": "45d07ea7d57ee482c733ab3c547cc49edc1423bc231507e41ff99d2711f7f5e3",
+    "size": 23399,
+    "url": "https://registry.npmjs.org/chokidar/-/chokidar-5.0.0.tgz"
+   },
+   {
+    "path": "node_modules/ci-info",
+    "sha256": "b4586dea7cee5b9d296b2116dde3aa9ceffeec856e7dd911df5c82241e2f9034",
+    "size": 8342,
+    "url": "https://registry.npmjs.org/ci-info/-/ci-info-4.5.0.tgz"
+   },
+   {
+    "path": "node_modules/clsx",
+    "sha256": "6320104b491ca645120e8f99589ce663ff1fb337ba80066719a011bd95320303",
+    "size": 3936,
+    "url": "https://registry.npmjs.org/clsx/-/clsx-2.1.1.tgz"
+   },
+   {
+    "path": "node_modules/comma-separated-tokens",
+    "sha256": "88123eefbb07a6048efa112653c80f4a0ac2e993bd1388c00273e14de29ec886",
+    "size": 3822,
+    "url": "https://registry.npmjs.org/comma-separated-tokens/-/comma-separated-tokens-2.0.3.tgz"
+   },
+   {
+    "path": "node_modules/commander",
+    "sha256": "54cbc888e72368c77004e9fbb3065596910f5f9ffad23f01e78e31ad4da3d05e",
+    "size": 45767,
+    "url": "https://registry.npmjs.org/commander/-/commander-11.1.0.tgz"
+   },
+   {
+    "path": "node_modules/common-ancestor-path",
+    "sha256": "7daee313a9d473eb69fd1ed25ae31cd60165e4bfbc7cf87a9a3ee1c7ee36d719",
+    "size": 3045,
+    "url": "https://registry.npmjs.org/common-ancestor-path/-/common-ancestor-path-2.0.0.tgz"
+   },
+   {
+    "path": "node_modules/content-disposition",
+    "sha256": "ceec325ebca98c3bb4e62e722cefd4fe8b510833aae1b7165ba49082838c68dd",
+    "size": 15691,
+    "url": "https://registry.npmjs.org/content-disposition/-/content-disposition-3.1.0.tgz"
+   },
+   {
+    "path": "node_modules/cookie",
+    "sha256": "8f3695787799a176436c39dfce0a0a58ae23a528524e13e4199f5a075c9a5b7d",
+    "size": 13364,
+    "url": "https://registry.npmjs.org/cookie/-/cookie-2.0.2.tgz"
+   },
+   {
+    "path": "node_modules/cookie-es",
+    "sha256": "11433fb5d87d0e1dc572cb91873a853b9bb8ae1101b3693d5e75b53ccbfd4352",
+    "size": 6966,
+    "url": "https://registry.npmjs.org/cookie-es/-/cookie-es-1.2.3.tgz"
+   },
+   {
+    "path": "node_modules/crossws",
+    "sha256": "fb9c11b94aab427e3757604a08de9bfda4091b219fe419fd42dea3cadc8e3346",
+    "size": 57816,
+    "url": "https://registry.npmjs.org/crossws/-/crossws-0.3.5.tgz"
+   },
+   {
+    "path": "node_modules/css-select",
+    "sha256": "7d05fd20ca96ad34abe6e5e82387ef9d0e818d2b0774a5c1dcff400eb94dafc5",
+    "size": 48324,
+    "url": "https://registry.npmjs.org/css-select/-/css-select-6.0.0.tgz"
+   },
+   {
+    "path": "node_modules/css-tree",
+    "sha256": "4c06bfe733d006103a4c070dcf8e0a3b2eb6b6a83e20e21c32d2d3b9c3ffae0a",
+    "size": 316943,
+    "url": "https://registry.npmjs.org/css-tree/-/css-tree-3.2.1.tgz"
+   },
+   {
+    "path": "node_modules/css-what",
+    "sha256": "e731ee3fe56f196edd6dc46e8ad25d4e19a7fb1e350f5b99195334318f86df2c",
+    "size": 34289,
+    "url": "https://registry.npmjs.org/css-what/-/css-what-7.0.0.tgz"
+   },
+   {
+    "path": "node_modules/csso",
+    "sha256": "f7605918aff2de20dd00b741edbc888f0f8ec0f79c060745c987a1ef50e54fd8",
+    "size": 168159,
+    "url": "https://registry.npmjs.org/csso/-/csso-5.0.5.tgz"
+   },
+   {
+    "path": "node_modules/csso/node_modules/css-tree",
+    "sha256": "c5133b59491ccd42e134153ccbd27e3ccb1071c90ccedcd1b323c17e51ecf926",
+    "size": 272816,
+    "url": "https://registry.npmjs.org/css-tree/-/css-tree-2.2.1.tgz"
+   },
+   {
+    "path": "node_modules/csso/node_modules/mdn-data",
+    "sha256": "c32c3c3f696871a78389962c348e6e7f017a57228a0d3c096a422c180c60cf24",
+    "size": 86174,
+    "url": "https://registry.npmjs.org/mdn-data/-/mdn-data-2.0.28.tgz"
+   },
+   {
+    "path": "node_modules/defu",
+    "sha256": "c9a6777f6837633e4eba91ed78dbd0be2d27ab0d9c53948dac6b927c819fbcd3",
+    "size": 4897,
+    "url": "https://registry.npmjs.org/defu/-/defu-6.1.7.tgz"
+   },
+   {
+    "path": "node_modules/depd",
+    "sha256": "28a58a2056093441f1d00d677d95918d2e4b3e98bac86237159101cae315d4a7",
+    "size": 8374,
+    "url": "https://registry.npmjs.org/depd/-/depd-2.0.0.tgz"
+   },
+   {
+    "path": "node_modules/dequal",
+    "sha256": "941d90d6629878167d10d2a05d8c6df8f8fa13acc826616abb49db63ac6a5c35",
+    "size": 4286,
+    "url": "https://registry.npmjs.org/dequal/-/dequal-2.0.3.tgz"
+   },
+   {
+    "path": "node_modules/destr",
+    "sha256": "74e712f47d901d65965728643865cd47c85a59908f48de042deb96823bd20a64",
+    "size": 3807,
+    "url": "https://registry.npmjs.org/destr/-/destr-2.0.5.tgz"
+   },
+   {
+    "path": "node_modules/detect-libc",
+    "sha256": "270dec0fc06cff86481da8af2dd8f18dee6b602790b14ef0e1c2c18d7da39427",
+    "size": 7776,
+    "url": "https://registry.npmjs.org/detect-libc/-/detect-libc-2.1.2.tgz"
+   },
+   {
+    "path": "node_modules/devalue",
+    "sha256": "38de089163cafc3d85dd3f9f33cb925bc1f7eaa20ee05d561074cd53770ffdb6",
+    "size": 36674,
+    "url": "https://registry.npmjs.org/devalue/-/devalue-6.0.4.tgz"
+   },
+   {
+    "path": "node_modules/devlop",
+    "sha256": "aed0b5ba97cc3aba851946766b1e4804e92a0d3b2051e047eed4e8bf508ecd5f",
+    "size": 6714,
+    "url": "https://registry.npmjs.org/devlop/-/devlop-1.1.0.tgz"
+   },
+   {
+    "path": "node_modules/diff",
+    "sha256": "b898bf23c95594607576e25ddd4013f1d51ed0e862aaf0732815830c87b3b58f",
+    "size": 152500,
+    "url": "https://registry.npmjs.org/diff/-/diff-9.0.0.tgz"
+   },
+   {
+    "path": "node_modules/dom-serializer",
+    "sha256": "e34511f144fc6b34ce536bd60fb1ed27dd965f07a7c317407e79dd6be9e8f399",
+    "size": 6820,
+    "url": "https://registry.npmjs.org/dom-serializer/-/dom-serializer-2.0.0.tgz"
+   },
+   {
+    "path": "node_modules/domelementtype",
+    "sha256": "c67164b4a994eaeaecbd968c2e5e5415407ae6fb4486bbb470594154e25feb45",
+    "size": 2909,
+    "url": "https://registry.npmjs.org/domelementtype/-/domelementtype-2.3.0.tgz"
+   },
+   {
+    "path": "node_modules/domhandler",
+    "sha256": "f3952abb7e2635d8e942822d68cfb1fdaba61148d17a1a5692bdd163d6ca4784",
+    "size": 12587,
+    "url": "https://registry.npmjs.org/domhandler/-/domhandler-5.0.3.tgz"
+   },
+   {
+    "path": "node_modules/domutils",
+    "sha256": "272918a13e7e093ddc983666954164e098fb2443f06f476f34bf47005e12c140",
+    "size": 23891,
+    "url": "https://registry.npmjs.org/domutils/-/domutils-3.2.2.tgz"
+   },
+   {
+    "path": "node_modules/dset",
+    "sha256": "ea5753352be6a2416c35f0f23831db3a9986c6d9183c339fbb3f11f94d4c8357",
+    "size": 4353,
+    "url": "https://registry.npmjs.org/dset/-/dset-3.1.4.tgz"
+   },
+   {
+    "path": "node_modules/enhanced-resolve",
+    "sha256": "593f36641dccbc770f4927e81f881f7b831b957f132cadd83c7ec95ac1fe4239",
+    "size": 139091,
+    "url": "https://registry.npmjs.org/enhanced-resolve/-/enhanced-resolve-5.27.2.tgz"
+   },
+   {
+    "path": "node_modules/entities",
+    "sha256": "6b0c60f7351a0b65bb1fc8dbb9299f09e7ecf6d89103d0651bf369e6f463a632",
+    "size": 77368,
+    "url": "https://registry.npmjs.org/entities/-/entities-4.5.0.tgz"
+   },
+   {
+    "path": "node_modules/es-module-lexer",
+    "sha256": "a445e4f01c03194fc6957f7d83d05fb091f86534bebdf0aea3799866048e212e",
+    "size": 89424,
+    "url": "https://registry.npmjs.org/es-module-lexer/-/es-module-lexer-3.0.5.tgz"
+   },
+   {
+    "path": "node_modules/escape-html",
+    "sha256": "a101155c3cbdfb1e4f98f2f83c8b5e392db6accfa606df0eba8b87a5762b0366",
+    "size": 1917,
+    "url": "https://registry.npmjs.org/escape-html/-/escape-html-1.0.3.tgz"
+   },
+   {
+    "path": "node_modules/extend",
+    "sha256": "1d91d0b0faa50cba223fa937c7b5a4a662968b1d78b3e59dca5c917dd5cf72b2",
+    "size": 7258,
+    "url": "https://registry.npmjs.org/extend/-/extend-3.0.2.tgz"
+   },
+   {
+    "path": "node_modules/fast-decode-uri-component",
+    "sha256": "de015feadef7113b88f0a56a04f8f7b4f3566d43823adc452216fc081ce8d2a7",
+    "size": 3600,
+    "url": "https://registry.npmjs.org/fast-decode-uri-component/-/fast-decode-uri-component-1.0.1.tgz"
+   },
+   {
+    "path": "node_modules/fast-deep-equal",
+    "sha256": "b019a0980f27638dc3f85836b0e478f188e00d7a6e5852c0819fa86f56e47b8f",
+    "size": 3656,
+    "url": "https://registry.npmjs.org/fast-deep-equal/-/fast-deep-equal-3.1.3.tgz"
+   },
+   {
+    "path": "node_modules/fast-json-stringify",
+    "sha256": "691a11bd02cd4e9ca1029adb0123e1fe94674ce57a52d5c333f89f34246bb6eb",
+    "size": 133859,
+    "url": "https://registry.npmjs.org/fast-json-stringify/-/fast-json-stringify-7.4.1.tgz"
+   },
+   {
+    "path": "node_modules/fast-json-stringify/node_modules/fast-uri",
+    "sha256": "09da5831be009707e2459d49e749734dd52ec5dd18c7ddc5839f8e1dcdccdf56",
+    "size": 79361,
+    "url": "https://registry.npmjs.org/fast-uri/-/fast-uri-4.2.4.tgz"
+   },
+   {
+    "path": "node_modules/fast-querystring",
+    "sha256": "f165a9cb6994ee56b985821adcab43d858cbad39cfcd3315424a7552b732a722",
+    "size": 5571,
+    "url": "https://registry.npmjs.org/fast-querystring/-/fast-querystring-1.1.2.tgz"
+   },
+   {
+    "path": "node_modules/fast-string-truncated-width",
+    "sha256": "b5dace35423470b453ed5dba20419052124b8a65cb233833f17e5483523b5eb1",
+    "size": 4390,
+    "url": "https://registry.npmjs.org/fast-string-truncated-width/-/fast-string-truncated-width-3.0.3.tgz"
+   },
+   {
+    "path": "node_modules/fast-string-width",
+    "sha256": "72daf113df209b0e55a227ff5f62683ca99da07b59c5da36a2da62920cb3752a",
+    "size": 1805,
+    "url": "https://registry.npmjs.org/fast-string-width/-/fast-string-width-3.0.2.tgz"
+   },
+   {
+    "path": "node_modules/fast-uri",
+    "sha256": "4f5a67f7b61110aae7b3ad38e806627f5712f4c150bd38eb804a562e69a9ee5e",
+    "size": 50086,
+    "url": "https://registry.npmjs.org/fast-uri/-/fast-uri-3.1.9.tgz"
+   },
+   {
+    "path": "node_modules/fast-wrap-ansi",
+    "sha256": "fd5b5adfb561e2f4696bc6cebf0c2db177a508f9688a02adc16ef80c3328bc52",
+    "size": 4176,
+    "url": "https://registry.npmjs.org/fast-wrap-ansi/-/fast-wrap-ansi-0.2.4.tgz"
+   },
+   {
+    "path": "node_modules/fastify",
+    "sha256": "459048aabd9311309f4f95b36e8ca065e3a4613ded292bcf50442926931e4748",
+    "size": 536826,
+    "url": "https://registry.npmjs.org/fastify/-/fastify-5.12.8.tgz"
+   },
+   {
+    "path": "node_modules/fastify-plugin",
+    "sha256": "6e3616cd2b7c29d8409f2ff0eced9e4c382d591786dfa4a33d9bee1b08b9596b",
+    "size": 11072,
+    "url": "https://registry.npmjs.org/fastify-plugin/-/fastify-plugin-6.0.1.tgz"
+   },
+   {
+    "path": "node_modules/fastq",
+    "sha256": "cdcbf6387484c524461ddc4c338d2acb25276c4072ecea495959178d28367fef",
+    "size": 10427,
+    "url": "https://registry.npmjs.org/fastq/-/fastq-1.20.3.tgz"
+   },
+   {
+    "path": "node_modules/fdir",
+    "sha256": "241ddcd9f31e2a1fca405326017dbb8333ce174198e887f0f96387c29f0d365e",
+    "size": 9742,
+    "url": "https://registry.npmjs.org/fdir/-/fdir-6.5.0.tgz"
+   },
+   {
+    "path": "node_modules/find-my-way",
+    "sha256": "85eba7364db72f208f2cc5f9fa805811fd1b8207d1c75dec2985439a9276bbd5",
+    "size": 85725,
+    "url": "https://registry.npmjs.org/find-my-way/-/find-my-way-9.10.2.tgz"
+   },
+   {
+    "path": "node_modules/flattie",
+    "sha256": "c55bd1dec021aa961754477a2f001cdaf5cfe51d8696f1c246deecfdf6c19295",
+    "size": 3139,
+    "url": "https://registry.npmjs.org/flattie/-/flattie-1.1.1.tgz"
+   },
+   {
+    "path": "node_modules/fnv1a-64",
+    "sha256": "4917e58bbb74d2a91171d5ea337cf7d7b6e33bd7213dc9ec788145f46b148551",
+    "size": 5329,
+    "url": "https://registry.npmjs.org/fnv1a-64/-/fnv1a-64-0.1.2.tgz"
+   },
+   {
+    "path": "node_modules/fontace",
+    "sha256": "2b6126747a56082a84d437d28db029e04a621dedb84399f4aa706bf1b1386ff4",
+    "size": 3900,
+    "url": "https://registry.npmjs.org/fontace/-/fontace-0.4.1.tgz"
+   },
+   {
+    "path": "node_modules/fontkitten",
+    "sha256": "397ca03e21f813a5d6a7667461c2afbb149cd30616d13b71d6809ab1e656acf1",
+    "size": 113728,
+    "url": "https://registry.npmjs.org/fontkitten/-/fontkitten-1.0.3.tgz"
+   },
+   {
+    "path": "node_modules/get-tsconfig",
+    "sha256": "d7a390a678fb8bbf1fc8524f7b54154a94f28c3013f7443ee2081e9ea6ae99bf",
+    "size": 34520,
+    "url": "https://registry.npmjs.org/get-tsconfig/-/get-tsconfig-5.0.0-beta.6.tgz"
+   },
+   {
+    "path": "node_modules/github-slugger",
+    "sha256": "ddde66e96b7d722ff2c3d478e7595aeccae7e75dde798d405510d862f1367d0f",
+    "size": 6359,
+    "url": "https://registry.npmjs.org/github-slugger/-/github-slugger-2.0.0.tgz"
+   },
+   {
+    "path": "node_modules/glob",
+    "sha256": "2496cc925f2b0e50b74b565ba97add36146ee3cf995c3e602f2a9e5a4333c0ba",
+    "size": 459058,
+    "url": "https://registry.npmjs.org/glob/-/glob-14.0.9.tgz"
+   },
+   {
+    "path": "node_modules/graceful-fs",
+    "sha256": "4ce49e6df444e0e984000530452b68dae551d7f9aefe832dc6fbfbf583b0cc6a",
+    "size": 9935,
+    "url": "https://registry.npmjs.org/graceful-fs/-/graceful-fs-4.2.12.tgz"
+   },
+   {
+    "path": "node_modules/h3",
+    "sha256": "0a975bdfefa3daeac4c009c3e0f2fc1da8bebdb4a2e08d4aed561f44f27e90f4",
+    "size": 121856,
+    "url": "https://registry.npmjs.org/h3/-/h3-1.15.11.tgz"
+   },
+   {
+    "path": "node_modules/hast-util-to-html",
+    "sha256": "82d358c1823dab9d58851112a1e87b740dd66d1932c306c80620ffc33303f404",
+    "size": 18027,
+    "url": "https://registry.npmjs.org/hast-util-to-html/-/hast-util-to-html-9.0.7.tgz"
+   },
+   {
+    "path": "node_modules/hast-util-whitespace",
+    "sha256": "673f97f5bba3cac0184726f519a5750273e4434b839a769f4fbf09e4b4da2ceb",
+    "size": 4235,
+    "url": "https://registry.npmjs.org/hast-util-whitespace/-/hast-util-whitespace-3.0.0.tgz"
+   },
+   {
+    "path": "node_modules/html-escaper",
+    "sha256": "19c5627ca8032d56a0ddbf2c80132ee8f5ab257161e3767b608cb5e3b96dd109",
+    "size": 4861,
+    "url": "https://registry.npmjs.org/html-escaper/-/html-escaper-3.0.3.tgz"
+   },
+   {
+    "path": "node_modules/html-void-elements",
+    "sha256": "301b6ef51a58d296bb3f837c4840211025a7e541f304d4a379e6062e45373530",
+    "size": 2954,
+    "url": "https://registry.npmjs.org/html-void-elements/-/html-void-elements-3.0.0.tgz"
+   },
+   {
+    "path": "node_modules/http-cache-semantics",
+    "sha256": "d75e1e6a11587954da5e2f0e2b5c4b397a16d28cc2f7bdf64e9027fc2fe593ee",
+    "size": 14074,
+    "url": "https://registry.npmjs.org/http-cache-semantics/-/http-cache-semantics-4.3.0.tgz"
+   },
+   {
+    "path": "node_modules/http-errors",
+    "sha256": "ad62bbb11baf079699a3f269ed089efdb589be16083ceed94a1117801e1a6c61",
+    "size": 6448,
+    "url": "https://registry.npmjs.org/http-errors/-/http-errors-2.0.1.tgz"
+   },
+   {
+    "path": "node_modules/inherits",
+    "sha256": "d94dbc6c1bb3c5ac0fb12a73ade187108fc60de273a1b754f55044eb5e24afaf",
+    "size": 2030,
+    "url": "https://registry.npmjs.org/inherits/-/inherits-2.0.4.tgz"
+   },
+   {
+    "path": "node_modules/ipaddr.js",
+    "sha256": "586f7ae92cc869bf61612f0d2765a02d98f813c7d1fff461745b93178da626c3",
+    "size": 13969,
+    "url": "https://registry.npmjs.org/ipaddr.js/-/ipaddr.js-2.5.0.tgz"
+   },
+   {
+    "path": "node_modules/iron-webcrypto",
+    "sha256": "8ef2ee4739cc6679e5b888aeed512a958400b1ad8e8a4fe5f0f6c91d0a1c27fd",
+    "size": 11342,
+    "url": "https://registry.npmjs.org/iron-webcrypto/-/iron-webcrypto-1.2.1.tgz"
+   },
+   {
+    "path": "node_modules/is-docker",
+    "sha256": "247bf5bbbffbfbc4c85cf70f3fd13df5e4232252e435c19d898480faa5a1b6b3",
+    "size": 1779,
+    "url": "https://registry.npmjs.org/is-docker/-/is-docker-4.0.0.tgz"
+   },
+   {
+    "path": "node_modules/is-plain-obj",
+    "sha256": "c71d874f7ab7cd560329b080ce790f9768dea503337fe2e2719a18e28be621f7",
+    "size": 1961,
+    "url": "https://registry.npmjs.org/is-plain-obj/-/is-plain-obj-4.1.0.tgz"
+   },
+   {
+    "path": "node_modules/jiti",
+    "sha256": "8dd0d365fb49c0e7cc42d6a00df6fb2da9056fc24492094346fc34ecdbcf28ca",
+    "size": 427320,
+    "url": "https://registry.npmjs.org/jiti/-/jiti-2.7.0.tgz"
+   },
+   {
+    "path": "node_modules/json-schema-ref-resolver",
+    "sha256": "c7be635d66a8650b0720bdc5ce6779cc5b5fa0431056b67cef2068ede13dd2d3",
+    "size": 10305,
+    "url": "https://registry.npmjs.org/json-schema-ref-resolver/-/json-schema-ref-resolver-3.0.1.tgz"
+   },
+   {
+    "path": "node_modules/json-schema-traverse",
+    "sha256": "023222622df29fc274bde5d3590e47aa1d4a8e3c1d6e2aba029948ed79799b21",
+    "size": 6074,
+    "url": "https://registry.npmjs.org/json-schema-traverse/-/json-schema-traverse-1.0.0.tgz"
+   },
+   {
+    "path": "node_modules/jsonc-parser",
+    "sha256": "4a0315b8671e7463bae7af7c142cdf19e9aa7ba39eb36dc2df383b8648e3cbc9",
+    "size": 27354,
+    "url": "https://registry.npmjs.org/jsonc-parser/-/jsonc-parser-3.3.1.tgz"
+   },
+   {
+    "path": "node_modules/light-my-request",
+    "sha256": "c43ce50aa2d531d0c2e4649e23d24b8b81eb9807a98ee2e165766d8b3d0b71f7",
+    "size": 37689,
+    "url": "https://registry.npmjs.org/light-my-request/-/light-my-request-6.8.3.tgz"
+   },
+   {
+    "path": "node_modules/lightningcss",
+    "sha256": "d492f4278bb7234ceaa3c2638ef944e108ea17a23db7c6a2367c14fa725598cf",
+    "size": 87655,
+    "url": "https://registry.npmjs.org/lightningcss/-/lightningcss-1.33.0.tgz"
+   },
+   {
+    "path": "node_modules/lightningcss-linux-arm64-gnu",
+    "sha256": "257b51498dfd90fc99b87afd28408ff9b53162e521db4e06a493e356b8536711",
+    "size": 3593473,
+    "url": "https://registry.npmjs.org/lightningcss-linux-arm64-gnu/-/lightningcss-linux-arm64-gnu-1.33.0.tgz"
+   },
+   {
+    "path": "node_modules/lru-cache",
+    "sha256": "82d0c4c7ea2b6d4462e257e3c732828fa9616ad965a81fdbd0fb8f1d4280d34d",
+    "size": 829195,
+    "url": "https://registry.npmjs.org/lru-cache/-/lru-cache-11.6.0.tgz"
+   },
+   {
+    "path": "node_modules/magic-string",
+    "sha256": "2e945a13692fa8ad6bbfa159874fe4f7a12d7e04b7e5c0df5fd29c97fe7022e0",
+    "size": 25636,
+    "url": "https://registry.npmjs.org/magic-string/-/magic-string-1.4.5.tgz"
+   },
+   {
+    "path": "node_modules/magicast",
+    "sha256": "5561d86abd904681f987e64f2a9ffc203da3d2067db88c174580864462c7dbec",
+    "size": 80052,
+    "url": "https://registry.npmjs.org/magicast/-/magicast-0.5.5.tgz"
+   },
+   {
+    "path": "node_modules/mdast-util-to-hast",
+    "sha256": "68c085b8ccaa82fd55898a7920ed168c991d4c75eeeb7313d43d57817867b956",
+    "size": 32507,
+    "url": "https://registry.npmjs.org/mdast-util-to-hast/-/mdast-util-to-hast-13.2.2.tgz"
+   },
+   {
+    "path": "node_modules/mdn-data",
+    "sha256": "63985bd4ce64e9a0142d70465c3a7f54c488f3ef6da3f9512d54a728cde46870",
+    "size": 102934,
+    "url": "https://registry.npmjs.org/mdn-data/-/mdn-data-2.27.1.tgz"
+   },
+   {
+    "path": "node_modules/micromark-util-character",
+    "sha256": "bacefea968d21cedf290ec319ec92e2bc20e4f7b02f62cb4ad1e7b07c5a45185",
+    "size": 6356,
+    "url": "https://registry.npmjs.org/micromark-util-character/-/micromark-util-character-2.1.1.tgz"
+   },
+   {
+    "path": "node_modules/micromark-util-encode",
+    "sha256": "c553824f256f5f99f8f8b172d25caa7b2270ece5a00774cd1dbbc8bf9cd9090a",
+    "size": 3310,
+    "url": "https://registry.npmjs.org/micromark-util-encode/-/micromark-util-encode-2.0.1.tgz"
+   },
+   {
+    "path": "node_modules/micromark-util-sanitize-uri",
+    "sha256": "8fcf4cf2900f807194fc89fb3e4dd5e5b28143cb44e55955a9f31d764264547e",
+    "size": 4866,
+    "url": "https://registry.npmjs.org/micromark-util-sanitize-uri/-/micromark-util-sanitize-uri-2.0.1.tgz"
+   },
+   {
+    "path": "node_modules/micromark-util-symbol",
+    "sha256": "d8d698fae34d4e5bcdc5caf552449dea8aa46709dc76caea815c931cbd61e222",
+    "size": 12184,
+    "url": "https://registry.npmjs.org/micromark-util-symbol/-/micromark-util-symbol-2.0.1.tgz"
+   },
+   {
+    "path": "node_modules/micromark-util-types",
+    "sha256": "766abb7b986c167f5d00feb235344b491241bb6299a04fe83f027e13239862f9",
+    "size": 11515,
+    "url": "https://registry.npmjs.org/micromark-util-types/-/micromark-util-types-2.0.3.tgz"
+   },
+   {
+    "path": "node_modules/mime",
+    "sha256": "1634d866d08d3aff0b6a5a89d0d794cd54489fd68fc60159ef98385c429f7f54",
+    "size": 18690,
+    "url": "https://registry.npmjs.org/mime/-/mime-3.0.0.tgz"
+   },
+   {
+    "path": "node_modules/minimatch",
+    "sha256": "f71e452f231d8f2530f6198aa88622753d3a34fbcac49a22a74d09275f80645a",
+    "size": 126366,
+    "url": "https://registry.npmjs.org/minimatch/-/minimatch-11.0.12.tgz"
+   },
+   {
+    "path": "node_modules/minipass",
+    "sha256": "52ac61be743755e3fdc98e560086d0d4a1e2c7fd3643387792db38e322d27d12",
+    "size": 83605,
+    "url": "https://registry.npmjs.org/minipass/-/minipass-7.1.3.tgz"
+   },
+   {
+    "path": "node_modules/mri",
+    "sha256": "9e383990963c167baa471cc928a02eb1768ee2ffabf8117082a09b5213f9a575",
+    "size": 4448,
+    "url": "https://registry.npmjs.org/mri/-/mri-1.2.0.tgz"
+   },
+   {
+    "path": "node_modules/mrmime",
+    "sha256": "2cc6d534bb1f78f70dcb513c9b3b7ab982e22291ebc291e3366dee085fadbadd",
+    "size": 6358,
+    "url": "https://registry.npmjs.org/mrmime/-/mrmime-2.0.1.tgz"
+   },
+   {
+    "path": "node_modules/nanoid",
+    "sha256": "5ae134779aa22c2c04b691d361bc1f3c004c354e81c7ee166ea1c6e848eedc4f",
+    "size": 5721,
+    "url": "https://registry.npmjs.org/nanoid/-/nanoid-3.3.20.tgz"
+   },
+   {
+    "path": "node_modules/neotraverse",
+    "sha256": "0c94118ff0b5afa4daa3e00a7fc2cab73154e575c01a5b44c871ab197ba00c9e",
+    "size": 55614,
+    "url": "https://registry.npmjs.org/neotraverse/-/neotraverse-1.0.2.tgz"
+   },
+   {
+    "path": "node_modules/nlcst-to-string",
+    "sha256": "2388bd502b2c6eab765026201700b5ddcea019012b9e7e71beb6774fba217296",
+    "size": 3674,
+    "url": "https://registry.npmjs.org/nlcst-to-string/-/nlcst-to-string-4.0.0.tgz"
+   },
+   {
+    "path": "node_modules/node-fetch-native",
+    "sha256": "f60116b7c99ef401e3c46ec7d3ad97d66f5ccf1fd45eee9a2d95136c981314a7",
+    "size": 224182,
+    "url": "https://registry.npmjs.org/node-fetch-native/-/node-fetch-native-1.6.7.tgz"
+   },
+   {
+    "path": "node_modules/node-mock-http",
+    "sha256": "167bd074d5015e1cb343de6281f063bbd05a23ea2e1fce1faaaf265fe688f40d",
+    "size": 38568,
+    "url": "https://registry.npmjs.org/node-mock-http/-/node-mock-http-1.0.5.tgz"
+   },
+   {
+    "path": "node_modules/normalize-path",
+    "sha256": "0b983cca55c555cdc0e919ed5ecd0e4648f6e303f9dffeb449f1ad760d4f84fe",
+    "size": 3566,
+    "url": "https://registry.npmjs.org/normalize-path/-/normalize-path-3.0.0.tgz"
+   },
+   {
+    "path": "node_modules/nth-check",
+    "sha256": "45dc0a2bc34205656c0fbe8374c725c04b71b40e739b74c9fc763480c8063642",
+    "size": 8576,
+    "url": "https://registry.npmjs.org/nth-check/-/nth-check-2.1.1.tgz"
+   },
+   {
+    "path": "node_modules/obug",
+    "sha256": "ecfec0c0318c048b6abde3c42f3a1c3fc35b3f69392a4b262b848aab76ff3d11",
+    "size": 9311,
+    "url": "https://registry.npmjs.org/obug/-/obug-3.0.0.tgz"
+   },
+   {
+    "path": "node_modules/ofetch",
+    "sha256": "0483ce6fbfce9f9d67eda8d2544bb8677737729b6a1b2fec7c3b8f290b4a51fa",
+    "size": 16809,
+    "url": "https://registry.npmjs.org/ofetch/-/ofetch-1.5.1.tgz"
+   },
+   {
+    "path": "node_modules/on-exit-leak-free",
+    "sha256": "1ed10cfc6a8a8807b1c7b7eae520dbd15a104d5d0256202f8b08e1ec56cda1a8",
+    "size": 3658,
+    "url": "https://registry.npmjs.org/on-exit-leak-free/-/on-exit-leak-free-2.1.2.tgz"
+   },
+   {
+    "path": "node_modules/oniguruma-parser",
+    "sha256": "c36b254375a4b8c306d72bf3191cd5bff7a6b46d75d0fe4775f48eb68460d6b4",
+    "size": 190390,
+    "url": "https://registry.npmjs.org/oniguruma-parser/-/oniguruma-parser-0.12.2.tgz"
+   },
+   {
+    "path": "node_modules/oniguruma-to-es",
+    "sha256": "9a5cfbc395d460bb3fec9797c5f4d2dec88303f81f222c261f60422740f6058f",
+    "size": 276667,
+    "url": "https://registry.npmjs.org/oniguruma-to-es/-/oniguruma-to-es-4.3.6.tgz"
+   },
+   {
+    "path": "node_modules/p-limit",
+    "sha256": "aede2030b82db2457fea89ffceaebcba9877275246fe69de73a78f7b6a2432f7",
+    "size": 4886,
+    "url": "https://registry.npmjs.org/p-limit/-/p-limit-7.3.3.tgz"
+   },
+   {
+    "path": "node_modules/p-queue",
+    "sha256": "cc7ad9d70f99b68498a6107bc52368ddabf9e543eb15b9f6e6c0fb36be44cb78",
+    "size": 24379,
+    "url": "https://registry.npmjs.org/p-queue/-/p-queue-10.0.0.tgz"
+   },
+   {
+    "path": "node_modules/package-manager-detector",
+    "sha256": "f3417257f7303af65c4c267f2ed3a08782ddb97a4a4d5d60998a5403ab4bfe18",
+    "size": 12320,
+    "url": "https://registry.npmjs.org/package-manager-detector/-/package-manager-detector-1.10.0.tgz"
+   },
+   {
+    "path": "node_modules/path-scurry",
+    "sha256": "04c716229f6826ef24c96592d30a2433f0956bb8df9575ea06b3c8a3c5404157",
+    "size": 106766,
+    "url": "https://registry.npmjs.org/path-scurry/-/path-scurry-3.0.3.tgz"
+   },
+   {
+    "path": "node_modules/piccolore",
+    "sha256": "d80aca8423f431568f382a1df72a96480ea66186567598a8eeebc8e2d7c59b9b",
+    "size": 1679,
+    "url": "https://registry.npmjs.org/piccolore/-/piccolore-0.1.3.tgz"
+   },
+   {
+    "path": "node_modules/picocolors",
+    "sha256": "d3aedb2807967b7eb37fd11b03b7e3701e725af79c650d0812ff7213f8f882d9",
+    "size": 2625,
+    "url": "https://registry.npmjs.org/picocolors/-/picocolors-1.1.1.tgz"
+   },
+   {
+    "path": "node_modules/picomatch",
+    "sha256": "697b463be3cdbd9ffc8f4194fd5019a69ddf95875fb703d78b2b115cc9e740a8",
+    "size": 24326,
+    "url": "https://registry.npmjs.org/picomatch/-/picomatch-4.0.7.tgz"
+   },
+   {
+    "path": "node_modules/pino",
+    "sha256": "f745d3dee0bddd39f11226335ee6dbbe3d49cc037168f2b31a8cdbe78f0e6216",
+    "size": 157624,
+    "url": "https://registry.npmjs.org/pino/-/pino-10.4.0.tgz"
+   },
+   {
+    "path": "node_modules/pino-abstract-transport",
+    "sha256": "c02acefdad584490119ebd0ce2cdf29dead64971082a7ea74c28d92eef5a3c6a",
+    "size": 8703,
+    "url": "https://registry.npmjs.org/pino-abstract-transport/-/pino-abstract-transport-3.0.0.tgz"
+   },
+   {
+    "path": "node_modules/pino-std-serializers",
+    "sha256": "c8ee1578a9fd84a929924515d7572eaeb4a3944d38953eaf8eb3dbd165020763",
+    "size": 10180,
+    "url": "https://registry.npmjs.org/pino-std-serializers/-/pino-std-serializers-7.1.0.tgz"
+   },
+   {
+    "path": "node_modules/playwright-core",
+    "sha256": "7430e43aaff66666975cef27e2268c670d79ad35da50215e654d9cb7be53643e",
+    "size": 3232971,
+    "url": "https://registry.npmjs.org/playwright-core/-/playwright-core-1.65.2.tgz"
+   },
+   {
+    "path": "node_modules/postcss",
+    "sha256": "524cdd605965ab2d602c9b1bc9387a2747b84a6f7ca6bb7dd6462e86168aada8",
+    "size": 53240,
+    "url": "https://registry.npmjs.org/postcss/-/postcss-8.5.34.tgz"
+   },
+   {
+    "path": "node_modules/prismjs",
+    "sha256": "ac16a9106a28c53b6a6313993c816a3a02525fdfefd7614fc1703df915a9fc11",
+    "size": 540286,
+    "url": "https://registry.npmjs.org/prismjs/-/prismjs-1.30.0.tgz"
+   },
+   {
+    "path": "node_modules/process-ancestry",
+    "sha256": "b73a85f002681f3fd87ae9112e7b11bb29a06bc90be2e359010c6a7d709a4ecf",
+    "size": 2636,
+    "url": "https://registry.npmjs.org/process-ancestry/-/process-ancestry-0.1.0.tgz"
+   },
+   {
+    "path": "node_modules/process-warning",
+    "sha256": "4d28948634e8d9bda20d268057490ce1d2b63807407974166bee8c11d8d7e04b",
+    "size": 8841,
+    "url": "https://registry.npmjs.org/process-warning/-/process-warning-5.1.1.tgz"
+   },
+   {
+    "path": "node_modules/property-information",
+    "sha256": "22ab7ee8774c8c3c90086f2fec7d2d4cca7c16ac795596ae16cf326c763606c7",
+    "size": 26537,
+    "url": "https://registry.npmjs.org/property-information/-/property-information-7.2.0.tgz"
+   },
+   {
+    "path": "node_modules/quick-format-unescaped",
+    "sha256": "acba54ec5587ffddfb0811b693aad4844366772f01511291302d3380d431a485",
+    "size": 4066,
+    "url": "https://registry.npmjs.org/quick-format-unescaped/-/quick-format-unescaped-4.0.4.tgz"
+   },
+   {
+    "path": "node_modules/radix3",
+    "sha256": "0a52222fae07c436ce682a0236ebb002d0a937af9f9c1600ea7ddd8630899104",
+    "size": 6160,
+    "url": "https://registry.npmjs.org/radix3/-/radix3-1.1.2.tgz"
+   },
+   {
+    "path": "node_modules/readdirp",
+    "sha256": "935a688197715ea14c184e4a56542d6abe99a75b2c6d805d24a4cdf36514d5a5",
+    "size": 9058,
+    "url": "https://registry.npmjs.org/readdirp/-/readdirp-5.1.1.tgz"
+   },
+   {
+    "path": "node_modules/real-require",
+    "sha256": "7a12c339665133f4ae2a2f447dfe1521c9969ede6c80dd09e781f600a2da3763",
+    "size": 2083,
+    "url": "https://registry.npmjs.org/real-require/-/real-require-1.0.0.tgz"
+   },
+   {
+    "path": "node_modules/regex",
+    "sha256": "0ae0b62eb4001fe41323c68de5b817bcaa6a8f4121303c3a642adc05b46dba91",
+    "size": 142597,
+    "url": "https://registry.npmjs.org/regex/-/regex-6.1.0.tgz"
+   },
+   {
+    "path": "node_modules/regex-recursion",
+    "sha256": "0099aee04c6e7f912ae29e2e900bc5b4c3f837836e632a9c358a7e714fca04e6",
+    "size": 14972,
+    "url": "https://registry.npmjs.org/regex-recursion/-/regex-recursion-6.0.2.tgz"
+   },
+   {
+    "path": "node_modules/regex-utilities",
+    "sha256": "b952edd3197f36694e1e3b72a0f3131c515b256789f98d13d193ee03b2f3ecf5",
+    "size": 3908,
+    "url": "https://registry.npmjs.org/regex-utilities/-/regex-utilities-2.3.0.tgz"
+   },
+   {
+    "path": "node_modules/require-from-string",
+    "sha256": "cb694a4965908f7775a0c757f00cf4e624d193cd71d77988fbcca0f597b88d82",
+    "size": 1816,
+    "url": "https://registry.npmjs.org/require-from-string/-/require-from-string-2.0.2.tgz"
+   },
+   {
+    "path": "node_modules/resolve-pkg-maps",
+    "sha256": "4a7cbdb7054b1dd6e466067129be9577b495ff69d02064913e1723405db0df76",
+    "size": 5194,
+    "url": "https://registry.npmjs.org/resolve-pkg-maps/-/resolve-pkg-maps-1.0.0.tgz"
+   },
+   {
+    "path": "node_modules/ret",
+    "sha256": "aac8666d14e0b28f987f29895fa204e7f2f509e6097a45793f8106ae1f070b16",
+    "size": 17038,
+    "url": "https://registry.npmjs.org/ret/-/ret-0.5.1.tgz"
+   },
+   {
+    "path": "node_modules/retext-smartypants",
+    "sha256": "2628362b207b96c7872da3ecf1f10808c4a1d36a4e9e7b1c1ce3f5b0a46af6be",
+    "size": 7071,
+    "url": "https://registry.npmjs.org/retext-smartypants/-/retext-smartypants-6.2.0.tgz"
+   },
+   {
+    "path": "node_modules/reusify",
+    "sha256": "2460004412100eea8e96b98f14d3dfb4e22a6628654e5431d14f974c6201ca18",
+    "size": 4683,
+    "url": "https://registry.npmjs.org/reusify/-/reusify-1.1.0.tgz"
+   },
+   {
+    "path": "node_modules/rfdc",
+    "sha256": "559af1871d927b198ddfa472da35839ba31b01fdf4645206aae279cab91d566a",
+    "size": 6828,
+    "url": "https://registry.npmjs.org/rfdc/-/rfdc-1.4.1.tgz"
+   },
+   {
+    "path": "node_modules/rolldown",
+    "sha256": "8a601b6666973a0f9aa643a1bae8bcdb01e5d780a49e3db7154ec048bda7599c",
+    "size": 236948,
+    "url": "https://registry.npmjs.org/rolldown/-/rolldown-1.3.4.tgz"
+   },
+   {
+    "path": "node_modules/safe-regex2",
+    "sha256": "e102fe1f7a3389fc124862eed458fa49decab642ee208c6d24115f45a78619de",
+    "size": 5479,
+    "url": "https://registry.npmjs.org/safe-regex2/-/safe-regex2-5.1.2.tgz"
+   },
+   {
+    "path": "node_modules/safe-stable-stringify",
+    "sha256": "acf5b4e0f8e5f0bfd9479eae41a6dd90e175d89eecd98fe1c834eab602073e91",
+    "size": 7286,
+    "url": "https://registry.npmjs.org/safe-stable-stringify/-/safe-stable-stringify-2.5.0.tgz"
+   },
+   {
+    "path": "node_modules/satteri",
+    "sha256": "0cfdfea75940e2f115dd7eb93f543fe78860916c0ab5c1d2ac31cbfdc7d552a0",
+    "size": 83974,
+    "url": "https://registry.npmjs.org/satteri/-/satteri-0.11.7.tgz"
+   },
+   {
+    "path": "node_modules/sax",
+    "sha256": "6e9abf03478608b80894bb8b6421271a0e583504f785f749a700d6bb35be85bd",
+    "size": 16800,
+    "url": "https://registry.npmjs.org/sax/-/sax-1.6.1.tgz"
+   },
+   {
+    "path": "node_modules/secure-json-parse",
+    "sha256": "35022a4c0b31a2d423f36b36462a2a394d55b12d85fcb6b129b20612abcb10c0",
+    "size": 11421,
+    "url": "https://registry.npmjs.org/secure-json-parse/-/secure-json-parse-4.1.1.tgz"
+   },
+   {
+    "path": "node_modules/semver",
+    "sha256": "c6584c324e8b1e5d0403c6c16ee2b25dd61567c13f0449a58820350c21cd71bf",
+    "size": 33566,
+    "url": "https://registry.npmjs.org/semver/-/semver-7.8.6.tgz"
+   },
+   {
+    "path": "node_modules/set-cookie-parser",
+    "sha256": "4c94e6b8816565bae935071c479a8c72071ec2283a269434c0bd489496369b71",
+    "size": 9381,
+    "url": "https://registry.npmjs.org/set-cookie-parser/-/set-cookie-parser-4.0.0.tgz"
+   },
+   {
+    "path": "node_modules/setprototypeof",
+    "sha256": "c83bcc6ea632567e3f6928a83a1c0c7073519aaca9b88b847a3b404417eadfe2",
+    "size": 1969,
+    "url": "https://registry.npmjs.org/setprototypeof/-/setprototypeof-1.2.0.tgz"
+   },
+   {
+    "path": "node_modules/sharp",
+    "sha256": "a25cc735c6353da86410bbdbd2d8de88d66f6bf392cb791f2a70c3b784df2022",
+    "size": 216379,
+    "url": "https://registry.npmjs.org/sharp/-/sharp-0.35.6.tgz"
+   },
+   {
+    "path": "node_modules/shiki",
+    "sha256": "72a5b26ea6fc1fed09bd538bb6a404b79284df8a31ff30770660fa2a755c9879",
+    "size": 192262,
+    "url": "https://registry.npmjs.org/shiki/-/shiki-4.6.1.tgz"
+   },
+   {
+    "path": "node_modules/sisteransi",
+    "sha256": "e343569358c7ebc3dca47ae057fc4c2c0b0bffddd69b8e58b0533f472b88ce85",
+    "size": 2920,
+    "url": "https://registry.npmjs.org/sisteransi/-/sisteransi-2.0.1.tgz"
+   },
+   {
+    "path": "node_modules/smol-toml",
+    "sha256": "4ac8392f1918c22a4366be19047cf53aa42646077d4c711b2ef73263beefb172",
+    "size": 31492,
+    "url": "https://registry.npmjs.org/smol-toml/-/smol-toml-1.9.1.tgz"
+   },
+   {
+    "path": "node_modules/sonic-boom",
+    "sha256": "bf128eca0c2a2ed9eb9f598a69eb374df08f3886dd9c506c5129935487166b87",
+    "size": 15731,
+    "url": "https://registry.npmjs.org/sonic-boom/-/sonic-boom-4.2.1.tgz"
+   },
+   {
+    "path": "node_modules/source-map-js",
+    "sha256": "93b42c8ee33df072842141fa9218dbf264646db91290fba0cec6b4401aeee08d",
+    "size": 42223,
+    "url": "https://registry.npmjs.org/source-map-js/-/source-map-js-1.3.0.tgz"
+   },
+   {
+    "path": "node_modules/space-separated-tokens",
+    "sha256": "b386cce96593975cebbb054a8e287eb15c2e004cd6ef416f7a26b5c265930b67",
+    "size": 3219,
+    "url": "https://registry.npmjs.org/space-separated-tokens/-/space-separated-tokens-2.0.2.tgz"
+   },
+   {
+    "path": "node_modules/split2",
+    "sha256": "e0061e7f042fc5ff6dcda8afb66619757d92ab1ff514a28a5904f2ebde27bf54",
+    "size": 4668,
+    "url": "https://registry.npmjs.org/split2/-/split2-4.2.0.tgz"
+   },
+   {
+    "path": "node_modules/statuses",
+    "sha256": "ca800a24710488b568f4e73e8f570dd6b911c122cbf42b06930dee7c25949fe0",
+    "size": 4797,
+    "url": "https://registry.npmjs.org/statuses/-/statuses-2.0.2.tgz"
+   },
+   {
+    "path": "node_modules/stringify-entities",
+    "sha256": "a46d9dc16e21dbdb1b7dcd7714d7cf240adb482ddf8bd864492b61b0fd6cc39b",
+    "size": 9330,
+    "url": "https://registry.npmjs.org/stringify-entities/-/stringify-entities-4.0.5.tgz"
+   },
+   {
+    "path": "node_modules/svgo",
+    "sha256": "6646ae27350d38dc2f08e708ee64b885b9746775ef7c8091f171d94052a333a6",
+    "size": 353198,
+    "url": "https://registry.npmjs.org/svgo/-/svgo-4.1.0.tgz"
+   },
+   {
+    "path": "node_modules/tailwindcss",
+    "sha256": "3e30a765102ecded1dc1bf50d95de93d94ae0807f86cda155bb2aff4945ebb8b",
+    "size": 189952,
+    "url": "https://registry.npmjs.org/tailwindcss/-/tailwindcss-4.3.5.tgz"
+   },
+   {
+    "path": "node_modules/tapable",
+    "sha256": "f5706b2680b28048ac986af5c60136c38dde6b3a36a34ca3bfa075b1f582dc3f",
+    "size": 33332,
+    "url": "https://registry.npmjs.org/tapable/-/tapable-2.3.6.tgz"
+   },
+   {
+    "path": "node_modules/thread-stream",
+    "sha256": "a61f2b53f274953d607f23fbde2863e0348aa8a25c527492320387ae5fc6f61d",
+    "size": 26050,
+    "url": "https://registry.npmjs.org/thread-stream/-/thread-stream-4.2.1.tgz"
+   },
+   {
+    "path": "node_modules/tiny-inflate",
+    "sha256": "73932b339424e5ffaeaf043e6481229cab407ee277b2a01fa23938dfad6a8f4e",
+    "size": 15562,
+    "url": "https://registry.npmjs.org/tiny-inflate/-/tiny-inflate-1.0.3.tgz"
+   },
+   {
+    "path": "node_modules/tinyclip",
+    "sha256": "c834f69cd10b5701145f3eb962aad8a536372e63d23a8dbb0389865571093e9e",
+    "size": 3235,
+    "url": "https://registry.npmjs.org/tinyclip/-/tinyclip-1.0.3.tgz"
+   },
+   {
+    "path": "node_modules/tinyexec",
+    "sha256": "214122762a519f65d8ded4fcfc8d4284ae04b8f2b3038cda8e2ecc2c73cac747",
+    "size": 9520,
+    "url": "https://registry.npmjs.org/tinyexec/-/tinyexec-1.5.1.tgz"
+   },
+   {
+    "path": "node_modules/tinyglobby",
+    "sha256": "afb4afae9175f8b873ac13e1d21cea0997a0bcb40c3598613a834490058cb562",
+    "size": 7873,
+    "url": "https://registry.npmjs.org/tinyglobby/-/tinyglobby-0.2.17.tgz"
+   },
+   {
+    "path": "node_modules/tinyps",
+    "sha256": "d5747fe0ec7e93eb88ec1637c74f3f51e94d76b842095101968594c9a61121a9",
+    "size": 5769,
+    "url": "https://registry.npmjs.org/tinyps/-/tinyps-0.5.2.tgz"
+   },
+   {
+    "path": "node_modules/toad-cache",
+    "sha256": "fb7f029bae841d6c98fe234c8fa171c1dce6b287a7c4cf9295f772771a30ffc4",
+    "size": 7142,
+    "url": "https://registry.npmjs.org/toad-cache/-/toad-cache-3.7.4.tgz"
+   },
+   {
+    "path": "node_modules/toidentifier",
+    "sha256": "186fcc77488de327daf911d362d4e773bab9909f1df2a5f0c20b875205b92e08",
+    "size": 2347,
+    "url": "https://registry.npmjs.org/toidentifier/-/toidentifier-1.0.1.tgz"
+   },
+   {
+    "path": "node_modules/trim-lines",
+    "sha256": "5880f0ef03e792c4705dc0789f2999671d4796d1d10a0110df059f25c565d63d",
+    "size": 3243,
+    "url": "https://registry.npmjs.org/trim-lines/-/trim-lines-3.0.1.tgz"
+   },
+   {
+    "path": "node_modules/trough",
+    "sha256": "0a357f8de5e3a6f69fa3672daf31a19a87fc153b21085790c78fa4097263ab58",
+    "size": 6776,
+    "url": "https://registry.npmjs.org/trough/-/trough-2.2.0.tgz"
+   },
+   {
+    "path": "node_modules/tslib",
+    "sha256": "8092ae46b512c361b086443cc1b6ae94bfe2587b75034663e4b89d24ba40670a",
+    "size": 19229,
+    "url": "https://registry.npmjs.org/tslib/-/tslib-2.9.1.tgz"
+   },
+   {
+    "path": "node_modules/typescript",
+    "sha256": "da2513f4b95176d6dde8b51aab7afe8a927656c9d277369793f77f7e59371c08",
+    "size": 365612,
+    "url": "https://registry.npmjs.org/typescript/-/typescript-7.0.2.tgz"
+   },
+   {
+    "path": "node_modules/ufo",
+    "sha256": "b060e20d485ef8f6a8b9d58dc0fb28e8b9607dfeabf2b6007a73e60f012e6ab0",
+    "size": 21428,
+    "url": "https://registry.npmjs.org/ufo/-/ufo-1.6.4.tgz"
+   },
+   {
+    "path": "node_modules/ultrahtml",
+    "sha256": "e0841d8991cb62733c4a20cdaa471b6fd207193c900f9c5a3a7375e4fdc8a45b",
+    "size": 37590,
+    "url": "https://registry.npmjs.org/ultrahtml/-/ultrahtml-1.7.0.tgz"
+   },
+   {
+    "path": "node_modules/uncrypto",
+    "sha256": "c4935f57eaa4cbac82ab58ad5b252a134acb49f6f7c521d2510821e990e40c71",
+    "size": 2913,
+    "url": "https://registry.npmjs.org/uncrypto/-/uncrypto-0.1.3.tgz"
+   },
+   {
+    "path": "node_modules/undici",
+    "sha256": "9819815615cee4bb63cdab40ae6cc46b5956970c001ba6b27670338de42c1979",
+    "size": 563578,
+    "url": "https://registry.npmjs.org/undici/-/undici-8.14.1.tgz"
+   },
+   {
+    "path": "node_modules/undici-types",
+    "sha256": "2abf595a86b87dd22951218848ec4ad89c018db0e656716dc04b8b2f9290a0f4",
+    "size": 28510,
+    "url": "https://registry.npmjs.org/undici-types/-/undici-types-7.24.6.tgz"
+   },
+   {
+    "path": "node_modules/unified",
+    "sha256": "bc6d6d9e336d7d775f3c369f0a29462523ae75254d4a6e4888b95eba44c4aa78",
+    "size": 30905,
+    "url": "https://registry.npmjs.org/unified/-/unified-11.0.5.tgz"
+   },
+   {
+    "path": "node_modules/unifont",
+    "sha256": "04b263a4bc23e246a79d65422147fa07be2a2534dc746014c3feb4f954adc761",
+    "size": 29186,
+    "url": "https://registry.npmjs.org/unifont/-/unifont-1.1.0.tgz"
+   },
+   {
+    "path": "node_modules/unist-util-is",
+    "sha256": "6d406238b6e281d38d30c30f77287ce8d70f6d9c4503612f979333865aaafff5",
+    "size": 7628,
+    "url": "https://registry.npmjs.org/unist-util-is/-/unist-util-is-6.0.1.tgz"
+   },
+   {
+    "path": "node_modules/unist-util-position",
+    "sha256": "248cefc2080c0a78817b20e88da7324e7dee7175c5df8ac0e6d193d2d381c200",
+    "size": 4369,
+    "url": "https://registry.npmjs.org/unist-util-position/-/unist-util-position-5.0.0.tgz"
+   },
+   {
+    "path": "node_modules/unist-util-stringify-position",
+    "sha256": "8692d2396f091680fe342c344acc4594534a9a811b0a9cbcfae7d71c694168b4",
+    "size": 4353,
+    "url": "https://registry.npmjs.org/unist-util-stringify-position/-/unist-util-stringify-position-4.0.0.tgz"
+   },
+   {
+    "path": "node_modules/unist-util-visit",
+    "sha256": "d11174ce27d62827bd8e1f573756ff4e8b601d466041ddaa693755a37ac917fc",
+    "size": 8429,
+    "url": "https://registry.npmjs.org/unist-util-visit/-/unist-util-visit-5.2.0.tgz"
+   },
+   {
+    "path": "node_modules/unist-util-visit-parents",
+    "sha256": "8db8c8c35f8f786cc42e1c9b8934ef1cf32d1f38e8bc126e3ab71c91243d97f4",
+    "size": 13163,
+    "url": "https://registry.npmjs.org/unist-util-visit-parents/-/unist-util-visit-parents-6.1.0.tgz"
+   },
+   {
+    "path": "node_modules/unstorage",
+    "sha256": "dc91498db49142d023ecc9ed2a30f4ac1ee74164f6355a37187997f99cc9256a",
+    "size": 81056,
+    "url": "https://registry.npmjs.org/unstorage/-/unstorage-1.17.6.tgz"
+   },
+   {
+    "path": "node_modules/verkit",
+    "sha256": "aae8a137e3ab55fcb49f77cbe89b2538d7e6af07b5019a1d670af9c0b25a51fd",
+    "size": 18157,
+    "url": "https://registry.npmjs.org/verkit/-/verkit-0.5.0.tgz"
+   },
+   {
+    "path": "node_modules/vfile",
+    "sha256": "a0dbad2fd8dcc9ae9f652dee6ba49a1db5db2843a8ec2ceb9190ccdba0e0df0c",
+    "size": 20729,
+    "url": "https://registry.npmjs.org/vfile/-/vfile-6.0.3.tgz"
+   },
+   {
+    "path": "node_modules/vfile-message",
+    "sha256": "f4a82ce6b4d2b70b26e69b5e3e63ddec1944fbee25c505229884a06eca6c5311",
+    "size": 7258,
+    "url": "https://registry.npmjs.org/vfile-message/-/vfile-message-4.0.4.tgz"
+   },
+   {
+    "path": "node_modules/vite",
+    "sha256": "b5b11206a57709faf460c32d1819f8fb9fe88dd4099d407720a9ee2d7e821dfc",
+    "size": 641092,
+    "url": "https://registry.npmjs.org/vite/-/vite-8.4.2.tgz"
+   },
+   {
+    "path": "node_modules/vite/node_modules/@oxc-project/types",
+    "sha256": "87367a71ea639bb1a55dd16f4a1c94c83ec4e08ec0b45c024a114e783a929350",
+    "size": 7662,
+    "url": "https://registry.npmjs.org/@oxc-project/types/-/types-0.161.0.tgz"
+   },
+   {
+    "path": "node_modules/vite/node_modules/@rolldown/binding-linux-arm64-gnu",
+    "sha256": "5a5c736953c11f1c5b6c5a9f726a710e01450d734b40dd79970a629c47130ace",
+    "size": 9421213,
+    "url": "https://registry.npmjs.org/@rolldown/binding-linux-arm64-gnu/-/binding-linux-arm64-gnu-1.4.0.tgz"
+   },
+   {
+    "path": "node_modules/vite/node_modules/rolldown",
+    "sha256": "319e0723f9e524361b84823a726ffc8922ea7ff3605b6037a47651c0fe9c5253",
+    "size": 245155,
+    "url": "https://registry.npmjs.org/rolldown/-/rolldown-1.4.0.tgz"
+   },
+   {
+    "path": "node_modules/vitefu",
+    "sha256": "466f3e92d39368de9755da1277cf00381e678a6f84b05c6e93cbc739e9c965d4",
+    "size": 7234,
+    "url": "https://registry.npmjs.org/vitefu/-/vitefu-1.1.4.tgz"
+   },
+   {
+    "path": "node_modules/xxhash-wasm",
+    "sha256": "cddd90f792012cd253728e11a643e15251268a7a9588851ccc51a5c8f16340ad",
+    "size": 16075,
+    "url": "https://registry.npmjs.org/xxhash-wasm/-/xxhash-wasm-1.1.0.tgz"
+   },
+   {
+    "path": "node_modules/yaml",
+    "sha256": "4ef6c54cf559b8a207b7b518378230805a1c84af239b14960e8c67c7d59de5d3",
+    "size": 112114,
+    "url": "https://registry.npmjs.org/yaml/-/yaml-2.9.1.tgz"
+   },
+   {
+    "path": "node_modules/yocto-queue",
+    "sha256": "69e7b1153fcfbc16b2cefb12c7a31b79fa4f0fa2915f77ab8ca8afccac680bae",
+    "size": 3244,
+    "url": "https://registry.npmjs.org/yocto-queue/-/yocto-queue-1.2.2.tgz"
+   },
+   {
+    "path": "node_modules/zod",
+    "sha256": "84efd155bed93270286e793fc951be270b536cbd5b0eeb111f0fa3967201d698",
+    "size": 1141941,
+    "url": "https://registry.npmjs.org/zod/-/zod-4.6.7.tgz"
+   },
+   {
+    "path": "node_modules/zwitch",
+    "sha256": "2c162e000f5fb5a816987d6f8ad7aad295203f777a5992d514ae4660778a51a4",
+    "size": 4529,
+    "url": "https://registry.npmjs.org/zwitch/-/zwitch-2.0.4.tgz"
+   }
+  ]
+ },
+ "person_outline_model": {
+  "sha256": "c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0",
+  "size": 16371837,
+  "url": "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite"
+ },
+ "platform": "linux/arm64",
+ "version": 1
+}
