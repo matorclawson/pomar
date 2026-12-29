@@ -11,7 +11,8 @@ tools/prepare-offline-profile.sh, VENUE a new short absolute path and OUT.json a
 new file. SHA is the commit KIT was built from: a kit does not say, so it is
 recorded as declared and not checked. Run on an otherwise idle machine where
 possible; the load average is recorded with every sample either way. Once the
-arguments are accepted, OUT.json is written for a failed run too.
+arguments are accepted, a failed run writes OUT.json too, unless writing it or
+killing a daemon that would not stop fails.
 
 teardown_ok means every seat stopped, the daemon stopped when asked, no process
 of the kit was left and the venue held no CPU or memory reservation (stopped

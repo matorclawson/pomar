@@ -16,6 +16,14 @@ OUT = ROOT / "docs" / "benchmarks"
 INK, MUTED, BAR, SURFACE, GRID = "#0b0b0b", "#52514e", "#2a78d6", "#fcfcfb", "#d9d8d3"
 
 
+# Runs made before a change that did not touch how anything is measured, by the
+# harness hash they recorded.
+EARLIER_HARNESS = {
+    "d1dddef019266e86878d0c6be1510792788cb8d32b1c7cd14093913970243872": "These runs used `tools/bench-live.py` as of commit 2072cf2. Since then only its\n"
+            "description of when a failed run leaves a receipt has changed.\n",
+}
+
+
 def summary(run, name):
     values = [s["ms"] for s in run["samples"][name]]
     loads = [s["load1"] for s in run["samples"][name]]
@@ -225,6 +233,7 @@ python3 -B tools/bench-live.py KIT PROFILE NEW_VENUE_2 rehashed.json --source-co
 python3 -B tools/bench-report.py sealed.json rehashed.json
 ```
 
+{EARLIER_HARNESS.get(sealed["harness_sha256"], "")}
 Raw samples: [sealed.json](docs/benchmarks/sealed.json), [rehashed.json](docs/benchmarks/rehashed.json).
 Summary for other sites: [bench.json](docs/benchmarks/bench.json).
 """)

@@ -82,5 +82,8 @@ python3 -B tools/bench-live.py KIT PROFILE NEW_VENUE_2 rehashed.json --source-co
 python3 -B tools/bench-report.py sealed.json rehashed.json
 ```
 
+These runs used `tools/bench-live.py` as of commit 2072cf2. Since then only its
+description of when a failed run leaves a receipt has changed.
+
 Raw samples: [sealed.json](docs/benchmarks/sealed.json), [rehashed.json](docs/benchmarks/rehashed.json).
 Summary for other sites: [bench.json](docs/benchmarks/bench.json).
