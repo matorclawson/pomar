@@ -203,11 +203,12 @@ def main():
         "measured": False,
         "teardown_ok": False,
     }
-    if options.pinned_build:
-        from bench_guard import verify
-        report["build_record"] = verify(options.kit, options.source_commit)
     log = None
     try:
+        # Inside the guarded run: a rejected kit still leaves its receipt.
+        if options.pinned_build:
+            from bench_guard import verify
+            report["build_record"] = verify(options.kit, options.source_commit)
         with open(prompt, "x") as out:
             out.write(PROMPT)
         with tarfile.open(agent, "x:gz") as archive:
