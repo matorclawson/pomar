@@ -1,4 +1,5 @@
-"""Checks the benchmark's capacity gate, build record and interrupted-turn probe without a VM."""
+"""Checks the benchmark's capacity gate, build record, recovery probe and run audit without a VM."""
+import copy
 import json
 import subprocess
 import tempfile
@@ -6,6 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import bench_audit as audit
 import bench_guard as guard
 import bench_interrupt as interrupt
 
@@ -77,6 +79,77 @@ class Bench(unittest.TestCase):
     def test_probe_refuses_a_lost_earlier_incident(self):
         with self.assertRaises(ValueError):
             self.probe(kept=False)
+
+
+class Audit(unittest.TestCase):
+    commit = "c" * 40
+
+    def setUp(self):
+        tools = Path(__file__).resolve().parent
+        self.sources = {k: (tools / v).read_bytes() for k, v in audit.SOURCES.items()}
+        ids = {k: audit.digest(v) for k, v in self.sources.items()}
+        plain, holding = audit.agents(self.sources["harness"])
+        self.assertNotEqual(plain, holding)
+        record = dict(schema="pomar.bench.build/v1", binaries={"pomar": "x"},
+                      source=dict(ids, commit=self.commit))
+        host = dict.fromkeys(audit.PHASES, 1.0)
+        host["total_boot_to_ready"] = 15.0
+        self.runs = {}
+        for key in "srk":
+            seats, samples = (1, 1) if key == "k" else (4, 20)
+            checks = dict(
+                daemon_stopped_when_asked=True, kit_processes_left=0,
+                venue_reserved=dict(cpus=0, memory=0),
+                final_seat_phase={f"b{n}": "stopped" for n in range(seats)},
+                incident_unchanged_after_daemon_kill=[samples, samples])
+            if key == "k":
+                checks["interrupt"] = dict(audit.INTERRUPTED)
+            self.runs[key] = copy.deepcopy(dict(
+                measured=True, teardown_ok=True, seats=seats, checks=checks,
+                sealed_profile=key != "r", build_record=record, kit_sha256={"pomar": "x"},
+                source_commit_declared=self.commit, harness_sha256=ids["harness"],
+                inputs=dict(seed="s", agent_sha256=audit.digest(holding if key == "k" else plain)),
+                host=dict(model="m"), guest=dict(cpus=2),
+                samples=dict(wake=[dict(ms=10.0, host=host)] * 20, turn=[dict(ms=2.0)] * 20,
+                             wake_all_seats=[dict(ms=20.0)] * 5)))
+
+    def audit(self, stale=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            pins = []
+            for key, run in self.runs.items():
+                raw = json.dumps(run).encode()
+                (folder / f"{key}.json").write_bytes(raw)
+                pins.append(f"{key}.json {audit.digest(raw)}")
+            if stale:
+                (folder / stale).write_bytes(b"{}")
+            return audit.check(folder, "\n".join(pins), self.commit, self.sources)
+
+    def refused(self, message, **stale):
+        with self.assertRaisesRegex(ValueError, message):
+            self.audit(**stale)
+
+    def test_accepts_the_mid_turn_agent(self):
+        self.assertEqual(self.audit()["s_residual_ms"], 5.0)
+
+    def test_refuses_the_plain_agent_in_the_mid_turn_run(self):
+        self.runs["k"]["inputs"]["agent_sha256"] = self.runs["s"]["inputs"]["agent_sha256"]
+        self.refused("k.json: other agent")
+
+    def test_refuses_the_holding_agent_in_a_timed_run(self):
+        self.runs["r"]["inputs"]["agent_sha256"] = self.runs["k"]["inputs"]["agent_sha256"]
+        self.refused("r.json: other agent")
+
+    def test_refuses_another_input(self):
+        self.runs["k"]["inputs"]["seed"] = "other"
+        self.refused("differ")
+
+    def test_refuses_a_file_the_report_does_not_pin(self):
+        self.refused("not the reported file", stale="r.json")
+
+    def test_refuses_a_failed_teardown(self):
+        self.runs["s"]["teardown_ok"] = False
+        self.refused("teardown")
 
 
 if __name__ == "__main__":
