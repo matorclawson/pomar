@@ -7,7 +7,8 @@ Run procedure, on ENG-UK, after independent review of these files:
 1. Check out COMMIT clean. Build KIT from it with POMAR_BENCH_BUILD=1 (tools/build-release.sh).
 2. The reviewer, not the runner, supplies HEX: the SHA-256 of KIT/bench-build.json.
 3. Make an empty 0700 directory under /Users/Shared/zeo/tmp. VENUE is a new name inside it.
-4. PROFILE is an approved offline profile. Run the wrapper with absolute paths.
+4. PROFILE is an approved offline profile whose base and store are on this host.
+   Run the wrapper with absolute paths.
 Nothing is created unless the scratch, kit pin, profile and capacity checks all pass.
 The host lock is taken by the wrapper; this script cannot verify it independently.
 
@@ -38,8 +39,8 @@ MISS = "synthetic protocol peer teardown MISS; gate open"
 # Output before the error gives the daemon more journal to sync and read while it
 # finalizes. It stays far below the 8 MiB turn limit.
 FILLER_LINES = 400
-# A stopped seat keeps its disk, so every attempt is budgeted before the first.
-SEAT_BYTES = 16 << 30
+# Beside its disk and image store, for a seat's journals, boot records and logs.
+OTHER_BYTES = 2 << 30
 MARGIN_BYTES = 20 << 30
 AGENT = b"""#!/bin/sh
 pad=$(printf '%01000d' 0)
@@ -91,6 +92,30 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
+def seat_bytes(profile):
+    """The most one retained seat may hold, assuming no block is shared.
+
+    Its workspace is a disk image of the base's length, so the guest cannot write
+    past that; the image store is counted again in case it is copied per seat.
+    """
+    base, store = Path(profile["base"]), Path(profile["store"])
+    bench_guard.check(base.is_file() and not base.is_symlink()
+                      and store.is_dir() and not store.is_symlink(), "bad base or store")
+    bench_guard.check(file_sha256(base) == profile["baseSHA256"], "base is not the pinned file")
+
+    def unreadable(error):
+        raise error
+
+    stored = sum(os.lstat(os.path.join(folder, name)).st_size
+                 for folder, _, names in os.walk(store, onerror=unreadable) for name in names)
+    return base.stat().st_size + stored + OTHER_BYTES
+
+
+def file_sha256(path):
+    with open(path, "rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest()
+
+
 def preflight(options, environ=os.environ):
     """Every gate that must pass before anything is created."""
     check = bench_guard.check
@@ -106,11 +131,13 @@ def preflight(options, environ=os.environ):
     check(pin == options.build_record_sha256, "kit is not the reviewed build")
     profile = json.loads(options.profile.read_text())
     check(profile.get("allowedHosts") == [], "profile must be offline")
+    per_seat = seat_bytes(profile)
     disk = os.statvfs(work)
     capacity = bench_guard.space(disk.f_blocks * disk.f_frsize, disk.f_bavail * disk.f_frsize,
-                                 0, options.attempts * SEAT_BYTES, MARGIN_BYTES)
+                                 0, options.attempts * per_seat, MARGIN_BYTES)
     check(capacity["fits"], "not enough disk for every retained seat")
-    return profile, dict(build_record=record, build_record_sha256=pin, capacity=capacity)
+    return profile, dict(build_record=record, build_record_sha256=pin,
+                         seat_bytes=per_seat, capacity=capacity)
 
 
 def restarted(venue, log, scope, read):

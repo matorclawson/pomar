@@ -45,7 +45,12 @@ class Preflight(unittest.TestCase):
         work.mkdir(mode=0o700)
         kit.mkdir()
         (kit / "bench-build.json").write_bytes(b"record")
-        (root / "profile.json").write_text('{"allowedHosts": []}')
+        (root / "store").mkdir()
+        (root / "store" / "blob").write_bytes(b"s" * 100)
+        (root / "base.img").write_bytes(b"b" * 1000)
+        self.profile = dict(allowedHosts=[], base=str(root / "base.img"), store=str(root / "store"),
+                            baseSHA256=race.file_sha256(root / "base.img"))
+        (root / "profile.json").write_text(json.dumps(self.profile))
         self.options = Namespace(
             kit=kit, profile=root / "profile.json", venue=work / "v", out=root / "out.json",
             attempts=10, source_commit="c" * 40,
@@ -71,15 +76,27 @@ class Preflight(unittest.TestCase):
 
     def test_budgets_every_retained_seat(self):
         floor = (1 << 40) * 15 // 100 + 1
-        self.disk.f_bavail = floor + race.MARGIN_BYTES + 9 * race.SEAT_BYTES
+        seat = 1000 + 100 + race.OTHER_BYTES
+        self.disk.f_bavail = floor + race.MARGIN_BYTES + 10 * seat
+        self.assertEqual(self.preflight()[1]["seat_bytes"], seat)
+        self.disk.f_bavail -= 1
         self.refused("retained seat")
+
+    def test_budget_grows_with_the_base(self):
+        os.truncate(self.profile["base"], 40 << 30)
+        with patch.object(race, "file_sha256", return_value=self.profile["baseSHA256"]):
+            self.assertGreater(race.seat_bytes(self.profile), 40 << 30)
+
+    def test_refuses_a_base_that_is_not_pinned(self):
+        Path(self.profile["base"]).write_bytes(b"other")
+        self.refused("pinned file")
 
     def test_refuses_an_unreviewed_kit_an_online_profile_and_used_scratch(self):
         pin = self.options.build_record_sha256
         self.options.build_record_sha256 = "0" * 64
         self.refused("reviewed build")
         self.options.build_record_sha256 = pin
-        self.options.profile.write_text('{"allowedHosts": ["example.com"]}')
+        self.options.profile.write_text(json.dumps(dict(self.profile, allowedHosts=["example.com"])))
         self.refused("offline")
         self.options.venue.mkdir()
         self.refused("empty")
