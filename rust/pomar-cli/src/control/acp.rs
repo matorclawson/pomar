@@ -5,6 +5,8 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 mod claude;
 mod codex;
 const MAX: usize = rpc_call::MAX_LINE;
+/// The seat agents `acp-bridge` serves: agy speaks ACP itself, the others are translated.
+pub(crate) const AGENTS: [&str; 3] = ["agy", "claude", "codex"];
 const DIRTY: &str = "workspace has uncommitted changes; inspect diff or recreate seat";
 const STOPPED: &str = "seat stopped; start it or enable --auto-wake";
 const RESTART: &str = "seat requires restart";
