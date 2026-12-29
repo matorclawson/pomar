@@ -11,6 +11,8 @@
 - The formula written by `tools/package-macos.sh --homebrew` runs `pomar` through an exec script, so the CLI finds `pomar-host`, `guestd` and `launch`. Its test checks the CLI version (#260).
 
 ### Added
+- `make check` tests the benchmark's capacity gate, build record and interrupted-turn probe.
+- `tools/bench_audit.py` checks the three original files of a benchmark against the hashes in its report and the harness at their commit.
 - `docs/acp-bridge.md` records one live Claude tool call with an allowed permission request.
 - `pomar help -json` lists the seat agents `acp-bridge` serves, in `acp_bridge.agents`.
 - `tools/bench-live.py` checks a pinned kit against its build commit with `--pinned-build`, and `--mid-turn` probes a daemon kill during a turn. `tools/bench_guard.py` refuses a benchmark that would not fit the disk.
