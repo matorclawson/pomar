@@ -1,0 +1,359 @@
+"""Tries to land a cancel between a provider error and the turn's finalization.
+
+    bash tools/teardown-race.sh KIT PROFILE VENUE OUT.json --source-commit COMMIT \\
+        --build-record-sha256 HEX [--attempts N]
+
+Run procedure, on ENG-UK, after independent review of these files:
+1. Check out COMMIT clean. Build KIT from it with POMAR_BENCH_BUILD=1 (tools/build-release.sh).
+2. The reviewer, not the runner, supplies HEX: the SHA-256 of KIT/bench-build.json.
+3. Make an empty 0700 directory under /Users/Shared/zeo/tmp. VENUE is a new name inside it.
+4. PROFILE is an approved offline profile whose base and store are on this host.
+   Run the wrapper with absolute paths.
+Nothing is created unless the scratch, kit pin, profile and capacity checks all pass.
+The host lock is taken by the wrapper; this script cannot verify it independently.
+The disk budget is checked, not enforced: there is no quota, so another writer, or
+growth between two checks, can still consume more than was budgeted.
+
+The provider is a synthetic offline shell script, so a PASS covers the daemon's
+bound-failure and teardown path and says nothing about a real vendor failure.
+VENUE must not exist; each attempt takes a new seat there. A cancel that misses
+the window is recorded as a miss, and only a hit whose turn status and incident
+read the same from a replaced daemon passes. This is not qualify.py evidence.
+"""
+import argparse
+import hashlib
+import importlib.util
+import io
+import json
+import os
+import socket
+import sys
+import tarfile
+import time
+from pathlib import Path
+
+import bench_guard
+import gate_parent
+
+HERE = Path(__file__).resolve().parent
+PASS = "synthetic protocol peer teardown PASS (does NOT close live vendor failure)"
+MISS = "synthetic protocol peer teardown MISS; gate open"
+# Output before the error gives the daemon more journal to sync and read while it
+# finalizes. It stays far below the 8 MiB turn limit.
+FILLER_LINES = 400
+# Beside its disk and image store, for a seat's journals, boot records and logs.
+OTHER_BYTES = 2 << 30
+MARGIN_BYTES = 20 << 30
+AGENT = b"""#!/bin/sh
+pad=$(printf '%01000d' 0)
+while IFS= read -r line; do
+  case $line in
+    *session/prompt*)
+      n=0
+      while [ $n -lt LINES ]; do
+        printf '{"jsonrpc":"2.0","method":"session/update","params":{"pad":"%s"}}\\n' "$pad"
+        n=$((n+1))
+      done
+      printf '{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"synthetic"}}\\n' ;;
+  esac
+done
+""".replace(b"LINES", str(FILLER_LINES).encode())
+PROMPT = '{"jsonrpc":"2.0","id":1,"method":"session/prompt","params":{}}\n'
+
+
+def error_seen(journal, turn):
+    """Whether the journal holds this turn's complete inbound error reply."""
+    for line in journal.split(b"\n")[:-1]:
+        row = json.loads(line)
+        data = row.get("data")
+        if (row.get("turn_id") == turn and row.get("direction") == "in"
+                and isinstance(data, dict) and data.get("id") == 1 and "error" in data):
+            return True
+    return False
+
+
+def judge(scope, status, incident):
+    """"hit", or why this attempt cannot count."""
+    if any(incident.get(k) != v for k, v in scope.items()) or status.get("turn_id") != scope["turn"]:
+        return "miss: another turn"
+    if status.get("status") == "cancelled":
+        return "miss: cancel landed before the provider error"
+    if status.get("status") != "failed" or status.get("reason") != "provider_error":
+        return "miss: not a provider failure"
+    if "teardown" not in status:
+        return "miss: cancel landed after finalization"
+    kinds = [e["kind"] for e in incident.get("events", []) if e["kind"] not in ("start", "frame")]
+    if status["teardown"] != "stopped" or kinds != ["failed", "clean"]:
+        return "miss: stop not confirmed clean for this turn"
+    if incident.get("coverage") != "complete":
+        return "miss: incomplete coverage"
+    return "hit"
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def seat_bytes(profile):
+    """The most one retained seat may hold, assuming no block is shared.
+
+    Its workspace is a disk image of the base's length, so the guest cannot write
+    past that; the image store is counted again in case it is copied per seat.
+    """
+    base, store = Path(profile["base"]), Path(profile["store"])
+    bench_guard.check(base.is_file() and not base.is_symlink()
+                      and store.is_dir() and not store.is_symlink(), "bad base or store")
+    bench_guard.check(file_sha256(base) == profile["baseSHA256"], "base is not the pinned file")
+
+    def unreadable(error):
+        raise error
+
+    stored = sum(os.lstat(os.path.join(folder, name)).st_size
+                 for folder, _, names in os.walk(store, onerror=unreadable) for name in names)
+    return base.stat().st_size + stored + OTHER_BYTES
+
+
+def file_sha256(path):
+    with open(path, "rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest()
+
+
+def room(work, profile, seats):
+    """Refuses unless the disk, as it is now, holds this many more retained seats."""
+    per_seat = seat_bytes(profile)
+    disk = os.statvfs(work)
+    capacity = bench_guard.space(disk.f_blocks * disk.f_frsize, disk.f_bavail * disk.f_frsize,
+                                 0, seats * per_seat, MARGIN_BYTES)
+    bench_guard.check(capacity["fits"], "not enough disk for every retained seat")
+    return per_seat, capacity
+
+
+def other_bytes(work):
+    """What the scratch holds outside the workspace images."""
+    return sum(os.lstat(os.path.join(folder, name)).st_blocks * 512
+               for folder, _, names in os.walk(work) for name in names if name != "workspace.ext4")
+
+
+def within_budget(work, profile, per_seat, seats):
+    """Refuses once this many seats hold more outside their workspaces than was budgeted."""
+    allowed = per_seat - Path(profile["base"]).stat().st_size
+    bench_guard.check(other_bytes(work) <= seats * allowed,
+                      "files outside the workspaces outgrew their budget")
+
+
+def preflight(options, environ=os.environ):
+    """Every gate that must pass before anything is created."""
+    check = bench_guard.check
+    check(environ.get("POMAR_RACE_HOST_LOCK") == "1", "run through tools/teardown-race.sh")
+    check(1 <= options.attempts <= 20, "1 to 20 attempts")
+    work = options.venue.parent
+    gate_parent.validate(str(work))
+    check(not any(work.iterdir()), "scratch must be empty")
+    check(not os.path.lexists(options.venue) and not os.path.lexists(options.out),
+          "VENUE and OUT.json must not exist")
+    record = bench_guard.verify(options.kit, options.source_commit)
+    pin = bench_guard.digest(options.kit / "bench-build.json")
+    check(pin == options.build_record_sha256, "kit is not the reviewed build")
+    profile = json.loads(options.profile.read_text())
+    check(profile.get("allowedHosts") == [], "profile must be offline")
+    per_seat, capacity = room(work, profile, options.attempts)
+    return profile, dict(build_record=record, build_record_sha256=pin,
+                         seat_bytes=per_seat, capacity=capacity)
+
+
+def restarted(venue, log, scope, read):
+    """Reads the turn before and after replacing this run's own daemon."""
+    def observe():
+        status = venue.json("turn", "status", scope["turn"])
+        incident = venue.json(*read)
+        daemon = venue.json("daemon", "status")["pid"]
+        bench_guard.check(daemon == venue.daemon.pid and venue.daemon.poll() is None,
+                          "not this run's daemon")
+        return daemon, status, incident
+
+    first = observe()
+    venue.kill()
+    venue.serve(1, log)
+    second = observe()
+    parity = (first[0] != second[0] and first[1:] == second[1:]
+              and judge(scope, *first[1:]) == judge(scope, *second[1:]) == "hit")
+    return parity, [dict(daemon_sha256=digest(pid), status_sha256=digest(status),
+                         incident_sha256=digest(incident), verdict=judge(scope, status, incident))
+                    for pid, status, incident in (first, second)]
+
+
+def call(root, method, params):
+    """One request on the scratch venue's own socket; a cancel replies once its turn has ended."""
+    with socket.socket(socket.AF_UNIX) as peer:
+        peer.settimeout(120)
+        peer.connect(str(root / "pomar.sock"))
+        peer.sendall(json.dumps({"method": method, "params": params}).encode() + b"\n")
+        reply = b""
+        while b"\n" not in reply:
+            part = peer.recv(65536)
+            if not part:
+                raise RuntimeError(f"{method} not answered")
+            reply += part
+    value = json.loads(reply.split(b"\n")[0])
+    if isinstance(value, dict) and "error" in value:
+        raise RuntimeError(f"{method} refused")
+    return value
+
+
+def owned(venue):
+    """Refuses unless the daemon that answers is the one this run started."""
+    bench_guard.check(venue.daemon.poll() is None
+                      and venue.json("daemon", "status")["pid"] == venue.daemon.pid,
+                      "not this run's daemon")
+
+
+def shut_down(venue, names):
+    """Settles and stops every seat, then the daemon; one failure does not skip the rest."""
+    stopped, daemon_stopped = {}, False
+    if not venue.daemon or venue.daemon.poll() is not None:
+        return stopped, daemon_stopped
+    try:
+        owned(venue)
+    except Exception:
+        venue.kill()
+        return stopped, daemon_stopped
+    for name in names:
+        outcome = []
+        try:
+            for turn in call(venue.root, "turn.list", {"seat": name, "active": True}):
+                call(venue.root, "turn.cancel", {"turn_id": turn["turn_id"]})
+        except Exception as error:
+            outcome.append("cancel " + type(error).__name__)
+        try:
+            venue.run("seat", "stop", name)
+            outcome.append(venue.json("seat", "status", name).get("phase"))
+        except Exception as error:
+            outcome.append("stop " + type(error).__name__)
+        stopped[name] = outcome[0] if len(outcome) == 1 else "; ".join(map(str, outcome))
+    try:
+        venue.run("daemon", "stop")
+        daemon_stopped = venue.daemon.wait(timeout=60) == 0
+    except Exception:
+        venue.kill()
+    return stopped, daemon_stopped
+
+
+def attempt(venue, venue_id, seat, prompt):
+    started = venue.json("turn", "start", seat, "--input", str(prompt))
+    turn, incarnation = started["turn_id"], started["incarnation"]
+    journal = venue.root / "retained" / seat / incarnation / (turn + ".ndjson")
+    until = time.monotonic() + 60
+    seen = b""
+    with open(journal, "rb") as source:
+        while True:
+            more = source.read()
+            seen += more
+            if more and error_seen(seen, turn):
+                break
+            if time.monotonic() >= until:
+                raise RuntimeError("no provider error in the journal")
+            time.sleep(0.0005)
+    call(venue.root, "turn.cancel", {"turn_id": turn})
+    scope = {"venue": venue_id, "seat": seat, "incarnation": incarnation, "turn": turn}
+    status = venue.json("turn", "status", turn)
+    read = ("turn", "incident", turn, "--venue-id", venue_id,
+            "--seat", seat, "--incarnation", incarnation)
+    incident = venue.json(*read)
+    return scope, judge(scope, status, incident), read
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    for name in ("kit", "profile", "venue", "out"):
+        parser.add_argument(name, type=Path)
+    parser.add_argument("--source-commit", required=True)
+    parser.add_argument("--build-record-sha256", required=True)
+    parser.add_argument("--attempts", type=int, default=10)
+    options = parser.parse_args()
+    try:
+        profile, gates = preflight(options)
+    except (Exception, SystemExit) as error:
+        sys.exit(f"refused before allocating: {error}")
+    spec = importlib.util.spec_from_file_location("bench_live", HERE / "bench-live.py")
+    bench = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bench)
+
+    work = options.venue.parent
+    prompt, agent, config, daemon_log = (
+        work / f"{options.venue.name}.{suffix}"
+        for suffix in ("prompt", "agent.tgz", "profile.json", "daemon.log"))
+    os.umask(0o077)
+    # It would outrank POMAR_VENUE and send these commands to another daemon.
+    os.environ.pop("POMAR_SOCKET", None)
+    venue = bench.Venue(options.kit.resolve(), options.venue)
+    attempts, names = [], []
+    report = {"schema": "pomar.teardown-race/v1", "evidence": MISS, "attempts": attempts,
+              "harness_sha256": bench.sha256(__file__), "restart_parity": False,
+              "teardown_ok": False, **gates}
+    hit = False
+    try:
+        with open(prompt, "x") as out:
+            out.write(PROMPT)
+        with tarfile.open(agent, "x:gz") as archive:
+            entry = tarfile.TarInfo("bin/agy")
+            entry.size, entry.mode = len(AGENT), 0o755
+            archive.addfile(entry, io.BytesIO(AGENT))
+        profile.update(codexArchive=str(agent), codexArchiveSHA256=bench.sha256(agent))
+        with open(config, "x") as out:
+            json.dump(profile, out, sort_keys=True)
+        report["kit_sha256"] = {n: bench.sha256(options.kit / n)
+                                for n in ("pomar", "pomar-host", "guestd", "launch")}
+        venue.run("venue", "init", "--rpc-only")
+        with open(daemon_log, "x") as log:
+            for index in range(options.attempts):
+                seat = f"r{index}"
+                # Again each time: the store may have grown and other work may be writing.
+                per_seat = room(work, profile, options.attempts - index)[0]
+                venue.run("seat", "profile", seat, "--config", str(config), "--create-workspace")
+                names.append(seat)
+                if venue.daemon is None:
+                    venue.serve(1, log)
+                owned(venue)
+                venue_id = venue.json("venue", "status")["venue_id"]
+                venue.run("seat", "up", seat, "--mode", "rpc")
+                scope, verdict, read = attempt(venue, venue_id, seat, prompt)
+                attempts.append(dict(scope, verdict=verdict))
+                if verdict == "hit":
+                    report["restart_parity"], report["observations"] = restarted(
+                        venue, log, scope, read)
+                else:
+                    venue.run("seat", "stop", seat)
+                # A hit is checked too: PASS needs every attempt within budget.
+                within_budget(work, profile, per_seat, index + 1)
+                if verdict == "hit":
+                    hit = True
+                    break
+    except Exception as error:
+        report["error"] = type(error).__name__
+    finally:
+        stopped, daemon_stopped, left, reserved = {}, False, None, {}
+        try:
+            stopped, daemon_stopped = shut_down(venue, names)
+            left = bench.processes_left(venue.binary)
+            reserved = venue.json("venue", "status")["reserved"]
+        except Exception as error:
+            report["teardown_error"] = type(error).__name__
+        report["final_seats"] = stopped
+        report["teardown_ok"] = (
+            bool(names) and sorted(stopped) == sorted(names)
+            and set(stopped.values()) == {"stopped"} and daemon_stopped and left == 0
+            and all(reserved.get(k) == 0 for k in ("cpus", "memory")))
+        passed = hit and report["restart_parity"] and report["teardown_ok"] and "error" not in report
+        if passed:
+            report["evidence"] = PASS
+        with open(options.out, "x") as out:
+            json.dump(report, out, indent=1)
+            out.write("\n")
+    print(json.dumps({k: report.get(k) for k in
+                      ("evidence", "restart_parity", "teardown_ok", "error")}))
+    return 0 if passed else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
