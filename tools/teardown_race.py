@@ -1,14 +1,24 @@
 """Tries to land a cancel between a provider error and the turn's finalization.
 
-    python3 -B tools/teardown_race.py KIT PROFILE VENUE OUT.json [--attempts N]
+    bash tools/teardown-race.sh KIT PROFILE VENUE OUT.json --source-commit COMMIT \\
+        --build-record-sha256 HEX [--attempts N]
+
+Run procedure, on ENG-UK, after independent review of these files:
+1. Check out COMMIT clean. Build KIT from it with POMAR_BENCH_BUILD=1 (tools/build-release.sh).
+2. The reviewer, not the runner, supplies HEX: the SHA-256 of KIT/bench-build.json.
+3. Make an empty 0700 directory under /Users/Shared/zeo/tmp. VENUE is a new name inside it.
+4. PROFILE is an approved offline profile. Run the wrapper with absolute paths.
+Nothing is created unless the scratch, kit pin, profile and capacity checks all pass.
+The host lock is taken by the wrapper; this script cannot verify it independently.
 
 The provider is a synthetic offline shell script, so a PASS covers the daemon's
 bound-failure and teardown path and says nothing about a real vendor failure.
 VENUE must not exist; each attempt takes a new seat there. A cancel that misses
-the window is recorded as a miss, and only a hit that reads the same after a
-daemon restart passes.
+the window is recorded as a miss, and only a hit whose turn status and incident
+read the same from a replaced daemon passes. This is not qualify.py evidence.
 """
 import argparse
+import hashlib
 import importlib.util
 import io
 import json
@@ -19,12 +29,18 @@ import tarfile
 import time
 from pathlib import Path
 
+import bench_guard
+import gate_parent
+
 HERE = Path(__file__).resolve().parent
 PASS = "synthetic protocol peer teardown PASS (does NOT close live vendor failure)"
 MISS = "synthetic protocol peer teardown MISS; gate open"
 # Output before the error gives the daemon more journal to sync and read while it
 # finalizes. It stays far below the 8 MiB turn limit.
 FILLER_LINES = 400
+# A stopped seat keeps its disk, so every attempt is budgeted before the first.
+SEAT_BYTES = 16 << 30
+MARGIN_BYTES = 20 << 30
 AGENT = b"""#!/bin/sh
 pad=$(printf '%01000d' 0)
 while IFS= read -r line; do
@@ -71,6 +87,53 @@ def judge(scope, status, incident):
     return "hit"
 
 
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def preflight(options, environ=os.environ):
+    """Every gate that must pass before anything is created."""
+    check = bench_guard.check
+    check(environ.get("POMAR_RACE_HOST_LOCK") == "1", "run through tools/teardown-race.sh")
+    check(1 <= options.attempts <= 20, "1 to 20 attempts")
+    work = options.venue.parent
+    gate_parent.validate(str(work))
+    check(not any(work.iterdir()), "scratch must be empty")
+    check(not os.path.lexists(options.venue) and not os.path.lexists(options.out),
+          "VENUE and OUT.json must not exist")
+    record = bench_guard.verify(options.kit, options.source_commit)
+    pin = bench_guard.digest(options.kit / "bench-build.json")
+    check(pin == options.build_record_sha256, "kit is not the reviewed build")
+    profile = json.loads(options.profile.read_text())
+    check(profile.get("allowedHosts") == [], "profile must be offline")
+    disk = os.statvfs(work)
+    capacity = bench_guard.space(disk.f_blocks * disk.f_frsize, disk.f_bavail * disk.f_frsize,
+                                 0, options.attempts * SEAT_BYTES, MARGIN_BYTES)
+    check(capacity["fits"], "not enough disk for every retained seat")
+    return profile, dict(build_record=record, build_record_sha256=pin, capacity=capacity)
+
+
+def restarted(venue, log, scope, read):
+    """Reads the turn before and after replacing this run's own daemon."""
+    def observe():
+        status = venue.json("turn", "status", scope["turn"])
+        incident = venue.json(*read)
+        daemon = venue.json("daemon", "status")["pid"]
+        bench_guard.check(daemon == venue.daemon.pid and venue.daemon.poll() is None,
+                          "not this run's daemon")
+        return daemon, status, incident
+
+    first = observe()
+    venue.kill()
+    venue.serve(1, log)
+    second = observe()
+    parity = (first[0] != second[0] and first[1:] == second[1:]
+              and judge(scope, *first[1:]) == judge(scope, *second[1:]) == "hit")
+    return parity, [dict(daemon_sha256=digest(pid), status_sha256=digest(status),
+                         incident_sha256=digest(incident), verdict=judge(scope, status, incident))
+                    for pid, status, incident in (first, second)]
+
+
 def send_cancel(root, turn):
     """Sends turn.cancel on an open socket; the reply comes once the turn has ended."""
     with socket.socket(socket.AF_UNIX) as peer:
@@ -106,7 +169,7 @@ def attempt(venue, venue_id, seat, prompt):
     read = ("turn", "incident", turn, "--venue-id", venue_id,
             "--seat", seat, "--incarnation", incarnation)
     incident = venue.json(*read)
-    return scope, judge(scope, status, incident), read, incident
+    return scope, judge(scope, status, incident), read
 
 
 def main():
@@ -114,12 +177,14 @@ def main():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     for name in ("kit", "profile", "venue", "out"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--source-commit", required=True)
+    parser.add_argument("--build-record-sha256", required=True)
     parser.add_argument("--attempts", type=int, default=10)
     options = parser.parse_args()
-    if not 1 <= options.attempts <= 50:
-        parser.error("1 to 50 attempts")
-    if options.venue.exists() or options.out.exists():
-        parser.error("VENUE and OUT.json must not exist")
+    try:
+        profile, gates = preflight(options)
+    except (Exception, SystemExit) as error:
+        sys.exit(f"refused before allocating: {error}")
     spec = importlib.util.spec_from_file_location("bench_live", HERE / "bench-live.py")
     bench = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(bench)
@@ -133,7 +198,7 @@ def main():
     attempts, names = [], []
     report = {"schema": "pomar.teardown-race/v1", "evidence": MISS, "attempts": attempts,
               "harness_sha256": bench.sha256(__file__), "restart_parity": False,
-              "teardown_ok": False}
+              "teardown_ok": False, **gates}
     hit = False
     try:
         with open(prompt, "x") as out:
@@ -142,9 +207,6 @@ def main():
             entry = tarfile.TarInfo("bin/agy")
             entry.size, entry.mode = len(AGENT), 0o755
             archive.addfile(entry, io.BytesIO(AGENT))
-        profile = json.loads(options.profile.read_text())
-        if profile.get("allowedHosts"):
-            raise ValueError("profile must be offline")
         profile.update(codexArchive=str(agent), codexArchiveSHA256=bench.sha256(agent))
         with open(config, "x") as out:
             json.dump(profile, out, sort_keys=True)
@@ -160,12 +222,11 @@ def main():
                     venue.serve(1, log)
                 venue_id = venue.json("venue", "status")["venue_id"]
                 venue.run("seat", "up", seat, "--mode", "rpc")
-                scope, verdict, read, incident = attempt(venue, venue_id, seat, prompt)
+                scope, verdict, read = attempt(venue, venue_id, seat, prompt)
                 attempts.append(dict(scope, verdict=verdict))
                 if verdict == "hit":
-                    venue.kill()
-                    venue.serve(1, log)
-                    report["restart_parity"] = venue.json(*read) == incident
+                    report["restart_parity"], report["observations"] = restarted(
+                        venue, log, scope, read)
                     hit = True
                     break
                 venue.run("seat", "stop", seat)

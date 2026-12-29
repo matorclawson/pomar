@@ -1,7 +1,12 @@
 """Checks what tools/teardown_race.py counts as a hit, and its synthetic agent, without a VM."""
 import json
+import os
 import subprocess
+import tempfile
 import unittest
+from argparse import Namespace
+from pathlib import Path
+from unittest.mock import Mock, patch
 
 import teardown_race as race
 
@@ -29,6 +34,74 @@ class Judge(unittest.TestCase):
                      dict(coverage="incomplete"), dict(seat="r1")):
             with self.subTest(case=case):
                 self.assertTrue(observed(**case).startswith("miss: "))
+
+
+class Preflight(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name).resolve()
+        work, kit = root / "work", root / "kit"
+        work.mkdir(mode=0o700)
+        kit.mkdir()
+        (kit / "bench-build.json").write_bytes(b"record")
+        (root / "profile.json").write_text('{"allowedHosts": []}')
+        self.options = Namespace(
+            kit=kit, profile=root / "profile.json", venue=work / "v", out=root / "out.json",
+            attempts=10, source_commit="c" * 40,
+            build_record_sha256=race.bench_guard.digest(kit / "bench-build.json"))
+        self.disk = Mock(f_blocks=1 << 40, f_bavail=1 << 39, f_frsize=1)
+
+    def preflight(self, locked="1"):
+        # The scratch and build checks have their own tests; here they only pass.
+        with patch.object(race.gate_parent, "validate"), \
+                patch.object(race.bench_guard, "verify", return_value={}), \
+                patch.object(os, "statvfs", return_value=self.disk):
+            return race.preflight(self.options, {"POMAR_RACE_HOST_LOCK": locked})
+
+    def refused(self, why, **kw):
+        with self.assertRaisesRegex(ValueError, why):
+            self.preflight(**kw)
+
+    def test_passes(self):
+        self.assertTrue(self.preflight()[1]["capacity"]["fits"])
+
+    def test_needs_the_wrapper(self):
+        self.refused("teardown-race.sh", locked="")
+
+    def test_budgets_every_retained_seat(self):
+        floor = (1 << 40) * 15 // 100 + 1
+        self.disk.f_bavail = floor + race.MARGIN_BYTES + 9 * race.SEAT_BYTES
+        self.refused("retained seat")
+
+    def test_refuses_an_unreviewed_kit_an_online_profile_and_used_scratch(self):
+        pin = self.options.build_record_sha256
+        self.options.build_record_sha256 = "0" * 64
+        self.refused("reviewed build")
+        self.options.build_record_sha256 = pin
+        self.options.profile.write_text('{"allowedHosts": ["example.com"]}')
+        self.refused("offline")
+        self.options.venue.mkdir()
+        self.refused("empty")
+
+
+class Restart(unittest.TestCase):
+    def restart(self, pids=(7, 8), second="stopped"):
+        venue = Mock()
+        venue.daemon.pid = pids[0]
+        venue.daemon.poll.return_value = None
+        venue.serve.side_effect = lambda *_: setattr(venue.daemon, "pid", pids[1])
+        row = dict(turn_id="t-1", status="failed", reason="provider_error", teardown="stopped")
+        incident = dict(SCOPE, coverage="complete",
+                        events=[{"kind": k} for k in ("start", "failed", "clean")])
+        venue.json.side_effect = [row, incident, dict(pid=pids[0]),
+                                  dict(row, teardown=second), incident, dict(pid=pids[1])]
+        return race.restarted(venue, None, SCOPE, ("read",))[0]
+
+    def test_needs_a_new_daemon_and_the_same_status_and_incident(self):
+        self.assertTrue(self.restart())
+        self.assertFalse(self.restart(pids=(7, 7)))
+        self.assertFalse(self.restart(second="uncertain"))
 
 
 class Journal(unittest.TestCase):
