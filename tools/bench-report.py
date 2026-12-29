@@ -80,6 +80,10 @@ def main():
         final = run["checks"].get("final_seat_phase", {})
         if set(final) != expected_seats or set(final.values()) != {"stopped"}:
             sys.exit("a run does not show every seat stopped at the end")
+        checks = run["checks"]
+        if (checks.get("daemon_stopped_when_asked") is not True or checks.get("kit_processes_left") != 0
+                or checks.get("venue_reserved") != {"cpus": 0, "memory": 0, "disk": 0}):
+            sys.exit("a run does not show a clean end: daemon, processes or reservations")
     for key in ("kit_sha256", "inputs", "host", "guest", "seats", "harness_sha256", "version",
                 "source_commit_declared"):
         if sealed[key] != full[key]:
@@ -126,6 +130,7 @@ def main():
         "daemon_restart": "from starting a new daemon until `daemon status` answers; killing and reaping the old one is not timed; one seat's machine is running",
         "first_boot": "`seat up` of a new seat; one sample per run",
         "incident_unchanged_after_daemon_kill": "for each kill a new finished turn's incident is read before and after",
+        "end_of_run": "every seat stopped, the daemon stopped when asked, no kit process left, no venue reservation; Apple's virtualization helpers are not checked",
     }
     limitations = [
         f"no more than {seats} seats at once, and no sustained load",
@@ -192,7 +197,9 @@ The daemon was killed and restarted {tried} times, each time after a new turn ha
 finished. That turn's `turn.incident` answer was unchanged {survived} of {tried} times.
 This does not cover a daemon killed while a turn is running, or host power loss.
 
-Every seat ended the runs in phase: {', '.join(phases_final)}.
+Every seat ended the runs in phase: {', '.join(phases_final)}. Each run's daemon stopped when asked, no
+process of the kit was left and the venue held no reservation. Apple's virtualization
+helper processes were not checked.
 
 ## Not measured
 

@@ -10,8 +10,13 @@ KIT is a verified local kit directory, PROFILE an offline profile written by
 tools/prepare-offline-profile.sh, VENUE a new short absolute path and OUT.json a
 new file. SHA is the commit KIT was built from: a kit does not say, so it is
 recorded as declared and not checked. Run on an otherwise idle machine where
-possible; the load average is recorded with every sample either way. OUT.json is
-written for a failed run too.
+possible; the load average is recorded with every sample either way. Once the
+arguments are accepted, OUT.json is written for a failed run too.
+
+teardown_ok means every seat stopped, the daemon stopped when asked, no process
+of the kit was left and the venue held no CPU, memory or disk reservation.
+Apple's virtualization helper processes are not checked. Run one at a time per
+kit: another run's processes would count as left over.
 """
 import argparse
 import hashlib
@@ -107,6 +112,17 @@ def boot_record(venue, seat):
     return {"verification": mode, **{k: round(record[k] / 1e6, 1) for k in phases}}
 
 
+def processes_left(binary):
+    """Processes still running from the kit, after giving them time to exit."""
+    kit = os.path.dirname(binary) + os.sep
+    until = time.monotonic() + 30
+    while True:
+        running = sum(line.startswith(kit) for line in command("ps", "-axo", "command=").splitlines())
+        if not running or time.monotonic() >= until:
+            return running
+        time.sleep(0.5)
+
+
 def together(actions):
     errors = []
 
@@ -159,17 +175,6 @@ def main():
         if os.path.lexists(path):
             parser.error(f"{path} exists; give a VENUE name that has not been used")
     os.umask(0o077)
-    with open(prompt, "x") as out:
-        out.write(PROMPT)
-    with tarfile.open(agent, "x:gz") as archive:
-        entry = tarfile.TarInfo("bin/agy")
-        entry.size, entry.mode = len(AGENT), 0o755
-        archive.addfile(entry, io.BytesIO(AGENT))
-    profile = json.loads(options.profile.read_text())
-    profile.update(codexArchive=str(agent), codexArchiveSHA256=sha256(agent))
-    with open(config, "x") as out:
-        json.dump(profile, out, sort_keys=True)
-
     venue = Venue(options.kit.resolve(), options.venue)
     names = [f"b{i}" for i in range(options.seats)]
     samples, checks = {}, {}
@@ -183,8 +188,20 @@ def main():
         "measured": False,
         "teardown_ok": False,
     }
-    log = open(daemon_log, "x")
+    log = None
     try:
+        with open(prompt, "x") as out:
+            out.write(PROMPT)
+        with tarfile.open(agent, "x:gz") as archive:
+            entry = tarfile.TarInfo("bin/agy")
+            entry.size, entry.mode = len(AGENT), 0o755
+            archive.addfile(entry, io.BytesIO(AGENT))
+        profile = json.loads(options.profile.read_text())
+        profile.update(codexArchive=str(agent), codexArchiveSHA256=sha256(agent))
+        with open(config, "x") as out:
+            json.dump(profile, out, sort_keys=True)
+
+        log = open(daemon_log, "x")
         report.update(
             version=command(venue.binary, "version"),
             harness_sha256=sha256(__file__),
@@ -247,7 +264,7 @@ def main():
     except Exception as error:
         report["error"] = str(error)[:600]
     finally:
-        stopped = {}
+        stopped, daemon_stopped = {}, False
         if venue.daemon and venue.daemon.poll() is None:
             for name in names:
                 try:
@@ -257,11 +274,20 @@ def main():
                     stopped[name] = f"error: {str(error)[:200]}"
             try:
                 venue.run("daemon", "stop")
-                venue.daemon.wait(timeout=60)
+                daemon_stopped = venue.daemon.wait(timeout=60) == 0
             except Exception:
                 venue.kill()
         checks["final_seat_phase"] = stopped
-        report["teardown_ok"] = sorted(stopped) == sorted(names) and set(stopped.values()) == {"stopped"}
+        checks["daemon_stopped_when_asked"] = daemon_stopped
+        try:
+            checks["kit_processes_left"] = processes_left(venue.binary)
+            checks["venue_reserved"] = venue.json("venue", "status")["reserved"]
+        except Exception as error:
+            checks["teardown_check_error"] = str(error)[:200]
+        report["teardown_ok"] = (
+            sorted(stopped) == sorted(names) and set(stopped.values()) == {"stopped"}
+            and daemon_stopped and checks.get("kit_processes_left") == 0
+            and checks.get("venue_reserved") == {"cpus": 0, "memory": 0, "disk": 0})
         report["ended_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         with open(options.out, "x") as out:
             json.dump(report, out, indent=1)
