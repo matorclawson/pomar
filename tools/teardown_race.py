@@ -134,6 +134,13 @@ def other_bytes(work):
                for folder, _, names in os.walk(work) for name in names if name != "workspace.ext4")
 
 
+def within_budget(work, profile, per_seat, seats):
+    """Refuses once this many seats hold more outside their workspaces than was budgeted."""
+    allowed = per_seat - Path(profile["base"]).stat().st_size
+    bench_guard.check(other_bytes(work) <= seats * allowed,
+                      "files outside the workspaces outgrew their budget")
+
+
 def preflight(options, environ=os.environ):
     """Every gate that must pass before anything is created."""
     check = bench_guard.check
@@ -258,7 +265,7 @@ def main():
             for index in range(options.attempts):
                 seat = f"r{index}"
                 # Again each time: the store may have grown and other work may be writing.
-                room(work, profile, options.attempts - index)
+                per_seat = room(work, profile, options.attempts - index)[0]
                 venue.run("seat", "profile", seat, "--config", str(config), "--create-workspace")
                 names.append(seat)
                 if venue.daemon is None:
@@ -270,11 +277,13 @@ def main():
                 if verdict == "hit":
                     report["restart_parity"], report["observations"] = restarted(
                         venue, log, scope, read)
+                else:
+                    venue.run("seat", "stop", seat)
+                # A hit is checked too: PASS needs every attempt within budget.
+                within_budget(work, profile, per_seat, index + 1)
+                if verdict == "hit":
                     hit = True
                     break
-                venue.run("seat", "stop", seat)
-                bench_guard.check(other_bytes(work) <= (index + 1) * OTHER_BYTES,
-                                  "files outside the workspaces outgrew their allowance")
     except Exception as error:
         report["error"] = type(error).__name__
     finally:

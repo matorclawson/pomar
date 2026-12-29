@@ -104,6 +104,15 @@ class Preflight(unittest.TestCase):
         (work / "daemon.log").write_bytes(b"l" * 8192)
         self.assertGreaterEqual(race.other_bytes(work), 8192)
 
+    def test_holds_the_run_to_its_budget_outside_the_workspaces(self):
+        work = self.options.venue.parent
+        base = Path(self.profile["base"]).stat().st_size
+        (work / "daemon.log").write_bytes(b"l" * 8192)
+        used = race.other_bytes(work)
+        race.within_budget(work, self.profile, base + used, 1)
+        with self.assertRaisesRegex(ValueError, "outgrew"):
+            race.within_budget(work, self.profile, base + used - 1, 1)
+
     def test_refuses_a_base_that_is_not_pinned(self):
         Path(self.profile["base"]).write_bytes(b"other")
         self.refused("pinned file")
