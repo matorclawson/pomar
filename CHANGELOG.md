@@ -21,7 +21,7 @@
 - `events.subscribe` events carry the `pomar.events/v1` envelope (`schema`, `venue`, `generation`, `at_ms`), and add `harness.busy`, `harness.idle`, `harness.state_unknown` and `daemon.restarted`. Every subscriber receives the new kinds, and the 256 retained events now cover about half as many turns.
 - Measured real-VM benchmarks in BENCHMARKS.md, with the harness that produces them (`tools/bench-live.py`).
 - The daemon method `turn.incidents` lists the turns whose incident records are retained, in pages.
-- `pomar acp-bridge` translates ACP for Codex seats; one live turn without tools has passed, and tool calls are not yet qualified live.
+- `pomar acp-bridge` translates ACP for Codex seats; one live turn whose prompt asked for no tools has passed, and tool calls are not yet qualified live.
 - A turn that loses its connection while its machine becomes uncertain records an `unconfirmed` stop.
 - MCP tool `pomar_turn_incident`.
 - `turn.incident` reports a `clean` stop when the host's receipt names the turn's own stop request.
