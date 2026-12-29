@@ -60,6 +60,16 @@ struct State {
     blocked: BTreeMap<String, String>,
     incidents: retention::Store,
 }
+/// A turn's open requests, held by its worker: ids are payload. Bounded in
+/// number, and each id to a digest.
+#[derive(Default)]
+struct Asked {
+    ids: Vec<(u64, [u8; 32])>,
+    overflowed: bool,
+}
+fn digest(id: &Value) -> [u8; 32] {
+    Sha256::digest(id.to_string()).into()
+}
 struct Hub {
     #[cfg(test)]
     test_rpc: Mutex<Option<UnixStream>>,
@@ -309,9 +319,8 @@ impl Hub {
         }
         Ok(d.join(format!("{id}.ndjson")))
     }
-    /// Records a request or a reply while its turn runs. `ids` maps frames to
-    /// the peer's ids; ids are payload and stay with the worker.
-    fn prompted(&self, turn: &str, ids: &mut Vec<(u64, Value)>, prompt: wire::Prompt) -> Result {
+    /// Records a request or a reply while its turn runs.
+    fn prompted(&self, turn: &str, asked: &mut Asked, prompt: wire::Prompt) -> Result {
         let mut s = self.state.lock().unwrap();
         let turn = json!(turn);
         let Some(i) = s.turns.iter().position(|t| t["turn_id"] == turn) else {
@@ -321,32 +330,36 @@ impl Hub {
         let mut announce = vec![];
         match prompt {
             wire::Prompt::Asked(frame, id) => {
-                // Kept even when unannounced, so a reused id is still seen.
-                ids.push((frame, id));
-                if open.len() >= PROMPTS {
+                if asked.ids.len() >= PROMPTS {
+                    // An untracked request may share a tracked one's id.
+                    asked.overflowed = true;
                     return Ok(());
                 }
+                asked.ids.push((frame, digest(&id)));
                 open.push(json!({"frame":frame,"writing":false}));
                 announce.push(("harness.prompt_waiting", json!(frame)));
             }
             wire::Prompt::Writing(answers) => {
-                for (frame, _) in ids.iter().filter(|(_, id)| answers.contains(id)) {
+                let answers: Vec<_> = answers.iter().map(digest).collect();
+                for (frame, _) in asked.ids.iter().filter(|(_, id)| answers.contains(id)) {
                     for p in open.iter_mut().filter(|p| p["frame"] == *frame) {
                         p["writing"] = json!(true);
                     }
                 }
             }
             wire::Prompt::Written(answers) => {
+                let answers: Vec<_> = answers.iter().map(digest).collect();
                 // A reply to an id that several open requests share cannot
                 // say which it answered: they stay open, and close unknown.
-                let shared: Vec<Value> = ids
+                let ids = &asked.ids;
+                let shared: Vec<_> = ids
                     .iter()
                     .enumerate()
                     .filter(|(i, (_, id))| ids[..*i].iter().any(|(_, other)| other == id))
-                    .map(|(_, (_, id))| id.clone())
+                    .map(|(_, (_, id))| *id)
                     .collect();
-                ids.retain(|(frame, id)| {
-                    let done = answers.contains(id) && !shared.contains(id);
+                asked.ids.retain(|(frame, id)| {
+                    let done = !asked.overflowed && answers.contains(id) && !shared.contains(id);
                     if done {
                         open.retain(|p| p["frame"] != *frame);
                         announce.push(("harness.prompt_reply_written", json!(frame)));
@@ -753,10 +766,10 @@ impl Hub {
                 let start = Instant::now();
                 let mut log = wire::Journal::new(&turn, &mut journal);
                 log.heard = heard;
-                let mut ids = vec![];
+                let mut asked = Asked::default();
                 let (teller, told) = (hub.clone(), turn.clone());
                 log.prompts = Some(Box::new(move |prompt| {
-                    teller.prompted(&told, &mut ids, prompt)
+                    teller.prompted(&told, &mut asked, prompt)
                 }));
                 let outcome = (|| {
                     let sock = persistent::rpc_socket(&name, &inc)

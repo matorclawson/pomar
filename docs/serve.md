@@ -257,7 +257,9 @@ never in an event. `harness.prompt_reply_written` follows a reply that was
 written to the harness and journaled, which is not proof the provider accepted
 it. A turn that ends with a request open emits `harness.prompt_closed`, with
 `unknown` true where a reply may have been written. Each snapshot turn lists
-its open `prompts` (`frame`, `writing`). At most 32 are tracked per turn. A
+its open `prompts` (`frame`, `writing`). At most 32 open requests are tracked
+per turn; after one more, the turn reports no further reply as written, and
+what is open closes with the turn. A
 reply to an id that several open requests share reports none of them answered:
 they close with `unknown` true.
 

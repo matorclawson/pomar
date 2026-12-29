@@ -648,6 +648,29 @@ fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
         .collect();
     let unknown = (json!("harness.prompt_closed"), json!(true));
     assert_eq!(seen[2..], [unknown.clone(), unknown], "{seen:?}");
+    // Past the limit a request is not tracked, and since it may share an id,
+    // no later reply is reported as an answer.
+    let one = hub(h.home.clone());
+    let (query, mut peer) = admitted_with(&one, json!({"id":1,"method":"session/prompt"}))?;
+    for n in 0..PROMPTS + 8 {
+        write_line(peer.get_mut(), &json!({"id":n,"method":"session/request_permission"}))?;
+    }
+    // Replying once every request is in the journal.
+    let mut frames = request(&one, "turn.subscribe", query.clone())?;
+    for _ in 0..PROMPTS + 9 {
+        next(&mut frames)?;
+    }
+    let reply = json!({"turn_id":query["turn_id"],"payload":{"id":0,"result":{}}});
+    call(&one, "turn.reply", reply)?;
+    {
+        let s = one.state.lock().unwrap();
+        let turn = s.find(query["turn_id"].as_str().unwrap())?;
+        assert_eq!(turn["prompts"].as_array().map(Vec::len), Some(PROMPTS));
+        assert!(!s.events.iter()
+            .any(|e| e["turn_id"] == query["turn_id"] && e["event"] == "harness.prompt_reply_written"));
+    }
+    peer.get_mut().write_all(b"{\"id\":1,\"result\":{\"stopReason\":\"end_turn\"}}\n")?;
+    call(&one, "turn.wait", query)?;
     // A reply is recorded as pending before it is written; one that cannot be
     // recorded is refused, and never reaches the harness.
     let one = hub(h.home.clone());
