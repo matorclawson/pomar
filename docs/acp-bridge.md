@@ -17,8 +17,8 @@ are refused, as is any approval that does not name the turn in progress. One
 bridge offers one session, and a new bridge starts a new thread,
 so it does not continue an earlier conversation. Prompts accept text and
 resource links. The frame shapes follow the schema of codex-cli 0.167.1. One live
-guest turn with no tool use passed on 2026-12-29; tool calls and approval
-requests have not been qualified live.
+guest turn, whose prompt asked for no tools, passed on 2026-12-29; tool calls
+and approval requests have not been qualified live.
 
 ## Claude seats
 
@@ -30,9 +30,9 @@ and other methods are refused. A turn that hits Claude's turn limit is an
 error, not a stop reason. An answer to a permission request that arrives after
 its turn ended is ignored. A new bridge on a running seat continues the
 same guest conversation. Prompts accept text and resource links. The frame
-shapes come from a host build of claude 2.1.357. One live guest turn with no tool
-use passed on 2026-12-29; tool calls and permission requests have not been
-qualified live.
+shapes come from a host build of claude 2.1.357. One live guest turn, whose prompt
+asked for no tools, passed on 2026-12-29; tool calls and permission requests
+have not been qualified live.
 
 ## Prepare a fresh pilot
 
