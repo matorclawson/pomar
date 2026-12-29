@@ -147,6 +147,44 @@ class Restart(unittest.TestCase):
         self.assertFalse(self.restart(second="uncertain"))
 
 
+class ShutDown(unittest.TestCase):
+    def venue(self, answering=7):
+        venue = Mock(root=Path("/scratch"))
+        venue.daemon.pid = 7
+        venue.daemon.poll.return_value = None
+        venue.daemon.wait.return_value = 0
+        venue.json.side_effect = lambda *a: (dict(pid=answering) if a[0] == "daemon"
+                                             else dict(phase="stopped"))
+        return venue
+
+    def test_settles_a_busy_seat_and_goes_on_past_a_failed_one(self):
+        venue, did = self.venue(), []
+
+        def call(_, method, params):
+            did.append((method, params.get("seat") or params.get("turn_id")))
+            return [dict(turn_id="t-busy")] if params.get("seat") == "r0" else []
+
+        def run(*args):
+            did.append((" ".join(args[:2]), args[-1]))
+            if args == ("seat", "stop", "r0"):
+                raise RuntimeError("ERR_SEAT_BUSY")
+
+        venue.run.side_effect = run
+        with patch.object(race, "call", side_effect=call):
+            stopped, daemon_stopped = race.shut_down(venue, ["r0", "r1"])
+        self.assertEqual(stopped, {"r0": "stop RuntimeError", "r1": "stopped"})
+        self.assertTrue(daemon_stopped)
+        self.assertLess(did.index(("turn.cancel", "t-busy")), did.index(("seat stop", "r0")))
+
+    def test_commands_no_daemon_but_its_own(self):
+        venue = self.venue(answering=8)
+        with patch.object(race, "call") as call:
+            self.assertEqual(race.shut_down(venue, ["r0"]), ({}, False))
+        call.assert_not_called()
+        venue.run.assert_not_called()
+        venue.kill.assert_called_once()
+
+
 class Journal(unittest.TestCase):
     def test_only_a_whole_inbound_error_reply_of_this_turn_counts(self):
         def row(turn="t-1", direction="in", **data):

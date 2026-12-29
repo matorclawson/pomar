@@ -182,18 +182,60 @@ def restarted(venue, log, scope, read):
                     for pid, status, incident in (first, second)]
 
 
-def send_cancel(root, turn):
-    """Sends turn.cancel on an open socket; the reply comes once the turn has ended."""
+def call(root, method, params):
+    """One request on the scratch venue's own socket; a cancel replies once its turn has ended."""
     with socket.socket(socket.AF_UNIX) as peer:
         peer.settimeout(120)
         peer.connect(str(root / "pomar.sock"))
-        peer.sendall(json.dumps({"method": "turn.cancel", "params": {"turn_id": turn}}).encode() + b"\n")
+        peer.sendall(json.dumps({"method": method, "params": params}).encode() + b"\n")
         reply = b""
         while b"\n" not in reply:
             part = peer.recv(65536)
             if not part:
-                raise RuntimeError("cancel not answered")
+                raise RuntimeError(f"{method} not answered")
             reply += part
+    value = json.loads(reply.split(b"\n")[0])
+    if isinstance(value, dict) and "error" in value:
+        raise RuntimeError(f"{method} refused")
+    return value
+
+
+def owned(venue):
+    """Refuses unless the daemon that answers is the one this run started."""
+    bench_guard.check(venue.daemon.poll() is None
+                      and venue.json("daemon", "status")["pid"] == venue.daemon.pid,
+                      "not this run's daemon")
+
+
+def shut_down(venue, names):
+    """Settles and stops every seat, then the daemon; one failure does not skip the rest."""
+    stopped, daemon_stopped = {}, False
+    if not venue.daemon or venue.daemon.poll() is not None:
+        return stopped, daemon_stopped
+    try:
+        owned(venue)
+    except Exception:
+        venue.kill()
+        return stopped, daemon_stopped
+    for name in names:
+        outcome = []
+        try:
+            for turn in call(venue.root, "turn.list", {"seat": name, "active": True}):
+                call(venue.root, "turn.cancel", {"turn_id": turn["turn_id"]})
+        except Exception as error:
+            outcome.append("cancel " + type(error).__name__)
+        try:
+            venue.run("seat", "stop", name)
+            outcome.append(venue.json("seat", "status", name).get("phase"))
+        except Exception as error:
+            outcome.append("stop " + type(error).__name__)
+        stopped[name] = outcome[0] if len(outcome) == 1 else "; ".join(map(str, outcome))
+    try:
+        venue.run("daemon", "stop")
+        daemon_stopped = venue.daemon.wait(timeout=60) == 0
+    except Exception:
+        venue.kill()
+    return stopped, daemon_stopped
 
 
 def attempt(venue, venue_id, seat, prompt):
@@ -211,7 +253,7 @@ def attempt(venue, venue_id, seat, prompt):
             if time.monotonic() >= until:
                 raise RuntimeError("no provider error in the journal")
             time.sleep(0.0005)
-    send_cancel(venue.root, turn)
+    call(venue.root, "turn.cancel", {"turn_id": turn})
     scope = {"venue": venue_id, "seat": seat, "incarnation": incarnation, "turn": turn}
     status = venue.json("turn", "status", turn)
     read = ("turn", "incident", turn, "--venue-id", venue_id,
@@ -242,6 +284,8 @@ def main():
         work / f"{options.venue.name}.{suffix}"
         for suffix in ("prompt", "agent.tgz", "profile.json", "daemon.log"))
     os.umask(0o077)
+    # It would outrank POMAR_VENUE and send these commands to another daemon.
+    os.environ.pop("POMAR_SOCKET", None)
     venue = bench.Venue(options.kit.resolve(), options.venue)
     attempts, names = [], []
     report = {"schema": "pomar.teardown-race/v1", "evidence": MISS, "attempts": attempts,
@@ -270,6 +314,7 @@ def main():
                 names.append(seat)
                 if venue.daemon is None:
                     venue.serve(1, log)
+                owned(venue)
                 venue_id = venue.json("venue", "status")["venue_id"]
                 venue.run("seat", "up", seat, "--mode", "rpc")
                 scope, verdict, read = attempt(venue, venue_id, seat, prompt)
@@ -289,18 +334,12 @@ def main():
     finally:
         stopped, daemon_stopped, left, reserved = {}, False, None, {}
         try:
-            if venue.daemon and venue.daemon.poll() is None:
-                for name in names:
-                    venue.run("seat", "stop", name)
-                    stopped[name] = venue.json("seat", "status", name).get("phase")
-                venue.run("daemon", "stop")
-                daemon_stopped = venue.daemon.wait(timeout=60) == 0
+            stopped, daemon_stopped = shut_down(venue, names)
             left = bench.processes_left(venue.binary)
             reserved = venue.json("venue", "status")["reserved"]
         except Exception as error:
             report["teardown_error"] = type(error).__name__
-            if venue.daemon and venue.daemon.poll() is None:
-                venue.kill()
+        report["final_seats"] = stopped
         report["teardown_ok"] = (
             bool(names) and sorted(stopped) == sorted(names)
             and set(stopped.values()) == {"stopped"} and daemon_stopped and left == 0
