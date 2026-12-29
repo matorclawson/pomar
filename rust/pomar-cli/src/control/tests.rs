@@ -630,6 +630,58 @@ fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
         assert_eq!(closed.map(|c| c.1.clone()), (!answer).then(|| json!(false)), "{kinds:?}");
         one.stopping.store(true, Ordering::Release);
     }
+    // A reply counts when its own frame is out, so a harness that reuses its
+    // id while the batch is still going has a new request. One that a later
+    // frame of the batch names may already be answered.
+    for again in [false, true] {
+        let one = hub(h.home.clone());
+        let (query, mut peer) = admitted_with(&one, json!({"id":1,"method":"session/prompt"}))?;
+        let ask = json!({"id":"re","method":"session/request_permission"});
+        write_line(peer.get_mut(), &ask)?;
+        let open = || -> Result<Value> {
+            let s = one.state.lock().unwrap();
+            Ok(s.find(query["turn_id"].as_str().unwrap())?["prompts"].clone())
+        };
+        while open()?.as_array().is_none_or(Vec::is_empty) {
+            thread::sleep(Duration::from_millis(10));
+        }
+        let first = open()?[0]["frame"].clone();
+        // Too large for the socket buffer: the batch waits for the peer.
+        let mut frames = vec![
+            json!({"id":"re","result":{}}),
+            json!({"method":"note","params":"x".repeat(200 * 1024)}),
+        ];
+        if again {
+            frames.push(json!({"id":"re","result":{}}));
+        }
+        let mut reply = request(&one, "turn.reply", json!({"turn_id":query["turn_id"],"payload":frames}))?;
+        assert_eq!(next(&mut peer)?, frames[0]);
+        write_line(peer.get_mut(), &ask)?;
+        let since = Instant::now();
+        while open()?[0]["frame"] == first || open()?[0]["writing"] != again {
+            assert!(since.elapsed() < HANG, "{}", open()?);
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(open()?.as_array().map(Vec::len), Some(1));
+        for frame in &frames[1..] {
+            assert_eq!(next(&mut peer)?, *frame);
+        }
+        next(&mut reply)?;
+        assert_eq!(open()?.as_array().map(Vec::len), Some(usize::from(!again)));
+        peer.get_mut().write_all(b"{\"id\":1,\"result\":{\"stopReason\":\"end_turn\"}}\n")?;
+        call(&one, "turn.wait", query.clone())?;
+        let seen: Vec<_> = one.state.lock().unwrap().events.iter()
+            .filter(|e| e["turn_id"] == query["turn_id"] && e["event"].as_str().unwrap().starts_with("harness.prompt_"))
+            .map(|e| (e["event"].as_str().unwrap().to_string(), e["unknown"].clone()))
+            .collect();
+        let last = match again {
+            true => ("harness.prompt_reply_written".to_string(), Value::Null),
+            false => ("harness.prompt_closed".to_string(), json!(false)),
+        };
+        assert_eq!(seen.len(), 4, "{seen:?}");
+        assert_eq!(seen[1].0, "harness.prompt_reply_written");
+        assert_eq!(seen[3], last);
+    }
     // One reply to an id that two requests share answers neither for certain.
     let one = hub(h.home.clone());
     let (query, mut peer) = admitted_with(&one, json!({"id":1,"method":"session/prompt"}))?;

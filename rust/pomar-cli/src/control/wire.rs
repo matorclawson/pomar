@@ -502,15 +502,20 @@ pub(super) fn exchange(
                     if sent == pending.len() {
                         log.emit("out", &input[index])?;
                         started.sent(&input[index]);
+                        // Each reply counts as soon as it is out: the harness
+                        // may reuse its id before the batch finishes. Written
+                        // either way; a failure to record that leaves it
+                        // unknown.
+                        let replied = answered(std::slice::from_ref(&input[index]));
+                        if !initial && !replied.is_empty() {
+                            let _ = log.prompt(Prompt::Written(replied));
+                        }
                         index += 1;
                         pending.clear();
                         sent = 0;
                         if index == input.len() {
                             initial = false;
                             if let Some(batch) = reply.take() {
-                                // Written either way; a failure to record
-                                // that leaves it unknown.
-                                let _ = log.prompt(Prompt::Written(answered(&batch.frames)));
                                 let _ = batch.ack.send(Ok(log.seq));
                             }
                         }
@@ -596,6 +601,11 @@ pub(super) fn exchange(
                         && v.get("id").is_some()
                     {
                         log.prompt(Prompt::Asked(log.seq, v["id"].clone()))?;
+                        // A reply still queued in this batch may reach it.
+                        let queued = reply.as_ref().map_or(&[][..], |r| &r.frames[index..]);
+                        if answered(queued).contains(&v["id"]) {
+                            log.prompt(Prompt::Writing(vec![v["id"].clone()]))?;
+                        }
                     }
                     if let Err(e) = saved {
                         // The provider has already said the turn failed: that
