@@ -7,6 +7,7 @@
 Covers the merged PRs from #253 to #297 (#273 was closed without merging) and #299 and #301. Source preview only: signed macOS binaries are not published. A real provider failure racing a late cancel has not been exercised live.
 
 ### Fixed
+- The help of `tools/teardown_race.py` names the venue and report paths its preflight requires.
 - `tools/teardown_race.py` could not record a pass: it expected `coverage` in a `turn.incident` reply, which has no such field. It now reads `incident_coverage` from `daemon.status`, can also try the cancel-first order (`--order machine`), keeps 50 GiB of disk margin, takes at most two attempts and requires `--accept-unenforced-budget`.
 - `tools/teardown_race.py` no longer needs Python 3.11.
 - `tools/teardown_race.py` refuses a profile for another agent than `agy` before allocating, and `tools/bench_audit.py` refuses a report that pins a file twice.
