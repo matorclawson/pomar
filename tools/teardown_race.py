@@ -43,7 +43,7 @@ MISS = "synthetic protocol peer teardown MISS; gate open"
 FILLER_LINES = 400
 # Beside its disk and image store, for a seat's journals, boot records and logs.
 OTHER_BYTES = 2 << 30
-MARGIN_BYTES = 20 << 30
+MARGIN_BYTES = 32 << 30
 AGENT = b"""#!/bin/sh
 pad=$(printf '%01000d' 0)
 while IFS= read -r line; do
@@ -114,8 +114,12 @@ def seat_bytes(profile):
 
 
 def file_sha256(path):
+    # hashlib.file_digest needs Python 3.11; ENG-UK has 3.9.
+    digest = hashlib.sha256()
     with open(path, "rb") as source:
-        return hashlib.file_digest(source, "sha256").hexdigest()
+        for chunk in iter(lambda: source.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def room(work, profile, seats):
