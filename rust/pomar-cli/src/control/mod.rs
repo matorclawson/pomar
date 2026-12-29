@@ -24,6 +24,8 @@ mod wire;
 pub(crate) use client::cli;
 
 const HISTORY: usize = 128;
+// Open requests tracked per turn; more than this are not announced.
+const PROMPTS: usize = 32;
 const SNAPSHOT_TRIES: usize = 8;
 const MAX_EVENTS: usize = 256;
 /// How long a turn that lost its connection watches its machine. An owner whose
@@ -57,6 +59,16 @@ struct State {
     heard: BTreeMap<String, wire::Heard>,
     blocked: BTreeMap<String, String>,
     incidents: retention::Store,
+}
+/// A turn's open requests, held by its worker: ids are payload. Bounded in
+/// number, and each id to a digest.
+#[derive(Default)]
+struct Asked {
+    ids: Vec<(u64, [u8; 32])>,
+    overflowed: bool,
+}
+fn digest(id: &Value) -> [u8; 32] {
+    Sha256::digest(id.to_string()).into()
 }
 struct Hub {
     #[cfg(test)]
@@ -156,6 +168,7 @@ fn summary(t: &Value) -> Value {
     let o = s.as_object_mut().unwrap();
     o.remove("key_hash");
     o.remove(incident::FACTS);
+    o.remove("prompts");
     s
 }
 fn num(v: &Value, k: &str, default: u64, max: u64) -> Result<u64> {
@@ -193,7 +206,8 @@ impl State {
             .ok_or_else(|| io::Error::other("unknown turn"))
     }
     fn note_harness(&mut self, kind: &str, name: &str, inc: &Value) {
-        if let Some(state) = kind.strip_prefix("harness.") {
+        let state = kind.strip_prefix("harness.");
+        if let Some(state) = state.filter(|s| !s.starts_with("prompt_")) {
             self.harness
                 .insert(name.into(), json!({"incarnation":inc,"state":state}));
         }
@@ -211,6 +225,31 @@ impl State {
         );
         if self.events.len() > MAX_EVENTS {
             self.events.pop_front();
+        }
+    }
+    /// A prompt event names the journal frame of the request, never its id.
+    fn prompt(&mut self, kind: &str, turn: &Value, frame: &Value) {
+        let Some(t) = self.turns.iter().find(|t| t["turn_id"] == *turn) else {
+            return;
+        };
+        let (seat, inc) = (t["seat"].clone(), t["incarnation"].clone());
+        self.event(kind, seat.as_str().unwrap_or(""), &inc, turn);
+        if let Some(e) = self.events.back_mut() {
+            e["frame"] = frame.clone();
+        }
+    }
+    /// Closes what a turn leaves open. `unknown` where a reply may have left.
+    fn close_prompts(&mut self, turn: &Value) {
+        let open = self
+            .turns
+            .iter_mut()
+            .find(|t| t["turn_id"] == *turn)
+            .and_then(|t| t.as_object_mut()?.remove("prompts"));
+        for p in open.iter().filter_map(Value::as_array).flatten() {
+            self.prompt("harness.prompt_closed", turn, &p["frame"]);
+            if let Some(e) = self.events.back_mut() {
+                e["unknown"] = p["writing"].clone();
+            }
         }
     }
     fn decorate(&self, mut row: Value) -> Value {
@@ -283,6 +322,65 @@ impl Hub {
         }
         Ok(d.join(format!("{id}.ndjson")))
     }
+    /// Records a request or a reply while its turn runs.
+    fn prompted(&self, turn: &str, asked: &mut Asked, prompt: wire::Prompt) -> Result {
+        let mut s = self.state.lock().unwrap();
+        let turn = json!(turn);
+        let Some(i) = s.turns.iter().position(|t| t["turn_id"] == turn) else {
+            return Ok(());
+        };
+        let mut open = s.turns[i]["prompts"].as_array().cloned().unwrap_or_default();
+        let mut announce = vec![];
+        match prompt {
+            wire::Prompt::Asked(frame, id) => {
+                if asked.ids.len() >= PROMPTS {
+                    // An untracked request may share a tracked one's id.
+                    asked.overflowed = true;
+                    return Ok(());
+                }
+                asked.ids.push((frame, digest(&id)));
+                open.push(json!({"frame":frame,"writing":false}));
+                announce.push(("harness.prompt_waiting", json!(frame)));
+            }
+            wire::Prompt::Writing(answers) => {
+                let answers: Vec<_> = answers.iter().map(digest).collect();
+                for (frame, _) in asked.ids.iter().filter(|(_, id)| answers.contains(id)) {
+                    for p in open.iter_mut().filter(|p| p["frame"] == *frame) {
+                        p["writing"] = json!(true);
+                    }
+                }
+            }
+            wire::Prompt::Written(answers) => {
+                let answers: Vec<_> = answers.iter().map(digest).collect();
+                // A reply to an id that several open requests share cannot
+                // say which it answered: they stay open, and close unknown.
+                let ids = &asked.ids;
+                let shared: Vec<_> = ids
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, (_, id))| ids[..*i].iter().any(|(_, other)| other == id))
+                    .map(|(_, (_, id))| *id)
+                    .collect();
+                asked.ids.retain(|(frame, id)| {
+                    let done = !asked.overflowed && answers.contains(id) && !shared.contains(id);
+                    if done {
+                        open.retain(|p| p["frame"] != *frame);
+                        announce.push(("harness.prompt_reply_written", json!(frame)));
+                    }
+                    !done
+                });
+            }
+        }
+        s.turns[i]["prompts"] = Value::Array(open);
+        for (kind, frame) in announce {
+            s.prompt(kind, &turn, &frame);
+        }
+        let saved = self.persist(&s);
+        if saved.is_err() {
+            self.stopping.store(true, Ordering::Release);
+        }
+        saved
+    }
     // Publish one snapshot of cursors, key hashes and lifecycle metadata.
     // Payloads stay exclusively in the corresponding runtime directory.
     fn persist(&self, s: &State) -> Result {
@@ -353,6 +451,7 @@ impl Hub {
                     let id = t["turn_id"].clone();
                     s.blocked.insert(seat.clone(), inc.clone());
                     s.event("turn.failed", &seat, &json!(inc), &id);
+                    s.close_prompts(&id);
                     // The restart says nothing about the harness.
                     s.event("harness.state_unknown", &seat, &json!(inc), &id);
                 }
@@ -678,6 +777,11 @@ impl Hub {
                 let start = Instant::now();
                 let mut log = wire::Journal::new(&turn, &mut journal);
                 log.heard = heard;
+                let mut asked = Asked::default();
+                let (teller, told) = (hub.clone(), turn.clone());
+                log.prompts = Some(Box::new(move |prompt| {
+                    teller.prompted(&told, &mut asked, prompt)
+                }));
                 let outcome = (|| {
                     let sock = persistent::rpc_socket(&name, &inc)
                         .and_then(|path| hub.dial(&path))
@@ -830,6 +934,8 @@ impl Hub {
                 None => s.incidents.mark_unknown(),
             }
         }
+        let before = s.events.back().and_then(|e| e["seq"].as_u64()).unwrap_or(0);
+        s.close_prompts(&json!(id));
         let t = s.turns.iter_mut().find(|t| t["turn_id"] == id).unwrap();
         if let Some(value) = outcome {
             t["teardown"] = json!(value);
@@ -888,8 +994,7 @@ impl Hub {
                 let t = s.turns.iter_mut().find(|t| t["turn_id"] == id).unwrap();
                 t["status"] = json!("running");
                 t.as_object_mut().unwrap().remove(incident::FACTS);
-                s.events.pop_back();
-                if harness.is_some() {
+                while s.events.back().and_then(|e| e["seq"].as_u64()) > Some(before) {
                     s.events.pop_back();
                 }
                 s.incidents.withdraw(id);
@@ -992,7 +1097,8 @@ impl Hub {
                         .as_str()
                         .and_then(|id| s.heard.get(id))
                         .map(|heard| heard.lock().unwrap().elapsed().as_millis() as u64);
-                    json!({"turn_id":t["turn_id"],"seat":t["seat"],"incarnation":t["incarnation"],"last_output_age_ms":age})
+                    let prompts = t.get("prompts").cloned().unwrap_or_else(|| json!([]));
+                    json!({"turn_id":t["turn_id"],"seat":t["seat"],"incarnation":t["incarnation"],"last_output_age_ms":age,"prompts":prompts})
                 })
                 .collect();
             let seats: Vec<Value> = rows
