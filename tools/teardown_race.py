@@ -1,7 +1,7 @@
 """Tries to land a cancel between a provider error and the turn's finalization.
 
     bash tools/teardown-race.sh KIT PROFILE VENUE OUT.json --source-commit COMMIT \\
-        --build-record-sha256 HEX [--attempts N]
+        --build-record-sha256 HEX --accept-unenforced-budget [--order provider|machine] [--attempts 1|2]
 
 Run procedure, on ENG-UK, after independent review of these files:
 1. Check out COMMIT clean. Build KIT from it with POMAR_BENCH_BUILD=1 (tools/build-release.sh).
@@ -27,6 +27,7 @@ import io
 import json
 import os
 import socket
+import subprocess
 import sys
 import tarfile
 import time
@@ -43,7 +44,28 @@ MISS = "synthetic protocol peer teardown MISS; gate open"
 FILLER_LINES = 400
 # Beside its disk and image store, for a seat's journals, boot records and logs.
 OTHER_BYTES = 2 << 30
-MARGIN_BYTES = 32 << 30
+MARGIN_BYTES = 50 << 30
+MAX_ATTEMPTS = 2
+HOLD = b"""#!/bin/sh
+while IFS= read -r line; do
+  printf '%s\\n' '{"jsonrpc":"2.0","method":"session/update","params":{"holding":true}}'
+done
+"""
+
+def helpers():
+    # Dedicated test host. Do not attribute another user's helpers to this run.
+    out = subprocess.check_output(['/bin/ps','-axo','comm='], text=True, timeout=10)
+    return sum('com.apple.Virtualization.VirtualMachine' in name for name in out.splitlines())
+
+
+def reserve(work, peak=0):
+    disk = os.statvfs(work)
+    value = bench_guard.space(disk.f_blocks * disk.f_frsize, disk.f_bavail * disk.f_frsize,
+                              0, peak, MARGIN_BYTES)
+    bench_guard.check(value['fits'], 'capacity floor breached')
+    return value['available_bytes']
+
+
 AGENT = b"""#!/bin/sh
 pad=$(printf '%01000d' 0)
 while IFS= read -r line; do
@@ -61,33 +83,66 @@ done
 PROMPT = '{"jsonrpc":"2.0","id":1,"method":"session/prompt","params":{}}\n'
 
 
-def error_seen(journal, turn):
+def error_seen(journal, turn, order="provider"):
     """Whether the journal holds this turn's complete inbound error reply."""
     for line in journal.split(b"\n")[:-1]:
         row = json.loads(line)
         data = row.get("data")
         if (row.get("turn_id") == turn and row.get("direction") == "in"
-                and isinstance(data, dict) and data.get("id") == 1 and "error" in data):
-            return True
+                and isinstance(data, dict)):
+            if order == "machine":
+                if data.get("method") == "session/update" and data.get("params") == {"holding":True}:
+                    return True
+            elif data.get("id") == 1 and "error" in data:
+                return True
     return False
 
 
-def judge(scope, status, incident):
-    """"hit", or why this attempt cannot count."""
-    if any(incident.get(k) != v for k, v in scope.items()) or status.get("turn_id") != scope["turn"]:
-        return "miss: another turn"
-    if status.get("status") == "cancelled":
-        return "miss: cancel landed before the provider error"
-    if status.get("status") != "failed" or status.get("reason") != "provider_error":
-        return "miss: not a provider failure"
-    if "teardown" not in status:
-        return "miss: cancel landed after finalization"
-    kinds = [e["kind"] for e in incident.get("events", []) if e["kind"] not in ("start", "frame")]
-    if status["teardown"] != "stopped" or kinds != ["failed", "clean"]:
-        return "miss: stop not confirmed clean for this turn"
-    if incident.get("coverage") != "complete":
+def judge(scope, status, incident, coverage, order="provider"):
+    """Coverage belongs to daemon.status. Never add it to the incident."""
+    if (set(incident) != {"schema","venue","seat","incarnation","turn","events","cursor"}
+            or incident.get("schema") != "pomar.incident/v2"
+            or any(incident.get(k) != v for k,v in scope.items())
+            or any(status.get("turn_id" if k=="turn" else k) != scope[k]
+                   for k in ("turn","seat","incarnation"))):
+        return "miss: wrong scope or schema"
+    if coverage != "complete":
         return "miss: incomplete coverage"
+    if status.get("teardown") != "stopped":
+        return "miss: teardown not confirmed"
+    if order == "provider" and status.get("status") == "failed" and status.get("reason") == "provider_error":
+        expected = ["failed","clean"]
+    elif order == "machine" and status.get("status") == "cancelled":
+        expected = ["clean","cancelled"]
+    else:
+        return "miss: different outcome"
+    events = incident["events"]
+    if not isinstance(events,list) or len(events) not in (3,4):
+        return "miss: missing events"
+    seq = 0
+    for e in events:
+        if not isinstance(e,dict) or e.get("at_ms") is not None:
+            return "miss: malformed observation"
+        frame = e.get("kind") == "frame"
+        if set(e) != ({"seq","kind","at_ms","frame"} if frame else {"seq","kind","at_ms"}):
+            return "miss: unexpected event fields"
+        if (type(e.get("seq")) is not int or e["seq"] <= seq
+                or (not frame and e["seq"] != seq+1)
+                or (frame and (type(e.get("frame")) is not int or e["frame"] < 1))):
+            return "miss: sequence"
+        seq = e["seq"]
+    kinds = [e["kind"] for e in events]
+    if (type(incident["cursor"]) is not int or incident["cursor"] != seq
+            or kinds not in (["start"]+expected, ["start","frame"]+expected)):
+        return "miss: event order"
     return "hit"
+
+
+def coverage_of(venue):
+    daemon = venue.json("daemon","status")
+    bench_guard.check(daemon["pid"] == venue.daemon.pid and venue.daemon.poll() is None
+                      and daemon["active_turns"] == 0, "not this run's idle daemon")
+    return daemon.get("incident_coverage")
 
 
 def digest(value):
@@ -149,9 +204,12 @@ def preflight(options, environ=os.environ):
     """Every gate that must pass before anything is created."""
     check = bench_guard.check
     check(environ.get("POMAR_RACE_HOST_LOCK") == "1", "run through tools/teardown-race.sh")
-    check(1 <= options.attempts <= 20, "1 to 20 attempts")
+    check(1 <= options.attempts <= MAX_ATTEMPTS, "1 to 2 attempts")
     work = options.venue.parent
     gate_parent.validate(str(work))
+    check(options.venue.is_absolute() and options.out.is_absolute()
+          and options.out.parent == work and options.out.name == "race.json"
+          and options.venue.name == "v", "use SCRATCH/v and SCRATCH/race.json")
     check(not any(work.iterdir()), "scratch must be empty")
     check(not os.path.lexists(options.venue) and not os.path.lexists(options.out),
           "VENUE and OUT.json must not exist")
@@ -167,25 +225,28 @@ def preflight(options, environ=os.environ):
                          seat_bytes=per_seat, capacity=capacity)
 
 
-def restarted(venue, log, scope, read):
+def restarted(venue, log, scope, read, order="provider", replay=None):
     """Reads the turn before and after replacing this run's own daemon."""
     def observe():
         status = venue.json("turn", "status", scope["turn"])
         incident = venue.json(*read)
-        daemon = venue.json("daemon", "status")["pid"]
-        bench_guard.check(daemon == venue.daemon.pid and venue.daemon.poll() is None,
-                          "not this run's daemon")
-        return daemon, status, incident
+        coverage = coverage_of(venue)
+        return venue.daemon.pid, status, incident, coverage
 
     first = observe()
     venue.kill()
     venue.serve(1, log)
     second = observe()
     parity = (first[0] != second[0] and first[1:] == second[1:]
-              and judge(scope, *first[1:]) == judge(scope, *second[1:]) == "hit")
+              and judge(scope, *first[1:], order) == judge(scope, *second[1:], order) == "hit")
+    if parity and replay is not None:
+        # Validated synthetic observations only. No prompt, raw frame or status.
+        with replay.open("x") as handle:
+            json.dump(dict(scope=scope, before=first[2], after=second[2]),handle,sort_keys=True)
     return parity, [dict(daemon_sha256=digest(pid), status_sha256=digest(status),
-                         incident_sha256=digest(incident), verdict=judge(scope, status, incident))
-                    for pid, status, incident in (first, second)]
+                         incident_sha256=digest(incident), coverage=coverage,
+                         verdict=judge(scope, status, incident, coverage, order))
+                    for pid, status, incident, coverage in (first, second)]
 
 
 def call(root, method, params):
@@ -244,7 +305,7 @@ def shut_down(venue, names):
     return stopped, daemon_stopped
 
 
-def attempt(venue, venue_id, seat, prompt):
+def attempt(venue, venue_id, seat, prompt, order):
     started = venue.json("turn", "start", seat, "--input", str(prompt))
     turn, incarnation = started["turn_id"], started["incarnation"]
     journal = venue.root / "retained" / seat / incarnation / (turn + ".ndjson")
@@ -252,12 +313,13 @@ def attempt(venue, venue_id, seat, prompt):
     seen = b""
     with open(journal, "rb") as source:
         while True:
-            more = source.read()
+            more = source.read(8388609-len(seen))
+            bench_guard.check(len(seen)+len(more)<=8388608, "journal too large")
             seen += more
-            if more and error_seen(seen, turn):
+            if more and error_seen(seen, turn, order):
                 break
             if time.monotonic() >= until:
-                raise RuntimeError("no provider error in the journal")
+                raise RuntimeError("no inbound race marker")
             time.sleep(0.0005)
     call(venue.root, "turn.cancel", {"turn_id": turn})
     scope = {"venue": venue_id, "seat": seat, "incarnation": incarnation, "turn": turn}
@@ -265,7 +327,7 @@ def attempt(venue, venue_id, seat, prompt):
     read = ("turn", "incident", turn, "--venue-id", venue_id,
             "--seat", seat, "--incarnation", incarnation)
     incident = venue.json(*read)
-    return scope, judge(scope, status, incident), read
+    return scope, judge(scope, status, incident, coverage_of(venue), order), read
 
 
 def main():
@@ -275,10 +337,14 @@ def main():
         parser.add_argument(name, type=Path)
     parser.add_argument("--source-commit", required=True)
     parser.add_argument("--build-record-sha256", required=True)
-    parser.add_argument("--attempts", type=int, default=10)
+    parser.add_argument("--attempts", type=int, default=1)
+    parser.add_argument("--order", choices=("provider","machine"), default="provider")
+    parser.add_argument("--accept-unenforced-budget", action="store_true")
     options = parser.parse_args()
     try:
+        bench_guard.check(options.accept_unenforced_budget, "explicit operator acceptance required")
         profile, gates = preflight(options)
+        bench_guard.check(helpers()==0, "other Virtualization helpers present")
     except (Exception, SystemExit) as error:
         sys.exit(f"refused before allocating: {error}")
     spec = importlib.util.spec_from_file_location("bench_live", HERE / "bench-live.py")
@@ -297,14 +363,16 @@ def main():
     report = {"schema": "pomar.teardown-race/v1", "evidence": MISS, "attempts": attempts,
               "harness_sha256": bench.sha256(__file__), "restart_parity": False,
               "teardown_ok": False, **gates}
+    report.update(order=options.order, quota_enforced=False, available_bytes=[], max_active=1)
+    agent_bytes = HOLD if options.order == "machine" else AGENT
     hit = False
     try:
         with open(prompt, "x") as out:
             out.write(PROMPT)
         with tarfile.open(agent, "x:gz") as archive:
             entry = tarfile.TarInfo("bin/agy")
-            entry.size, entry.mode = len(AGENT), 0o755
-            archive.addfile(entry, io.BytesIO(AGENT))
+            entry.size, entry.mode = len(agent_bytes), 0o755
+            archive.addfile(entry, io.BytesIO(agent_bytes))
         profile.update(codexArchive=str(agent), codexArchiveSHA256=bench.sha256(agent))
         with open(config, "x") as out:
             json.dump(profile, out, sort_keys=True)
@@ -316,22 +384,27 @@ def main():
                 seat = f"r{index}"
                 # Again each time: the store may have grown and other work may be writing.
                 per_seat = room(work, profile, options.attempts - index)[0]
-                venue.run("seat", "profile", seat, "--config", str(config), "--create-workspace")
+                report["available_bytes"].append(reserve(work, per_seat*(options.attempts-index)))
                 names.append(seat)
+                venue.run("seat", "profile", seat, "--config", str(config), "--create-workspace")
                 if venue.daemon is None:
                     venue.serve(1, log)
                 owned(venue)
                 venue_id = venue.json("venue", "status")["venue_id"]
+                report["available_bytes"].append(reserve(work))
                 venue.run("seat", "up", seat, "--mode", "rpc")
-                scope, verdict, read = attempt(venue, venue_id, seat, prompt)
+                report["available_bytes"].append(reserve(work))
+                scope, verdict, read = attempt(venue, venue_id, seat, prompt, options.order)
+                report["available_bytes"].append(reserve(work))
                 attempts.append(dict(scope, verdict=verdict))
                 if verdict == "hit":
                     report["restart_parity"], report["observations"] = restarted(
-                        venue, log, scope, read)
+                        venue, log, scope, read, options.order, work/"replay.private.json")
                 else:
                     venue.run("seat", "stop", seat)
                 # A hit is checked too: PASS needs every attempt within budget.
                 within_budget(work, profile, per_seat, index + 1)
+                report["available_bytes"].append(reserve(work))
                 if verdict == "hit":
                     hit = True
                     break
@@ -345,9 +418,16 @@ def main():
             reserved = venue.json("venue", "status")["reserved"]
         except Exception as error:
             report["teardown_error"] = type(error).__name__
+        report.update(daemon_stopped=daemon_stopped, kit_processes_left=left,
+                      reserved={k:reserved.get(k) for k in ("cpus","memory")})
+        try:
+            report["helpers_left"] = helpers()
+            report["available_bytes"].append(reserve(work))
+        except Exception as error:
+            report["teardown_error"] = type(error).__name__
         report["final_seats"] = stopped
         report["teardown_ok"] = (
-            bool(names) and sorted(stopped) == sorted(names)
+            "teardown_error" not in report and report["helpers_left"] == 0 and bool(names) and sorted(stopped) == sorted(names)
             and set(stopped.values()) == {"stopped"} and daemon_stopped and left == 0
             and all(reserved.get(k) == 0 for k in ("cpus", "memory")))
         passed = hit and report["restart_parity"] and report["teardown_ok"] and "error" not in report
