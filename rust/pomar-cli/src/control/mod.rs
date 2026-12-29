@@ -38,6 +38,9 @@ const BLIND_END: Duration = Duration::from_millis(if cfg!(test) { 60 } else { 10
 struct State {
     turns: VecDeque<Value>,
     events: VecDeque<Value>,
+    // The highest event sequence in an index known to be on disk. `persist`
+    // holds the state by shared reference, hence the cell.
+    durable: std::cell::Cell<u64>,
     busy: BTreeSet<String>,
     waking: BTreeSet<String>,
     starting: BTreeMap<String, Value>,
@@ -256,7 +259,10 @@ impl Hub {
             !self.test_unsynced_home.load(Ordering::Acquire),
             "directory sync",
         )?;
-        File::open(&self.home)?.sync_all()
+        File::open(&self.home)?.sync_all()?;
+        let newest = s.events.back().and_then(|e| e["seq"].as_u64());
+        s.durable.set(newest.unwrap_or(0));
+        Ok(())
     }
     fn restore(&self, rows: &[Value]) -> Result {
         let mut s = self.state.lock().unwrap();
@@ -894,21 +900,24 @@ impl Hub {
             if disconnected(out)? {
                 break;
             }
-            let events: VecDeque<_> = self
-                .state
-                .lock()
-                .unwrap()
-                .events
-                .iter()
-                .filter(|v| v["seq"].as_u64().is_some_and(|n| n > cursor))
-                .cloned()
-                .collect();
-            if let Some(first) = events.front() {
+            // An event still only in memory is not served: a restart could
+            // give its sequence to a different one.
+            let events: VecDeque<_> = {
+                let s = self.state.lock().unwrap();
+                // Against the whole ring: unsent events can push out every
+                // durable one, which would leave nothing below to compare.
+                let oldest = s.events.front().and_then(|v| v["seq"].as_u64());
                 ensure(
-                    cursor == 0 || cursor.saturating_add(1) >= first["seq"].as_u64().unwrap(),
+                    cursor == 0 || oldest.is_none_or(|n| n <= cursor.saturating_add(1)),
                     "event history expired",
                 )?;
-            }
+                let new = |n: u64| n > cursor && n <= s.durable.get();
+                s.events
+                    .iter()
+                    .filter(|v| v["seq"].as_u64().is_some_and(new))
+                    .cloned()
+                    .collect()
+            };
             for e in events {
                 let n = e["seq"].as_u64().unwrap();
                 if n <= cursor {

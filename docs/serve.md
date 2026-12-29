@@ -223,6 +223,9 @@ use `seat` or `turn_id`. Option keys use underscores. The raw diff response
 uses `patch_hex`. The CLI writes the original bytes. Errors use an `error` field.
 
 The event cursor is **exclusive**. Zero reads the available backlog.
+An event is sent only after the index holding it has been written and synced.
+An operation that reports an index error may still have taken effect, and its
+event may be sent after a later write succeeds.
 Managed lifecycle changes emit seat.up, seat.parked, seat.stopped,
 seat.recovered, seat.uncertain and turn.started, turn.completed, turn.failed, turn.cancelled
 or turn.timed_out. Events carry metadata only. After a cursor expires, inspect
