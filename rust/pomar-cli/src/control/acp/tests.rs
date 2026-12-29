@@ -1003,3 +1003,8 @@ fn codex_frames_belong_to_the_current_turn() -> Result {
     assert!(matches!(&out[..], [claude::Out::Withdraw(k)] if k == asked));
     Ok(())
 }
+
+#[test]
+fn the_advertised_agents_are_the_harnesses() {
+    assert!(AGENTS.iter().all(|a| crate::harness(a)));
+}
