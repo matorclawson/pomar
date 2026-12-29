@@ -83,6 +83,23 @@ pub(super) struct Journal<'a> {
     pub(super) ending: Option<bool>,
     /// When the peer last completed a frame, or else when the turn began.
     pub(super) heard: Heard,
+    /// Told of the peer's requests and of replies to them.
+    pub(super) prompts: Option<Box<dyn FnMut(Prompt) -> Result>>,
+}
+pub(super) enum Prompt {
+    /// The peer sent a request, journaled as this frame.
+    Asked(u64, Value),
+    /// A reply to these ids is about to be written. An error refuses it.
+    Writing(Vec<Value>),
+    /// It was written and journaled.
+    Written(Vec<Value>),
+}
+fn answered(frames: &[Value]) -> Vec<Value> {
+    frames
+        .iter()
+        .filter(|f| f.get("method").is_none())
+        .filter_map(|f| f.get("id").cloned())
+        .collect()
 }
 pub(super) type Heard = std::sync::Arc<std::sync::Mutex<std::time::Instant>>;
 impl<'a> Journal<'a> {
@@ -93,6 +110,7 @@ impl<'a> Journal<'a> {
             lost: None,
             ending: None,
             heard: std::sync::Arc::new(std::sync::Mutex::new(std::time::Instant::now())),
+            prompts: None,
             seq: 0,
             bytes: 0,
             reserved: 0,
@@ -112,6 +130,9 @@ impl<'a> Journal<'a> {
     #[cfg(test)]
     pub(super) fn cost_of(&self, v: &Value) -> usize {
         self.cost(v)
+    }
+    fn prompt(&mut self, prompt: Prompt) -> Result {
+        self.prompts.as_mut().map_or(Ok(()), |tell| tell(prompt))
     }
     fn emit(&mut self, dir: &str, data: &Value) -> Result {
         let frame = json!({"turn_id":self.id,"event":"turn.delta","seq":self.seq+1,"direction":dir,"data":data});
@@ -421,6 +442,11 @@ pub(super) fn exchange(
                     let _ = batch.ack.send(Err(e));
                     continue;
                 }
+                if let Err(e) = log.prompt(Prompt::Writing(answered(&batch.frames))) {
+                    log.reserved = 0;
+                    let _ = batch.ack.send(Err(e));
+                    continue;
+                }
                 reply = Some(batch);
                 index = 0;
             }
@@ -482,6 +508,9 @@ pub(super) fn exchange(
                         if index == input.len() {
                             initial = false;
                             if let Some(batch) = reply.take() {
+                                // Written either way; a failure to record
+                                // that leaves it unknown.
+                                let _ = log.prompt(Prompt::Written(answered(&batch.frames)));
                                 let _ = batch.ack.send(Ok(log.seq));
                             }
                         }
@@ -560,6 +589,13 @@ pub(super) fn exchange(
                     let saved = log.emit("in", &v);
                     if bound {
                         log.ending = Some(saved.is_ok());
+                    }
+                    if saved.is_ok()
+                        && done.is_none()
+                        && v.get("method").is_some()
+                        && v.get("id").is_some()
+                    {
+                        log.prompt(Prompt::Asked(log.seq, v["id"].clone()))?;
                     }
                     if let Err(e) = saved {
                         // The provider has already said the turn failed: that

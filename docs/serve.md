@@ -251,6 +251,14 @@ There are no heartbeat or stall events. `turn.status` on a running turn has
 `last_output_age_ms`: the time since the peer last completed a frame, or since
 the turn began. The reader applies its own threshold.
 
+A request from the harness during a turn is `harness.prompt_waiting`, with
+`frame`, its number in the turn's journal; the request's method and id are
+never in an event. `harness.prompt_reply_written` follows a reply that was
+written to the harness and journaled, which is not proof the provider accepted
+it. A turn that ends with a request open emits `harness.prompt_closed`, with
+`unknown` true where a reply may have been written. Each snapshot turn lists
+its open `prompts` (`frame`, `writing`). At most 32 are tracked per turn.
+
 After a cursor expires, call `events.snapshot`, then subscribe with its `seq`
 as `since`, with its `venue` and `generation`. It holds `seats` (`seat`,
 `incarnation`, `phase`, `harness`, `requires_restart`, `idle_sec`) and the

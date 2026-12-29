@@ -585,6 +585,61 @@ fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
         let s = one.state.lock().unwrap();
         assert_eq!(s.events.back().unwrap()["event"], harness, "{stop}");
     }
+    // A request is announced by frame, and closed by its written reply or,
+    // without one, by the turn's end. Its id is never published.
+    for answer in [true, false] {
+        let one = hub(h.home.clone());
+        one.restore(&seats()?)?;
+        let since = one.state.lock().unwrap().durable.get();
+        let (query, mut peer) = admitted_with(&one, json!({"id":1,"method":"session/prompt"}))?;
+        write_line(peer.get_mut(), &json!({"id":"ask-PRIVATE","method":"session/request_permission"}))?;
+        let mut events = request(&one, "events.subscribe", json!({"since":since}))?;
+        let mut prompt = |kind: &str| -> Result<Value> {
+            loop {
+                let e = next(&mut events)?;
+                assert!(!e.to_string().contains("PRIVATE"), "{e}");
+                if e["event"] == kind {
+                    return Ok(e);
+                }
+            }
+        };
+        let waiting = prompt("harness.prompt_waiting")?;
+        let now = call(&one, "events.snapshot", json!({}))?;
+        assert_eq!(now["turns"][0]["prompts"], json!([{"frame":waiting["frame"],"writing":false}]), "{now}");
+        assert!(call(&one, "turn.status", query.clone())?.get("prompts").is_none());
+        if answer {
+            let reply = json!({"turn_id":query["turn_id"],"payload":{"id":"ask-PRIVATE","result":{}}});
+            call(&one, "turn.reply", reply)?;
+            assert_eq!(prompt("harness.prompt_reply_written")?["frame"], waiting["frame"]);
+        }
+        peer.get_mut().write_all(b"{\"id\":1,\"result\":{\"stopReason\":\"end_turn\"}}\n")?;
+        call(&one, "turn.wait", query)?;
+        let kinds: Vec<_> = one.state.lock().unwrap().events.iter()
+            .filter(|e| e["seq"].as_u64() > waiting["seq"].as_u64())
+            .map(|e| (e["event"].clone(), e["unknown"].clone()))
+            .collect();
+        let closed = kinds.iter().find(|(k, _)| k == "harness.prompt_closed");
+        assert_eq!(closed.map(|c| c.1.clone()), (!answer).then(|| json!(false)), "{kinds:?}");
+        one.stopping.store(true, Ordering::Release);
+    }
+    // A reply is recorded as pending before it is written; one that cannot be
+    // recorded is refused, and never reaches the harness.
+    let one = hub(h.home.clone());
+    let (query, mut peer) = admitted_with(&one, json!({"id":1,"method":"session/prompt"}))?;
+    write_line(peer.get_mut(), &json!({"id":"ask","method":"session/request_permission"}))?;
+    while one.state.lock().unwrap().find(query["turn_id"].as_str().unwrap())?["prompts"].as_array().is_none() {
+        thread::sleep(Duration::from_millis(10));
+    }
+    one.test_unsynced_home.store(true, Ordering::Release);
+    let reply = json!({"turn_id":query["turn_id"],"payload":{"id":"ask","result":{}}});
+    assert_eq!(call(&one, "turn.reply", reply)?["error"], "directory sync");
+    peer.get_ref().set_read_timeout(Some(Duration::from_millis(400)))?;
+    assert!(next(&mut peer).is_err(), "an unrecorded reply was written");
+    // Let the worker end before the next turn takes the seat.
+    peer.get_mut().write_all(b"{\"id\":1,\"result\":{\"stopReason\":\"end_turn\"}}\n")?;
+    while !one.state.lock().unwrap().busy.is_empty() {
+        thread::sleep(Duration::from_millis(10));
+    }
     // A turn keeps its output age for as long as it reads running, teardown
     // included. Holding the venue keeps the teardown waiting.
     let one = hub(h.home.clone());
@@ -1218,6 +1273,20 @@ fn interrupted_index_refuses_reexecution() -> Result {
     let again = hub(h.home.clone());
     again.restore(&[])?;
     assert_eq!(again.state.lock().unwrap().generation, generation);
+    // A restart closes what was open, and says whether a reply may have left.
+    let pending = hub(h.home.clone());
+    let mut s = State::default();
+    s.turns.push_back(json!({"turn_id":"t-2","seat":"demo","incarnation":"i-1","status":"running","seq":0,
+        "prompts":[{"frame":2,"writing":true},{"frame":3,"writing":false}]}));
+    pending.persist(&s)?;
+    let after = hub(h.home.clone());
+    after.restore(&[])?;
+    let closed: Vec<_> = after.state.lock().unwrap().events.iter()
+        .filter(|e| e["event"] == "harness.prompt_closed")
+        .map(|e| (e["frame"].clone(), e["unknown"].clone()))
+        .collect();
+    assert_eq!(closed, [(json!(2), json!(true)), (json!(3), json!(false))]);
+    after.persist(&State { generation: generation.clone(), ..State::default() })?;
     // This venue has no identifier, so no cursor can name it.
     for venue in [Value::Null, json!(5), json!("v-other")] {
         let cursor = json!({"venue":venue,"generation":generation});
