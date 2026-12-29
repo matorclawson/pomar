@@ -26,6 +26,7 @@ pub(crate) use client::cli;
 const HISTORY: usize = 128;
 // Open requests tracked per turn; more than this are not announced.
 const PROMPTS: usize = 32;
+const SNAPSHOT_TRIES: usize = 8;
 const MAX_EVENTS: usize = 256;
 /// How long a turn that lost its connection watches its machine. An owner whose
 /// machine died takes a moment to exit, and only then does the seat say so.
@@ -66,6 +67,9 @@ struct Hub {
     test_unsynced_journal: AtomicBool,
     #[cfg(test)]
     test_unsynced_home: AtomicBool,
+    // Events to publish between a snapshot's two reads.
+    #[cfg(test)]
+    test_snapshot_events: std::sync::atomic::AtomicU32,
     home: PathBuf,
     ttl: u64,
     max: usize,
@@ -235,6 +239,26 @@ impl State {
             }
         }
     }
+    fn decorate(&self, mut row: Value) -> Value {
+        row["active_turn_id"] = self
+            .turns
+            .iter()
+            .find(|t| t["seat"] == row["id"] && active(t))
+            .map_or(Value::Null, |t| t["turn_id"].clone());
+        let name = row["id"].as_str().unwrap_or("");
+        let idle = if self.busy.contains(name) {
+            0
+        } else {
+            self.last.get(name).map_or(0, |t| t.elapsed().as_secs())
+        };
+        let reset = self
+            .blocked
+            .get(name)
+            .is_some_and(|inc| row["incarnation"] == *inc && row["phase"] != "stopped");
+        row["requires_restart"] = json!(reset);
+        row["idle_sec"] = json!(idle);
+        row
+    }
     fn idle(&self, name: &str, ttl: u64) -> bool {
         ttl > 0
             && !self.busy.contains(name)
@@ -297,10 +321,11 @@ impl Hub {
         let mut announce = vec![];
         match prompt {
             wire::Prompt::Asked(frame, id) => {
+                // Kept even when unannounced, so a reused id is still seen.
+                ids.push((frame, id));
                 if open.len() >= PROMPTS {
                     return Ok(());
                 }
-                ids.push((frame, id));
                 open.push(json!({"frame":frame,"writing":false}));
                 announce.push(("harness.prompt_waiting", json!(frame)));
             }
@@ -312,8 +337,16 @@ impl Hub {
                 }
             }
             wire::Prompt::Written(answers) => {
+                // A reply to an id that several open requests share cannot
+                // say which it answered: they stay open, and close unknown.
+                let shared: Vec<Value> = ids
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, (_, id))| ids[..*i].iter().any(|(_, other)| other == id))
+                    .map(|(_, (_, id))| id.clone())
+                    .collect();
                 ids.retain(|(frame, id)| {
-                    let done = answers.contains(id);
+                    let done = answers.contains(id) && !shared.contains(id);
                     if done {
                         open.retain(|p| p["frame"] != *frame);
                         announce.push(("harness.prompt_reply_written", json!(frame)));
@@ -481,26 +514,8 @@ impl Hub {
         }
         Ok(answer)
     }
-    fn decorate(&self, mut row: Value) -> Value {
-        let s = self.state.lock().unwrap();
-        row["active_turn_id"] = s
-            .turns
-            .iter()
-            .find(|t| t["seat"] == row["id"] && active(t))
-            .map_or(Value::Null, |t| t["turn_id"].clone());
-        let name = row["id"].as_str().unwrap_or("");
-        let idle = if s.busy.contains(name) {
-            0
-        } else {
-            s.last.get(name).map_or(0, |t| t.elapsed().as_secs())
-        };
-        let reset = s
-            .blocked
-            .get(name)
-            .is_some_and(|inc| row["incarnation"] == *inc && row["phase"] != "stopped");
-        row["requires_restart"] = json!(reset);
-        row["idle_sec"] = json!(idle);
-        row
+    fn decorate(&self, row: Value) -> Value {
+        self.state.lock().unwrap().decorate(row)
     }
     fn wake(&self, name: &str, p: &Value) -> Result<Value> {
         // Count in-flight boots even before their ledger intent appears.
@@ -1025,19 +1040,30 @@ impl Hub {
         }
     }
     /// Every state an event can announce, as of one sequence number. Seat
-    /// rows are read after it, so they are never older: replaying the events
-    /// that follow converges.
+    /// rows are read outside the lock and kept only if no event was published
+    /// meanwhile. A seat marked busy may still be ahead: its ledger can change
+    /// before the event saying so.
     fn snapshot(&self) -> Result<Value> {
         let unavailable = || io::Error::other("unavailable");
         let venue = self.venue_id().ok_or_else(unavailable)?;
-        let (seq, generation, harness, turns) = {
-            let s = self.state.lock().unwrap();
-            // Memory ahead of the index holds state a restart may not have.
+        // Memory ahead of the index holds state a restart may not have.
+        let committed = |s: &State| -> Result<u64> {
             let newest = s.events.back().and_then(|e| e["seq"].as_u64()).unwrap_or(0);
             ensure(
                 !self.stopping.load(Ordering::Acquire) && newest == s.durable.get(),
                 "unavailable",
             )?;
+            Ok(newest)
+        };
+        for _ in 0..SNAPSHOT_TRIES {
+            let before = committed(&*self.state.lock().unwrap())?;
+            let rows = seats()?;
+            #[cfg(test)]
+            self.interrupt_snapshot()?;
+            let s = self.state.lock().unwrap();
+            if committed(&s)? != before {
+                continue;
+            }
             let turns: Vec<Value> = s
                 .turns
                 .iter()
@@ -1051,24 +1077,40 @@ impl Hub {
                     json!({"turn_id":t["turn_id"],"seat":t["seat"],"incarnation":t["incarnation"],"last_output_age_ms":age,"prompts":prompts})
                 })
                 .collect();
-            (newest, s.generation.clone(), s.harness.clone(), turns)
-        };
-        let seats: Vec<Value> = seats()?
-            .into_iter()
-            .map(|row| {
-                let row = self.decorate(row);
-                let known = row["id"].as_str().and_then(|name| harness.get(name));
-                // A state belongs to the machine it was observed on.
-                let state = known
-                    .filter(|h| h["incarnation"] == row["incarnation"] && row["phase"] != "stopped")
-                    .map_or(Value::Null, |h| h["state"].clone());
-                json!({"seat":row["id"],"incarnation":row["incarnation"],"phase":row["phase"],
-                    "harness":state,"requires_restart":row["requires_restart"],"idle_sec":row["idle_sec"]})
-            })
-            .collect();
-        Ok(
-            json!({"schema":"pomar.events/v1","venue":venue,"generation":generation,"seq":seq,"seats":seats,"turns":turns}),
-        )
+            let seats: Vec<Value> = rows
+                .into_iter()
+                .map(|row| {
+                    let row = s.decorate(row);
+                    let name = row["id"].as_str().unwrap_or("");
+                    // A state belongs to the machine it was observed on.
+                    let state = s
+                        .harness
+                        .get(name)
+                        .filter(|h| h["incarnation"] == row["incarnation"] && row["phase"] != "stopped")
+                        .map_or(Value::Null, |h| h["state"].clone());
+                    let busy = s.busy.contains(name) || s.waking.contains(name);
+                    json!({"seat":row["id"],"incarnation":row["incarnation"],"phase":row["phase"],"busy":busy,
+                        "harness":state,"requires_restart":row["requires_restart"],"idle_sec":row["idle_sec"]})
+                })
+                .collect();
+            return Ok(
+                json!({"schema":"pomar.events/v1","venue":venue,"generation":s.generation,"seq":before,"seats":seats,"turns":turns}),
+            );
+        }
+        Err(unavailable())
+    }
+    #[cfg(test)]
+    fn interrupt_snapshot(&self) -> Result {
+        if self
+            .test_snapshot_events
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1))
+            .is_ok()
+        {
+            let mut s = self.state.lock().unwrap();
+            s.event("seat.up", "between", &Value::Null, &Value::Null);
+            self.persist(&s)?;
+        }
+        Ok(())
     }
     fn events(&self, p: &Value, out: &mut UnixStream) -> Result {
         let mut cursor = num(p, "since", 0, u64::MAX)?;
@@ -1349,6 +1391,8 @@ fn serve(path: &Path, p: &Value) -> Result {
         test_unsynced_journal: AtomicBool::new(false),
         #[cfg(test)]
         test_unsynced_home: AtomicBool::new(false),
+        #[cfg(test)]
+        test_snapshot_events: Default::default(),
         home,
         ttl: num(p, "idle_ttl", num(&policy,"idle_ttl",0,31536000)?, 31536000)?,
         max: num(p, "max_active_seats", num(&policy,"max_active_seats",128,HISTORY as u64)?, HISTORY as u64)? as usize,

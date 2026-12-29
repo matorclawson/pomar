@@ -185,6 +185,7 @@ fn hub(home: PathBuf) -> Arc<Hub> {
         test_unsynced_journal: AtomicBool::new(false),
         #[cfg(test)]
         test_unsynced_home: AtomicBool::new(false),
+        test_snapshot_events: Default::default(),
     })
 }
 /// Only stops a hung test. A loaded machine can take several seconds to
@@ -622,6 +623,31 @@ fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
         assert_eq!(closed.map(|c| c.1.clone()), (!answer).then(|| json!(false)), "{kinds:?}");
         one.stopping.store(true, Ordering::Release);
     }
+    // One reply to an id that two requests share answers neither for certain.
+    let one = hub(h.home.clone());
+    let (query, mut peer) = admitted_with(&one, json!({"id":1,"method":"session/prompt"}))?;
+    for _ in 0..2 {
+        write_line(peer.get_mut(), &json!({"id":"twice","method":"session/request_permission"}))?;
+    }
+    let open = || -> Result<Value> {
+        let s = one.state.lock().unwrap();
+        Ok(s.find(query["turn_id"].as_str().unwrap())?["prompts"].clone())
+    };
+    while open()?.as_array().is_none_or(|p| p.len() < 2) {
+        thread::sleep(Duration::from_millis(10));
+    }
+    let reply = json!({"turn_id":query["turn_id"],"payload":{"id":"twice","result":{}}});
+    call(&one, "turn.reply", reply)?;
+    let left = open()?;
+    assert!(left.as_array().unwrap().iter().all(|p| p["writing"] == true) && left[1].is_object(), "{left}");
+    peer.get_mut().write_all(b"{\"id\":1,\"result\":{\"stopReason\":\"end_turn\"}}\n")?;
+    call(&one, "turn.wait", query.clone())?;
+    let seen: Vec<_> = one.state.lock().unwrap().events.iter()
+        .filter(|e| e["turn_id"] == query["turn_id"] && e["event"].as_str().unwrap().starts_with("harness.prompt_"))
+        .map(|e| (e["event"].clone(), e["unknown"].clone()))
+        .collect();
+    let unknown = (json!("harness.prompt_closed"), json!(true));
+    assert_eq!(seen[2..], [unknown.clone(), unknown], "{seen:?}");
     // A reply is recorded as pending before it is written; one that cannot be
     // recorded is refused, and never reaches the harness.
     let one = hub(h.home.clone());
@@ -1095,6 +1121,15 @@ fn control_roundtrip() -> Result {
     let mut resumed = request(&h, "events.subscribe", resume)?;
     resumed.get_ref().set_read_timeout(Some(Duration::from_millis(400)))?;
     assert!(next(&mut resumed).is_err(), "nothing follows the snapshot yet");
+    // An event published while the seat rows are read restarts the snapshot,
+    // so its cursor is never older than its rows; one that cannot settle says so.
+    let seq = now["seq"].as_u64().unwrap();
+    h.test_snapshot_events.store(1, Ordering::Release);
+    assert_eq!(call(&h, "events.snapshot", json!({}))?["seq"], seq + 1);
+    h.test_snapshot_events.store(100, Ordering::Release);
+    assert_eq!(call(&h, "events.snapshot", json!({}))?["error"], "unavailable");
+    h.test_snapshot_events.store(0, Ordering::Release);
+    assert_eq!(seat["busy"], false, "{now}");
     // The generation outlives the restart above, and another one is refused.
     assert_eq!(generation.as_str(), Some(h.state.lock().unwrap().generation.as_str()));
     for other in [

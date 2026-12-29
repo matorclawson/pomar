@@ -14,6 +14,7 @@ fn hub(home: PathBuf) -> Arc<Hub> {
         test_unsynced_journal: AtomicBool::new(false),
         #[cfg(test)]
         test_unsynced_home: AtomicBool::new(false),
+        test_snapshot_events: Default::default(),
     })
 }
 #[test]

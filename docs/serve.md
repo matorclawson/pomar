@@ -257,16 +257,21 @@ never in an event. `harness.prompt_reply_written` follows a reply that was
 written to the harness and journaled, which is not proof the provider accepted
 it. A turn that ends with a request open emits `harness.prompt_closed`, with
 `unknown` true where a reply may have been written. Each snapshot turn lists
-its open `prompts` (`frame`, `writing`). At most 32 are tracked per turn.
+its open `prompts` (`frame`, `writing`). At most 32 are tracked per turn. A
+reply to an id that several open requests share reports none of them answered:
+they close with `unknown` true.
 
 After a cursor expires, call `events.snapshot`, then subscribe with its `seq`
 as `since`, with its `venue` and `generation`. It holds `seats` (`seat`,
-`incarnation`, `phase`, `harness`, `requires_restart`, `idle_sec`) and the
+`incarnation`, `phase`, `busy`, `harness`, `requires_restart`, `idle_sec`) and the
 running `turns` (`turn_id`, `seat`, `incarnation`, `last_output_age_ms`).
 `harness` is `busy`, `idle`, `state_unknown`, or null where nothing has been
-observed on that machine. Seat rows are read after `seq` is fixed, so they can
-already show what a following event reports. It answers `unavailable` while
-the daemon holds state it has not written. Out-of-band operations need a fresh status
+observed on that machine. No event is published between `seq` and the reading
+of the rows. A seat with `busy` true has a turn or a lifecycle call in
+progress, and its row can already show what a following event reports: apply
+events by incarnation, and let the later one stand. It answers `unavailable`
+while the daemon holds state it has not written, or if events keep arriving
+while it reads. Out-of-band operations need a fresh status
 read.
 
 The private .control index retains 256 lifecycle events and 128 recent turns
