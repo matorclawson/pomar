@@ -8,7 +8,7 @@ nothing here deletes VM state.
 
 KIT is a verified local kit directory, PROFILE an offline profile written by
 tools/prepare-offline-profile.sh, VENUE a new short absolute path and OUT.json a
-new file. SHA is the commit KIT was built from: a kit does not say, so it is
+new file. Use --pinned-build with a POMAR_BENCH_BUILD=1 kit to check the source and binaries. Otherwise SHA is
 recorded as declared and not checked. Run on an otherwise idle machine where
 possible; the load average is recorded with every sample either way. Once the
 arguments are accepted, a failed run writes OUT.json too, unless writing it or
@@ -166,7 +166,17 @@ def main():
     parser.add_argument("--seal", action="store_true",
                         help="seal the base once, so boots check the seal instead of rehashing it")
     parser.add_argument("--source-commit", required=True)
+    parser.add_argument("--mid-turn", action="store_true", help="separate recovery run on a fresh venue")
+    parser.add_argument("--pinned-build", action="store_true")
     options = parser.parse_args()
+    if options.samples < 1 or options.seats < 1:
+        parser.error("positive samples and seats required")
+    if options.mid_turn and not options.pinned_build:
+        parser.error("--mid-turn requires --pinned-build")
+    agent_bytes = AGENT
+    if options.mid_turn:
+        agent_bytes = AGENT.replace(b"    *session/prompt*", b"""    *holdProbe*) echo '{"jsonrpc":"2.0","method":"probe/holding","params":{}}' ;;
+    *session/prompt*""")
     if options.venue.exists() or options.out.exists():
         parser.error("VENUE and OUT.json must not exist")
     if not re.fullmatch("[0-9a-f]{40}", options.source_commit):
@@ -193,14 +203,26 @@ def main():
         "measured": False,
         "teardown_ok": False,
     }
+    if options.pinned_build:
+        from bench_guard import verify
+        try:
+            report["build_record"] = verify(options.kit, options.source_commit)
+        except Exception as error:
+            # A rejected kit leaves its receipt and is never run, teardown included.
+            report["error"] = type(error).__name__
+            with open(options.out, "x") as out:
+                json.dump(report, out, indent=1)
+                out.write("\n")
+            print(json.dumps({k: report[k] for k in ("measured", "teardown_ok", "error")}))
+            return 1
     log = None
     try:
         with open(prompt, "x") as out:
             out.write(PROMPT)
         with tarfile.open(agent, "x:gz") as archive:
             entry = tarfile.TarInfo("bin/agy")
-            entry.size, entry.mode = len(AGENT), 0o755
-            archive.addfile(entry, io.BytesIO(AGENT))
+            entry.size, entry.mode = len(agent_bytes), 0o755
+            archive.addfile(entry, io.BytesIO(agent_bytes))
         profile = json.loads(options.profile.read_text())
         profile.update(codexArchive=str(agent), codexArchiveSHA256=sha256(agent))
         with open(config, "x") as out:
@@ -219,7 +241,7 @@ def main():
             # What both runs must share. Paths are left out: they are private.
             inputs={"base_sha256": profile["baseSHA256"], "kernel_sha256": sha256(profile["kernel"]),
                     "image_digest": profile["imageDigest"], "init_digest": profile["initDigest"],
-                    "source_bundle_commit": profile["sourceSHA"], "agent_sha256": hashlib.sha256(AGENT).hexdigest()},
+                    "source_bundle_commit": profile["sourceSHA"], "agent_sha256": hashlib.sha256(agent_bytes).hexdigest()},
             agent="synthetic offline shell script; no provider, credential or guest network",
             seats=options.seats)
         if options.seal:
@@ -265,9 +287,16 @@ def main():
                 [lambda n=n: venue.run("seat", "wake", n) for n in names]))
             timed(samples, "turn_all_seats", lambda: together(
                 [lambda n=n: turn(venue, n, str(prompt)) for n in names]))
+        if survived != options.samples or len(turns) != options.samples:
+            raise RuntimeError("post-turn parity failed")
+        if options.mid_turn:
+            from bench_interrupt import interrupted
+            baseline = venue.json(*fresh)
+            checks["interrupt"] = interrupted(venue, first, work / (options.venue.name+".hold"),
+                                               options.seats, log, baseline)
         report["measured"] = True
     except Exception as error:
-        report["error"] = str(error)[:600]
+        report["error"] = type(error).__name__
     finally:
         stopped, daemon_stopped = {}, False
         if venue.daemon and venue.daemon.poll() is None:
@@ -276,7 +305,7 @@ def main():
                     venue.run("seat", "stop", name)
                     stopped[name] = venue.json("seat", "status", name).get("phase")
                 except Exception as error:
-                    stopped[name] = f"error: {str(error)[:200]}"
+                    stopped[name] = type(error).__name__
             try:
                 venue.run("daemon", "stop")
                 daemon_stopped = venue.daemon.wait(timeout=60) == 0
@@ -288,7 +317,7 @@ def main():
             checks["kit_processes_left"] = processes_left(venue.binary)
             checks["venue_reserved"] = venue.json("venue", "status")["reserved"]
         except Exception as error:
-            checks["teardown_check_error"] = str(error)[:200]
+            checks["teardown_check_error"] = type(error).__name__
         report["teardown_ok"] = (
             sorted(stopped) == sorted(names) and set(stopped.values()) == {"stopped"}
             and daemon_stopped and checks.get("kit_processes_left") == 0

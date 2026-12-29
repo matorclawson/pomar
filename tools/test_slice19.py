@@ -153,5 +153,29 @@ class Inventory(unittest.TestCase):
                 path.write_text(data)
 
 
+class Bench(unittest.TestCase):
+    def test_a_rejected_pinned_kit_leaves_a_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            kit = root / "kit"
+            kit.mkdir()
+            ran = root / "ran"
+            (kit / "pomar").write_text(f"#!/bin/sh\ntouch '{ran}'\n")
+            (kit / "pomar").chmod(0o700)
+            profile, out = root / "profile.json", root / "out.json"
+            profile.write_text("{}")
+            done = subprocess.run(
+                [sys.executable, "-B", str(ROOT / "tools/bench-live.py"), str(kit), str(profile),
+                 str(root / "venue"), str(out), "--pinned-build", "--source-commit", "0" * 40],
+                capture_output=True, text=True, timeout=120)
+            self.assertEqual(done.returncode, 1, done.stderr)
+            report = json.loads(out.read_text())
+            self.assertEqual((report["measured"], report["teardown_ok"], report["error"]),
+                             (False, False, "ValueError"))
+            self.assertNotIn("build_record", report)
+            self.assertFalse(ran.exists(), "a rejected kit was run")
+            self.assertEqual(sorted(p.name for p in root.iterdir()), ["kit", "out.json", "profile.json"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

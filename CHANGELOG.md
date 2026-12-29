@@ -11,6 +11,7 @@
 - The formula written by `tools/package-macos.sh --homebrew` runs `pomar` through an exec script, so the CLI finds `pomar-host`, `guestd` and `launch`. Its test checks the CLI version (#260).
 
 ### Added
+- `tools/bench-live.py` checks a pinned kit against its build commit with `--pinned-build`, and `--mid-turn` probes a daemon kill during a turn. `tools/bench_guard.py` refuses a benchmark that would not fit the disk.
 - `boot.json` also times `archive_check`, `manager_init`, `image_lookup` and `launch_custody`, and `tools/bench-live.py` records them.
 - Events `harness.prompt_waiting`, `harness.prompt_reply_written` and `harness.prompt_closed` follow a harness's requests during a turn.
 - The daemon method `events.snapshot` returns seats, running turns and the cursor to resume `events.subscribe` from.
