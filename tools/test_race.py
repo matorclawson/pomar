@@ -48,7 +48,7 @@ class Preflight(unittest.TestCase):
         (root / "store").mkdir()
         (root / "store" / "blob").write_bytes(b"s" * 100)
         (root / "base.img").write_bytes(b"b" * 1000)
-        self.profile = dict(allowedHosts=[], base=str(root / "base.img"), store=str(root / "store"),
+        self.profile = dict(agent="agy", allowedHosts=[], base=str(root / "base.img"), store=str(root / "store"),
                             baseSHA256=race.file_sha256(root / "base.img"))
         (root / "profile.json").write_text(json.dumps(self.profile))
         self.options = Namespace(
@@ -70,6 +70,11 @@ class Preflight(unittest.TestCase):
 
     def test_passes(self):
         self.assertTrue(self.preflight()[1]["capacity"]["fits"])
+
+    def test_refuses_another_agents_profile(self):
+        for agent in ("claude", "codex", None):
+            self.options.profile.write_text(json.dumps(dict(self.profile, agent=agent)))
+            self.refused("for agy")
 
     def test_needs_the_wrapper(self):
         self.refused("teardown-race.sh", locked="")

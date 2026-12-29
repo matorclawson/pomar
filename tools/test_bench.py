@@ -113,7 +113,7 @@ class Audit(unittest.TestCase):
                 samples=dict(wake=[dict(ms=10.0, host=host)] * 20, turn=[dict(ms=2.0)] * 20,
                              wake_all_seats=[dict(ms=20.0)] * 5)))
 
-    def audit(self, stale=None):
+    def audit(self, stale=None, extra=()):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             pins = []
@@ -123,7 +123,7 @@ class Audit(unittest.TestCase):
                 pins.append(f"{key}.json {audit.digest(raw)}")
             if stale:
                 (folder / stale).write_bytes(b"{}")
-            return audit.check(folder, "\n".join(pins), self.commit, self.sources)
+            return audit.check(folder, "\n".join([*pins, *extra]), self.commit, self.sources)
 
     def refused(self, message, **stale):
         with self.assertRaisesRegex(ValueError, message):
@@ -146,6 +146,9 @@ class Audit(unittest.TestCase):
 
     def test_refuses_a_file_the_report_does_not_pin(self):
         self.refused("not the reported file", stale="r.json")
+
+    def test_refuses_a_file_pinned_twice(self):
+        self.refused("once each", extra=["s.json " + "0" * 64])
 
     def test_refuses_a_failed_teardown(self):
         self.runs["s"]["teardown_ok"] = False

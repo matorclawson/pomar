@@ -156,6 +156,8 @@ def preflight(options, environ=os.environ):
     check(pin == options.build_record_sha256, "kit is not the reviewed build")
     profile = json.loads(options.profile.read_text())
     check(profile.get("allowedHosts") == [], "profile must be offline")
+    # The synthetic provider is packaged as bin/agy, which no other agent would run.
+    check(profile.get("agent") == "agy", "profile must be for agy")
     per_seat, capacity = room(work, profile, options.attempts)
     return profile, dict(build_record=record, build_record_sha256=pin,
                          seat_bytes=per_seat, capacity=capacity)
