@@ -13,14 +13,19 @@ import teardown_race as race
 SCOPE = {"venue": "v-1", "seat": "r0", "incarnation": "i-1", "turn": "t-1"}
 
 
-def observed(status="failed", teardown="stopped", kinds=("failed", "clean"), **other):
-    row = dict(turn_id="t-1", status=status, reason="provider_error")
+def snapshot(kinds):
+    events = [dict(kind=k,seq=n,at_ms=None,**({"frame":2} if k=="frame" else {}))
+              for n,k in enumerate(("start","frame")+tuple(kinds),1)]
+    return dict(SCOPE, schema="pomar.incident/v2",events=events,cursor=len(events))
+
+
+def observed(status="failed", teardown="stopped", kinds=("failed", "clean"), coverage="complete", **other):
+    row = dict(seat="r0", incarnation="i-1", turn_id="t-1", status=status, reason="provider_error")
     if teardown:
         row["teardown"] = teardown
-    incident = dict(SCOPE, coverage="complete",
-                    events=[{"kind": k} for k in ("start", "frame") + tuple(kinds)])
+    incident = snapshot(kinds)
     incident.update(other)
-    return race.judge(SCOPE, row, incident)
+    return race.judge(SCOPE, row, incident, coverage)
 
 
 class Judge(unittest.TestCase):
@@ -52,8 +57,8 @@ class Preflight(unittest.TestCase):
                             baseSHA256=race.file_sha256(root / "base.img"))
         (root / "profile.json").write_text(json.dumps(self.profile))
         self.options = Namespace(
-            kit=kit, profile=root / "profile.json", venue=work / "v", out=root / "out.json",
-            attempts=10, source_commit="c" * 40,
+            kit=kit, profile=root / "profile.json", venue=work / "v", out=work / "race.json",
+            attempts=2, source_commit="c" * 40,
             build_record_sha256=race.bench_guard.digest(kit / "bench-build.json"))
         self.disk = Mock(f_blocks=1 << 40, f_bavail=1 << 39, f_frsize=1)
 
@@ -82,7 +87,7 @@ class Preflight(unittest.TestCase):
     def test_budgets_every_retained_seat(self):
         floor = (1 << 40) * 15 // 100 + 1
         seat = 1000 + 100 + race.OTHER_BYTES
-        self.disk.f_bavail = floor + race.MARGIN_BYTES + 10 * seat
+        self.disk.f_bavail = floor + race.MARGIN_BYTES + 2 * seat
         self.assertEqual(self.preflight()[1]["seat_bytes"], seat)
         self.disk.f_bavail -= 1
         self.refused("retained seat")
@@ -134,22 +139,56 @@ class Preflight(unittest.TestCase):
 
 
 class Restart(unittest.TestCase):
-    def restart(self, pids=(7, 8), second="stopped"):
+    def restart(self, pids=(7, 8), second="stopped", coverage=("complete","complete")):
         venue = Mock()
         venue.daemon.pid = pids[0]
         venue.daemon.poll.return_value = None
         venue.serve.side_effect = lambda *_: setattr(venue.daemon, "pid", pids[1])
-        row = dict(turn_id="t-1", status="failed", reason="provider_error", teardown="stopped")
-        incident = dict(SCOPE, coverage="complete",
-                        events=[{"kind": k} for k in ("start", "failed", "clean")])
-        venue.json.side_effect = [row, incident, dict(pid=pids[0]),
-                                  dict(row, teardown=second), incident, dict(pid=pids[1])]
+        row = dict(seat="r0", incarnation="i-1", turn_id="t-1", status="failed", reason="provider_error", teardown="stopped")
+        incident = snapshot(("failed","clean"))
+        def daemon(n):
+            return dict(pid=pids[n],active_turns=0,incident_coverage=coverage[n])
+        venue.json.side_effect = [row, incident, daemon(0), dict(row, teardown=second), incident, daemon(1)]
         return race.restarted(venue, None, SCOPE, ("read",))[0]
 
     def test_needs_a_new_daemon_and_the_same_status_and_incident(self):
         self.assertTrue(self.restart())
         self.assertFalse(self.restart(pids=(7, 7)))
         self.assertFalse(self.restart(second="uncertain"))
+
+
+    def test_coverage_change_and_missing(self):
+        for value in (None, "incomplete"):
+            self.assertFalse(self.restart(coverage=("complete",value)))
+
+
+class Bounds(unittest.TestCase):
+    def test_reject_extra_seat(self):
+        with self.assertRaisesRegex(ValueError,"1 to 2"):
+            race.preflight(Namespace(attempts=3), {"POMAR_RACE_HOST_LOCK":"1"})
+
+    def test_floor_after_attempt(self):
+        disk=Mock(f_blocks=1<<40,f_bavail=(1<<40)*15//100+1+(50<<30),f_frsize=1)
+        with patch.object(os,"statvfs",return_value=disk):
+            race.reserve("/scratch")
+            disk.f_bavail-=1
+            with self.assertRaises(ValueError):
+                race.reserve("/scratch")
+
+    def test_machine_order(self):
+        status=dict(turn_id="t-1",seat="r0",incarnation="i-1",status="cancelled",teardown="stopped")
+        inc=snapshot(("clean","cancelled"))
+        self.assertEqual(race.judge(SCOPE,status,inc,"complete","machine"),"hit")
+        self.assertNotEqual(race.judge(SCOPE,status,inc,"complete"),"hit")
+        self.assertNotEqual(race.judge(SCOPE,status,dict(inc,coverage="complete"),None,"machine"),"hit")
+        self.assertNotEqual(race.judge(SCOPE,dict(status,incarnation="i-old"),inc,"complete","machine"),"hit")
+
+    def test_hold(self):
+        done=subprocess.run(["/bin/sh","-c",race.HOLD.decode()],input=race.PROMPT,
+                            text=True,capture_output=True,check=True,timeout=5)
+        row=json.dumps(dict(turn_id="t",direction="in",data=json.loads(done.stdout))).encode()+b"\n"
+        self.assertTrue(race.error_seen(row,"t","machine"))
+        self.assertFalse(race.error_seen(row,"t"))
 
 
 class ShutDown(unittest.TestCase):
