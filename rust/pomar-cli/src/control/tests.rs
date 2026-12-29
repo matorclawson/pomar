@@ -573,6 +573,27 @@ fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
         let s = one.state.lock().unwrap();
         assert_eq!(s.events.back().unwrap()["event"], harness, "{stop}");
     }
+    // A turn keeps its output age for as long as it reads running, teardown
+    // included. Holding the venue keeps the teardown waiting.
+    let one = hub(h.home.clone());
+    let (query, _peer) = admitted_with(&one, json!({"id":1,"method":"session/prompt"}))?;
+    let venue = persistent::open()?;
+    // Cancel answers only once the turn ends, so it is read afterwards.
+    let mut cancel = request(&one, "turn.cancel", query.clone())?;
+    thread::sleep(Duration::from_millis(500));
+    let status = call(&one, "turn.status", query.clone())?;
+    assert_eq!(status["status"], "running", "{status}");
+    assert!(status["last_output_age_ms"].is_u64(), "{status}");
+    // There is no machine to stop, so let the teardown find none.
+    let row = persistent::current(&venue, "test")?.1;
+    let mut stopped = row.clone();
+    stopped["phase"] = json!("stopped");
+    venue.put(&stopped)?;
+    drop(venue);
+    next(&mut cancel)?;
+    persistent::open()?.put(&row)?;
+    let status = call(&one, "turn.status", query)?;
+    assert!(status.get("last_output_age_ms").is_none(), "{status}");
     // An ending seen but not synced to the journal is lost, not still to come.
     let one = hub(h.home.clone());
     one.test_unsynced_journal.store(true, Ordering::Release);

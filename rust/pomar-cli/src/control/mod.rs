@@ -730,7 +730,6 @@ impl Hub {
             || journal(&journal_error);
         let mut s = self.state.lock().unwrap();
         s.replies.remove(id);
-        s.heard.remove(id);
         let cancelled = s
             .cancels
             .remove(id)
@@ -805,6 +804,8 @@ impl Hub {
                 None => s.incidents.mark_unknown(),
             }
         }
+        // Only now does the turn stop reading as running.
+        s.heard.remove(id);
         let t = s.turns.iter_mut().find(|t| t["turn_id"] == id).unwrap();
         if let Some(value) = outcome {
             t["teardown"] = json!(value);
