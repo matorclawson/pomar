@@ -12,7 +12,7 @@
 
 ### Added
 - `turn.status` reports `last_output_age_ms` for a running turn.
-- `events.subscribe` events carry the `pomar.events/v1` envelope (`schema`, `venue`, `generation`, `at_ms`), and add `harness.busy`, `harness.idle`, `harness.state_unknown` and `daemon.restarted`.
+- `events.subscribe` events carry the `pomar.events/v1` envelope (`schema`, `venue`, `generation`, `at_ms`), and add `harness.busy`, `harness.idle`, `harness.state_unknown` and `daemon.restarted`. Every subscriber receives the new kinds, and the 256 retained events now cover about half as many turns.
 - The daemon method `turn.incidents` lists the turns whose incident records are retained, in pages.
 - `pomar acp-bridge` translates ACP for Codex seats; not yet qualified with a live guest turn.
 - A turn that loses its connection while its machine becomes uncertain records an `unconfirmed` stop.

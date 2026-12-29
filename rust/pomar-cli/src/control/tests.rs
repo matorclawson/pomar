@@ -558,6 +558,21 @@ fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
     let restarted = hub(h.home.clone());
     restarted.restore(&seats()?)?;
     assert_eq!(restarted.state.lock().unwrap().find("no-directory-sync")?["status"], "completed");
+    // Real exchanges: only an ending that says the turn is over reads idle.
+    for (stop, harness) in [
+        ("result\":{\"stopReason\":\"end_turn\"}", "harness.idle"),
+        ("result\":{\"stopReason\":\"cancelled\"}", "harness.state_unknown"),
+        ("result\":{}", "harness.state_unknown"),
+        ("error\":{}", "harness.idle"),
+    ] {
+        let one = hub(h.home.clone());
+        let (query, mut peer) = admitted_with(&one, json!({"id":1,"method":"session/prompt"}))?;
+        peer.get_mut()
+            .write_all(format!("{{\"id\":1,\"{stop}}}\n").as_bytes())?;
+        call(&one, "turn.wait", query)?;
+        let s = one.state.lock().unwrap();
+        assert_eq!(s.events.back().unwrap()["event"], harness, "{stop}");
+    }
     // An ending seen but not synced to the journal is lost, not still to come.
     let one = hub(h.home.clone());
     one.test_unsynced_journal.store(true, Ordering::Release);
@@ -984,9 +999,13 @@ fn control_roundtrip() -> Result {
     }
     // The generation outlives the restart above, and another one is refused.
     assert_eq!(generation.as_str(), Some(h.state.lock().unwrap().generation.as_str()));
-    let other = json!({"since":1,"generation":"g-other"});
-    let mut refused = request(&h, "events.subscribe", other)?;
-    assert_eq!(next(&mut refused)?["error"], "event history expired");
+    for other in [
+        json!({"since":1,"generation":"g-other","venue":h.venue_id()}),
+        json!({"since":1,"generation":generation}),
+    ] {
+        let mut refused = request(&h, "events.subscribe", other)?;
+        assert_eq!(next(&mut refused)?["error"], "event history expired");
+    }
     // Exercise the actual control route with a subscriber and a single
     // vendor stream. A callback reuses the original request ID.
     let (a, peer) = UnixStream::pair()?;

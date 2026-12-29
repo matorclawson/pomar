@@ -841,11 +841,14 @@ impl Hub {
         let ended = t.clone();
         s.incidents.add(&ended, retention::now_ms());
         s.event(&format!("turn.{status}"), name, &json!(inc), &json!(id));
-        // Idle is claimed only where the turn ended without ambiguity on a
-        // machine left running. A stopped machine has no harness to report on.
+        // Idle is claimed only for a turn that completed, or that the provider
+        // itself ended in failure, on a machine left running. An unfinished or
+        // refused turn may leave the harness working. A stopped machine has no
+        // harness to report on.
+        let over = status == "completed" || (reason == Some("provider_error") && bound);
         let harness = match outcome {
             Some("stopped") => None,
-            None if !ambiguous => Some("harness.idle"),
+            None if !ambiguous && over => Some("harness.idle"),
             _ => Some("harness.state_unknown"),
         };
         if let Some(kind) = harness {
@@ -931,13 +934,14 @@ impl Hub {
         let venue = self.venue_id();
         let generation = self.state.lock().unwrap().generation.clone();
         // A cursor is all three; a reader that names another venue or
-        // generation holds sequence numbers that mean nothing here.
-        for (key, ours) in [("venue", venue.as_deref()), ("generation", Some(generation.as_str()))] {
-            ensure(
-                p[key].is_null() || p[key].as_str() == ours,
-                "event history expired",
-            )?;
-        }
+        // generation holds sequence numbers that mean nothing here. Naming
+        // neither is the earlier form of the call.
+        ensure(
+            (p["venue"].is_null() && p["generation"].is_null())
+                || (p["venue"].as_str() == venue.as_deref()
+                    && p["generation"] == generation.as_str()),
+            "event history expired",
+        )?;
         while !self.stopping.load(Ordering::Acquire) {
             if disconnected(out)? {
                 break;
