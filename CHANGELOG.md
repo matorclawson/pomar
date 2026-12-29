@@ -11,6 +11,7 @@
 - The formula written by `tools/package-macos.sh --homebrew` runs `pomar` through an exec script, so the CLI finds `pomar-host`, `guestd` and `launch`. Its test checks the CLI version (#260).
 
 ### Added
+- `docs/acp-bridge.md` records one live Claude tool call with an allowed permission request.
 - `pomar help -json` lists the seat agents `acp-bridge` serves, in `acp_bridge.agents`.
 - `tools/bench-live.py` checks a pinned kit against its build commit with `--pinned-build`, and `--mid-turn` probes a daemon kill during a turn. `tools/bench_guard.py` refuses a benchmark that would not fit the disk.
 - `boot.json` also times `archive_check`, `manager_init`, `image_lookup` and `launch_custody`, and `tools/bench-live.py` records them.
@@ -20,7 +21,7 @@
 - `events.subscribe` events carry the `pomar.events/v1` envelope (`schema`, `venue`, `generation`, `at_ms`), and add `harness.busy`, `harness.idle`, `harness.state_unknown` and `daemon.restarted`. Every subscriber receives the new kinds, and the 256 retained events now cover about half as many turns.
 - Measured real-VM benchmarks in BENCHMARKS.md, with the harness that produces them (`tools/bench-live.py`).
 - The daemon method `turn.incidents` lists the turns whose incident records are retained, in pages.
-- `pomar acp-bridge` translates ACP for Codex seats; not yet qualified with a live guest turn.
+- `pomar acp-bridge` translates ACP for Codex seats; one live turn whose prompt asked for no tools has passed, and tool calls are not yet qualified live.
 - A turn that loses its connection while its machine becomes uncertain records an `unconfirmed` stop.
 - MCP tool `pomar_turn_incident`.
 - `turn.incident` reports a `clean` stop when the host's receipt names the turn's own stop request.
