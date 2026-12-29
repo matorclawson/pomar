@@ -484,6 +484,26 @@ fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
         restarted.restore(&seats()?)?;
         assert!(restarted.incident(&scope).is_err());
     }
+    // An event whose index write failed is not served, even by a daemon that
+    // carries on; the next good write makes it durable and serves it.
+    let one = hub(h.home.clone());
+    one.restore(&seats()?)?;
+    let back = one.state.lock().unwrap().events.back().cloned();
+    let committed = back.and_then(|e| e["seq"].as_u64()).unwrap_or(0);
+    one.test_unsynced_home.store(true, Ordering::Release);
+    {
+        let mut s = one.state.lock().unwrap();
+        s.event("seat.up", "unwritten", &json!("i-1"), &Value::Null);
+        assert!(one.persist(&s).is_err());
+    }
+    let mut stream = request(&one, "events.subscribe", json!({"since":committed}))?;
+    stream.get_ref().set_read_timeout(Some(Duration::from_millis(400)))?;
+    assert!(next(&mut stream).is_err(), "served an unwritten event");
+    one.test_unsynced_home.store(false, Ordering::Release);
+    one.persist(&one.state.lock().unwrap())?;
+    stream.get_ref().set_read_timeout(Some(Duration::from_secs(5)))?;
+    assert_eq!(next(&mut stream)?["seq"], committed + 1);
+    one.stopping.store(true, Ordering::Release);
     // A directory that cannot be synced is as uncommitted as the rest.
     let one = hub(h.home.clone());
     one.test_unsynced_home.store(true, Ordering::Release);
