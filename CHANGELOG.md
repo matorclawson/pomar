@@ -11,6 +11,7 @@
 - The formula written by `tools/package-macos.sh --homebrew` runs `pomar` through an exec script, so the CLI finds `pomar-host`, `guestd` and `launch`. Its test checks the CLI version (#260).
 
 ### Added
+- `boot.json` also times `archive_check`, `manager_init`, `image_lookup` and `launch_custody`.
 - Events `harness.prompt_waiting`, `harness.prompt_reply_written` and `harness.prompt_closed` follow a harness's requests during a turn.
 - The daemon method `events.snapshot` returns seats, running turns and the cursor to resume `events.subscribe` from.
 - `turn.status` reports `last_output_age_ms` for a running turn.

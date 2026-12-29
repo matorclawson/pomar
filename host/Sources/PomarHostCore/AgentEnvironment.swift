@@ -400,20 +400,31 @@ public enum AgentEnvironment {
         }
         var stage = "verify-artifacts"
         do {
+            // Spans between the older phases. They overlap none of them.
+            var mark = RustTrial.now()
+            func span(_ key: String) {
+                let now = RustTrial.now()
+                times[key] = now - mark
+                mark = now
+            }
             let archive = try Data(contentsOf: URL(fileURLWithPath: o.codexArchive))
             let digest = SHA256.hash(data: archive).map { String(format: "%02x", $0) }.joined()
             guard digest == o.codexArchiveSHA256 else { throw CocoaError(.fileReadCorruptFile) }
+            span("archive_check")
             manager = try await ContainerManager(kernel: HostInfo.kernel(atPath: o.kernel), initfsReference: o.initRef,
                 root: URL(fileURLWithPath: o.store), network: nil)
+            span("manager_init")
             let initImage = try await manager.imageStore.get(reference: o.initRef)
             let image = try await manager.imageStore.get(reference: o.imageRef)
             guard initImage.digest == o.initDigest, image.digest == o.imageDigest else { throw CocoaError(.fileReadCorruptFile) }
+            span("image_lookup")
             let diskStart = RustTrial.now()
             if trial.disposable { try trial.cloneDisk() }
             else { try trial.checkRetained(ProcessInfo.processInfo.environment) }
             times["rootfs_clone"] = RustTrial.now() - diskStart
             trialDisk = trial.disposable
             stage = "record-launch-custody"
+            mark = RustTrial.now()
             try AgentLaunchCustody.write(directory: trial.diskDirectory, rootfs: o.rootfs,
                 environment: o.environment, session: o.session, incarnation: o.incarnation, sourceSHA: o.sourceSHA, trialDisk: trial.disposable)
             // The external rootfs does not create the container's boot-log
@@ -421,6 +432,7 @@ public enum AgentEnvironment {
             stage = "prepare-container"
             try FileManager.default.createDirectory(atPath: o.store + "/containers/agent-" + o.environment + "-" + o.incarnation,
                 withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            span("launch_custody")
             let vmStart = RustTrial.now()
             let container = try await manager.create("agent-" + o.environment + "-" + o.incarnation,
                 image: image, rootfs: Rootfs.mount(o.rootfs, fullSync: o.diskSync == "full"), networking: false) { config in

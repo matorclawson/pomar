@@ -193,6 +193,9 @@ extension AgentEnvironment {
                 guard let value = times[key] else { throw CocoaError(.fileReadCorruptFile) }
                 entry[key] = value
             }
+            for key in ["archive_check", "manager_init", "image_lookup", "launch_custody"] {
+                if let value = times[key] { entry[key] = value }
+            }
             try JSONSerialization.data(withJSONObject: entry, options: [.sortedKeys])
                 .write(to: URL(fileURLWithPath: options.directory + "/boot.json"), options: .withoutOverwriting)
         }
