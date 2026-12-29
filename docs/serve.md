@@ -232,7 +232,9 @@ seat.recovered, seat.uncertain and turn.started, turn.completed, turn.failed, tu
 or turn.timed_out. Events carry metadata only.
 
 Each event has `schema` (`pomar.events/v1`), `venue`, `generation`, `seq` and
-`at_ms`. `seq` orders events within one generation; `at_ms` is wall clock, is
+`at_ms`. `seq` orders events within one generation and is contiguous there: a
+subscription with no `seat` filter that names `venue` and `generation` gets
+`since`+1 next, then each number in turn, or `event history expired`. `at_ms` is wall clock, is
 absent on events recorded by an earlier version, and orders nothing. To resume,
 pass `venue` and `generation` with `since`: unless both match, the call answers
 `event history expired`. A call with neither is accepted as before, and cannot

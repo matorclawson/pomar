@@ -1151,7 +1151,10 @@ impl Hub {
                 // durable one, which would leave nothing below to compare.
                 let oldest = s.events.front().and_then(|v| v["seq"].as_u64());
                 ensure(
-                    cursor == 0 || oldest.is_none_or(|n| n <= cursor.saturating_add(1)),
+                    // Zero asks for whatever is kept, unless the reader
+                    // names the generation it is resuming.
+                    (cursor == 0 && p["generation"].is_null())
+                        || oldest.is_none_or(|n| n <= cursor.saturating_add(1)),
                     "event history expired",
                 )?;
                 let new = |n: u64| n > cursor && n <= s.durable.get();

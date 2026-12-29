@@ -534,6 +534,13 @@ fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
     let mut late = request(&one, "events.subscribe", json!({"since":sent}))?;
     late.get_ref().set_read_timeout(Some(Duration::from_secs(5)))?;
     assert_eq!(next(&mut late)?["error"], "event history expired");
+    // A resume from zero, as a fresh venue's snapshot gives, is held to the
+    // same rule; a call naming no generation still reads what is kept.
+    let generation = one.state.lock().unwrap().generation.clone();
+    let resume = json!({"since":0,"venue":one.venue_id(),"generation":generation});
+    let mut zero = request(&one, "events.subscribe", resume)?;
+    zero.get_ref().set_read_timeout(Some(Duration::from_secs(5)))?;
+    assert_eq!(next(&mut zero)?["error"], "event history expired");
     one.test_unsynced_home.store(false, Ordering::Release);
     one.stopping.store(true, Ordering::Release);
     // A completion that could not be committed reads running again, and still
