@@ -1,12 +1,13 @@
 """Tries to land a cancel between a provider error and the turn's finalization.
 
-    bash tools/teardown-race.sh KIT PROFILE VENUE OUT.json --source-commit COMMIT \\
+    bash tools/teardown-race.sh KIT PROFILE SCRATCH/v SCRATCH/race.json --source-commit COMMIT \\
         --build-record-sha256 HEX --accept-unenforced-budget [--order provider|machine] [--attempts 1|2]
 
 Run procedure, on ENG-UK, after independent review of these files:
 1. Check out COMMIT clean. Build KIT from it with POMAR_BENCH_BUILD=1 (tools/build-release.sh).
 2. The reviewer, not the runner, supplies HEX: the SHA-256 of KIT/bench-build.json.
-3. Make an empty 0700 directory under /Users/Shared/zeo/tmp. VENUE is a new name inside it.
+3. Make an empty 0700 directory SCRATCH under /Users/Shared/zeo/tmp. The venue must be SCRATCH/v
+   and the report SCRATCH/race.json. Neither may exist yet.
 4. PROFILE is an approved offline profile whose base and store are on this host.
    Run the wrapper with absolute paths.
 Nothing is created unless the scratch, kit pin, profile and capacity checks all pass.
@@ -16,7 +17,7 @@ growth between two checks, can still consume more than was budgeted.
 
 The provider is a synthetic offline shell script, so a PASS covers the daemon's
 bound-failure and teardown path and says nothing about a real vendor failure.
-VENUE must not exist; each attempt takes a new seat there. A cancel that misses
+Each attempt takes a new seat in the venue. A cancel that misses
 the window is recorded as a miss, and only a hit whose turn status and incident
 read the same from a replaced daemon passes. This is not qualify.py evidence.
 """
