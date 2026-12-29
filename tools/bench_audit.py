@@ -61,8 +61,9 @@ def agents(harness):
 
 
 def check(folder, report, commit, sources):
-    pins = dict(re.findall(r"^([srk]\.json) ([0-9a-f]{64})$", report, re.M))
-    need(len(pins) == 3, "report must pin s.json, r.json and k.json")
+    lines = re.findall(r"^([srk]\.json) ([0-9a-f]{64})$", report, re.M)
+    pins = dict(lines)
+    need(len(lines) == len(pins) == 3, "report must pin s.json, r.json and k.json once each")
     ids = {name: digest(sources[name]) for name in SOURCES}
     plain, holding = agents(sources["harness"])
     baseline = None

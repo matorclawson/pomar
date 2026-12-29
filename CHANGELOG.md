@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- `tools/teardown_race.py` refuses a profile for another agent than `agy` before allocating, and `tools/bench_audit.py` refuses a report that pins a file twice.
 - `events.subscribe` sends an event only once the index holding it is on disk, and expires a cursor the retained history no longer covers.
 - `incident_coverage` reads `incomplete` when a turn lost its connection and the daemon could not look at its machine, at all or at the end of its watch, because the venue was held.
 - A turn is no longer reported as completed when the daemon cannot record it durably.
