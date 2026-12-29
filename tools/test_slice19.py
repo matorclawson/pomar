@@ -159,6 +159,9 @@ class Bench(unittest.TestCase):
             root = Path(tmp).resolve()
             kit = root / "kit"
             kit.mkdir()
+            ran = root / "ran"
+            (kit / "pomar").write_text(f"#!/bin/sh\ntouch '{ran}'\n")
+            (kit / "pomar").chmod(0o700)
             profile, out = root / "profile.json", root / "out.json"
             profile.write_text("{}")
             done = subprocess.run(
@@ -170,6 +173,8 @@ class Bench(unittest.TestCase):
             self.assertEqual((report["measured"], report["teardown_ok"], report["error"]),
                              (False, False, "ValueError"))
             self.assertNotIn("build_record", report)
+            self.assertFalse(ran.exists(), "a rejected kit was run")
+            self.assertEqual(sorted(p.name for p in root.iterdir()), ["kit", "out.json", "profile.json"])
 
 
 if __name__ == "__main__":
