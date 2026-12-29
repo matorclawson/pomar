@@ -253,13 +253,26 @@ There are no heartbeat or stall events. `turn.status` on a running turn has
 `last_output_age_ms`: the time since the peer last completed a frame, or since
 the turn began. The reader applies its own threshold.
 
+A request from the harness during a turn is `harness.prompt_waiting`, with
+`frame`, its number in the turn's journal; the request's method and id are
+never in an event. `harness.prompt_reply_written` follows a reply that was
+written to the harness and journaled, which is not proof the provider accepted
+it. A turn that ends with a request open emits `harness.prompt_closed`, with
+`unknown` true where a reply may have been written. Each snapshot turn lists
+its open `prompts` (`frame`, `writing`). At most 32 open requests are tracked
+per turn; after one more, the turn reports no further reply as written, and
+what is open closes with the turn. A
+reply to an id that several open requests share reports none of them answered:
+they close with `unknown` true.
+
 After a cursor expires, call `events.snapshot`, then subscribe with its `seq`
 as `since`, with its `venue` and `generation`. It holds `seats` (`seat`,
 `incarnation`, `phase`, `busy`, `harness`, `requires_restart`, `idle_sec`) and the
 running `turns` (`turn_id`, `seat`, `incarnation`, `last_output_age_ms`).
 `harness` is `busy`, `idle`, `state_unknown`, or null where nothing has been
 observed on that machine. No event is published between `seq` and the reading
-of the rows. `busy` alone is not tied to `seq`: it says a turn or a call was in
+of the rows. `busy`, `idle_sec` and `last_output_age_ms` are not tied to
+`seq`: they change without events and are true when read. `busy` says a turn or a call was in
 progress when the row was read, and its end may send no event, so take a new
 snapshot to see it clear. While it is true the row can also show what a
 following event reports: apply events by incarnation, and let the later one
