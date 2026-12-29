@@ -939,7 +939,8 @@ impl Hub {
         // neither is the earlier form of the call.
         ensure(
             (p["venue"].is_null() && p["generation"].is_null())
-                || (p["venue"].as_str() == venue.as_deref()
+                || (venue.is_some()
+                    && p["venue"].as_str() == venue.as_deref()
                     && p["generation"] == generation.as_str()),
             "event history expired",
         )?;

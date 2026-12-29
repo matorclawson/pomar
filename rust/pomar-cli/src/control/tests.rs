@@ -1196,6 +1196,12 @@ fn interrupted_index_refuses_reexecution() -> Result {
     let again = hub(h.home.clone());
     again.restore(&[])?;
     assert_eq!(again.state.lock().unwrap().generation, generation);
+    // This venue has no identifier, so no cursor can name it.
+    for venue in [Value::Null, json!(5), json!("v-other")] {
+        let cursor = json!({"venue":venue,"generation":generation});
+        let mut refused = request(&again, "events.subscribe", cursor)?;
+        assert_eq!(next(&mut refused)?["error"], "event history expired", "{venue}");
+    }
     // A reader that follows one seat still learns that the daemon restarted.
     let mut seat = request(&again, "events.subscribe", json!({"seat":"demo"}))?;
     let seen: Vec<_> = (0..4).map(|_| next(&mut seat)).collect::<Result<_>>()?;
