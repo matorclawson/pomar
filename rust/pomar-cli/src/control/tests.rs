@@ -503,6 +503,21 @@ fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
     one.persist(&one.state.lock().unwrap())?;
     stream.get_ref().set_read_timeout(Some(Duration::from_secs(5)))?;
     assert_eq!(next(&mut stream)?["seq"], committed + 1);
+    // Unsent events that push every sent one out of the ring expire an older
+    // cursor at once, although there is nothing yet to send it.
+    let sent = committed + 1;
+    one.test_unsynced_home.store(true, Ordering::Release);
+    {
+        let mut s = one.state.lock().unwrap();
+        for _ in 0..=MAX_EVENTS {
+            s.event("seat.up", "unwritten", &json!("i-1"), &Value::Null);
+        }
+        assert!(one.persist(&s).is_err());
+    }
+    let mut late = request(&one, "events.subscribe", json!({"since":sent}))?;
+    late.get_ref().set_read_timeout(Some(Duration::from_secs(5)))?;
+    assert_eq!(next(&mut late)?["error"], "event history expired");
+    one.test_unsynced_home.store(false, Ordering::Release);
     one.stopping.store(true, Ordering::Release);
     // A directory that cannot be synced is as uncommitted as the rest.
     let one = hub(h.home.clone());

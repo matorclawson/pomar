@@ -904,6 +904,13 @@ impl Hub {
             // give its sequence to a different one.
             let events: VecDeque<_> = {
                 let s = self.state.lock().unwrap();
+                // Against the whole ring: unsent events can push out every
+                // durable one, which would leave nothing below to compare.
+                let oldest = s.events.front().and_then(|v| v["seq"].as_u64());
+                ensure(
+                    cursor == 0 || oldest.is_none_or(|n| n <= cursor.saturating_add(1)),
+                    "event history expired",
+                )?;
                 let new = |n: u64| n > cursor && n <= s.durable.get();
                 s.events
                     .iter()
@@ -911,12 +918,6 @@ impl Hub {
                     .cloned()
                     .collect()
             };
-            if let Some(first) = events.front() {
-                ensure(
-                    cursor == 0 || cursor.saturating_add(1) >= first["seq"].as_u64().unwrap(),
-                    "event history expired",
-                )?;
-            }
             for e in events {
                 let n = e["seq"].as_u64().unwrap();
                 if n <= cursor {
