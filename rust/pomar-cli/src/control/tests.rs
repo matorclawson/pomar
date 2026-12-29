@@ -185,6 +185,7 @@ fn hub(home: PathBuf) -> Arc<Hub> {
         test_unsynced_journal: AtomicBool::new(false),
         #[cfg(test)]
         test_unsynced_home: AtomicBool::new(false),
+        test_snapshot_events: Default::default(),
     })
 }
 /// Only stops a hung test. A loaded machine can take several seconds to
@@ -458,6 +459,20 @@ fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
         assert!(s.events.iter().any(|e| e["type"] == format!("turn.{ended}").as_str()
             || e["event"] == format!("turn.{ended}").as_str()));
     }
+    // Idle is claimed for a clean ending only.
+    for (id, ended, ambiguous, harness) in [
+        ("clean-end", "completed", false, "harness.idle"),
+        ("lost-end", "failed", true, "harness.state_unknown"),
+    ] {
+        let one = hub(h.home.clone());
+        {
+            let mut s = one.state.lock().unwrap();
+            s.enter(id)?;
+            s.turns.push_back(json!({"turn_id":id,"seat":id,"incarnation":"i-1","status":"running","seq":0}));
+        }
+        one.finish(id, id, "i-1", ended, (None, None, None), 0, Instant::now(), ambiguous, None);
+        assert_eq!(one.state.lock().unwrap().events.back().unwrap()["event"], harness);
+    }
     // An index that cannot be written or replaced: nothing uncommitted is served.
     let index = h.home.join("index");
     let durable = fs::read(&index)?;
@@ -484,6 +499,60 @@ fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
         restarted.restore(&seats()?)?;
         assert!(restarted.incident(&scope).is_err());
     }
+    // An event whose index write failed is not served, even by a daemon that
+    // carries on; the next good write makes it durable and serves it.
+    let one = hub(h.home.clone());
+    one.restore(&seats()?)?;
+    let back = one.state.lock().unwrap().events.back().cloned();
+    let committed = back.and_then(|e| e["seq"].as_u64()).unwrap_or(0);
+    one.test_unsynced_home.store(true, Ordering::Release);
+    {
+        let mut s = one.state.lock().unwrap();
+        s.event("seat.up", "unwritten", &json!("i-1"), &Value::Null);
+        assert!(one.persist(&s).is_err());
+    }
+    let mut stream = request(&one, "events.subscribe", json!({"since":committed}))?;
+    stream.get_ref().set_read_timeout(Some(Duration::from_millis(400)))?;
+    assert!(next(&mut stream).is_err(), "served an unwritten event");
+    // Nor is a snapshot taken of state that may not survive.
+    assert_eq!(call(&one, "events.snapshot", json!({}))?["error"], "unavailable");
+    one.test_unsynced_home.store(false, Ordering::Release);
+    one.persist(&one.state.lock().unwrap())?;
+    stream.get_ref().set_read_timeout(Some(Duration::from_secs(5)))?;
+    assert_eq!(next(&mut stream)?["seq"], committed + 1);
+    // Unsent events that push every sent one out of the ring expire an older
+    // cursor at once, although there is nothing yet to send it.
+    let sent = committed + 1;
+    one.test_unsynced_home.store(true, Ordering::Release);
+    {
+        let mut s = one.state.lock().unwrap();
+        for _ in 0..=MAX_EVENTS {
+            s.event("seat.up", "unwritten", &json!("i-1"), &Value::Null);
+        }
+        assert!(one.persist(&s).is_err());
+    }
+    let mut late = request(&one, "events.subscribe", json!({"since":sent}))?;
+    late.get_ref().set_read_timeout(Some(Duration::from_secs(5)))?;
+    assert_eq!(next(&mut late)?["error"], "event history expired");
+    // A resume from zero, as a fresh venue's snapshot gives, is held to the
+    // same rule; a call naming no generation still reads what is kept.
+    let generation = one.state.lock().unwrap().generation.clone();
+    let resume = json!({"since":0,"venue":one.venue_id(),"generation":generation});
+    let mut zero = request(&one, "events.subscribe", resume)?;
+    zero.get_ref().set_read_timeout(Some(Duration::from_secs(5)))?;
+    assert_eq!(next(&mut zero)?["error"], "event history expired");
+    one.test_unsynced_home.store(false, Ordering::Release);
+    one.stopping.store(true, Ordering::Release);
+    // A completion that could not be committed reads running again, and still
+    // has its output age.
+    let unkept = hub(h.home.clone());
+    unkept.test_unsynced_home.store(true, Ordering::Release);
+    let heard = wire::Heard::new(Mutex::new(Instant::now()));
+    unkept.state.lock().unwrap().heard.insert("unkept".into(), heard);
+    finish_directly(&unkept, "unkept", "completed", false)?;
+    let status = call(&unkept, "turn.status", json!({"turn_id":"unkept"}))?;
+    assert_eq!(status["status"], "running", "{status}");
+    assert!(status["last_output_age_ms"].is_u64(), "{status}");
     // A directory that cannot be synced is as uncommitted as the rest.
     let one = hub(h.home.clone());
     one.test_unsynced_home.store(true, Ordering::Release);
@@ -509,6 +578,197 @@ fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
     let restarted = hub(h.home.clone());
     restarted.restore(&seats()?)?;
     assert_eq!(restarted.state.lock().unwrap().find("no-directory-sync")?["status"], "completed");
+    // Real exchanges: only an ending that says the turn is over reads idle.
+    for (stop, harness) in [
+        ("result\":{\"stopReason\":\"end_turn\"}", "harness.idle"),
+        ("result\":{\"stopReason\":\"cancelled\"}", "harness.state_unknown"),
+        ("result\":{}", "harness.state_unknown"),
+        ("error\":{}", "harness.idle"),
+    ] {
+        let one = hub(h.home.clone());
+        let (query, mut peer) = admitted_with(&one, json!({"id":1,"method":"session/prompt"}))?;
+        peer.get_mut()
+            .write_all(format!("{{\"id\":1,\"{stop}}}\n").as_bytes())?;
+        call(&one, "turn.wait", query)?;
+        let s = one.state.lock().unwrap();
+        assert_eq!(s.events.back().unwrap()["event"], harness, "{stop}");
+    }
+    // A request is announced by frame, and closed by its written reply or,
+    // without one, by the turn's end. Its id is never published.
+    for answer in [true, false] {
+        let one = hub(h.home.clone());
+        one.restore(&seats()?)?;
+        let since = one.state.lock().unwrap().durable.get();
+        let (query, mut peer) = admitted_with(&one, json!({"id":1,"method":"session/prompt"}))?;
+        write_line(peer.get_mut(), &json!({"id":"ask-PRIVATE","method":"session/request_permission"}))?;
+        let mut events = request(&one, "events.subscribe", json!({"since":since}))?;
+        let mut prompt = |kind: &str| -> Result<Value> {
+            loop {
+                let e = next(&mut events)?;
+                assert!(!e.to_string().contains("PRIVATE"), "{e}");
+                if e["event"] == kind {
+                    return Ok(e);
+                }
+            }
+        };
+        let waiting = prompt("harness.prompt_waiting")?;
+        let now = call(&one, "events.snapshot", json!({}))?;
+        assert_eq!(now["turns"][0]["prompts"], json!([{"frame":waiting["frame"],"writing":false}]), "{now}");
+        assert!(call(&one, "turn.status", query.clone())?.get("prompts").is_none());
+        if answer {
+            let reply = json!({"turn_id":query["turn_id"],"payload":{"id":"ask-PRIVATE","result":{}}});
+            call(&one, "turn.reply", reply)?;
+            assert_eq!(prompt("harness.prompt_reply_written")?["frame"], waiting["frame"]);
+        }
+        peer.get_mut().write_all(b"{\"id\":1,\"result\":{\"stopReason\":\"end_turn\"}}\n")?;
+        call(&one, "turn.wait", query)?;
+        let kinds: Vec<_> = one.state.lock().unwrap().events.iter()
+            .filter(|e| e["seq"].as_u64() > waiting["seq"].as_u64())
+            .map(|e| (e["event"].clone(), e["unknown"].clone()))
+            .collect();
+        let closed = kinds.iter().find(|(k, _)| k == "harness.prompt_closed");
+        assert_eq!(closed.map(|c| c.1.clone()), (!answer).then(|| json!(false)), "{kinds:?}");
+        one.stopping.store(true, Ordering::Release);
+    }
+    // A reply counts when its own frame is out, so a harness that reuses its
+    // id while the batch is still going has a new request. One that a later
+    // frame of the batch names may already be answered.
+    for again in [false, true] {
+        let one = hub(h.home.clone());
+        let (query, mut peer) = admitted_with(&one, json!({"id":1,"method":"session/prompt"}))?;
+        let ask = json!({"id":"re","method":"session/request_permission"});
+        write_line(peer.get_mut(), &ask)?;
+        let open = || -> Result<Value> {
+            let s = one.state.lock().unwrap();
+            Ok(s.find(query["turn_id"].as_str().unwrap())?["prompts"].clone())
+        };
+        while open()?.as_array().is_none_or(Vec::is_empty) {
+            thread::sleep(Duration::from_millis(10));
+        }
+        let first = open()?[0]["frame"].clone();
+        // Too large for the socket buffer: the batch waits for the peer.
+        let mut frames = vec![
+            json!({"id":"re","result":{}}),
+            json!({"method":"note","params":"x".repeat(200 * 1024)}),
+        ];
+        if again {
+            frames.push(json!({"id":"re","result":{}}));
+        }
+        let mut reply = request(&one, "turn.reply", json!({"turn_id":query["turn_id"],"payload":frames}))?;
+        assert_eq!(next(&mut peer)?, frames[0]);
+        write_line(peer.get_mut(), &ask)?;
+        let since = Instant::now();
+        while open()?[0]["frame"] == first || open()?[0]["writing"] != again {
+            assert!(since.elapsed() < HANG, "{}", open()?);
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(open()?.as_array().map(Vec::len), Some(1));
+        for frame in &frames[1..] {
+            assert_eq!(next(&mut peer)?, *frame);
+        }
+        next(&mut reply)?;
+        assert_eq!(open()?.as_array().map(Vec::len), Some(usize::from(!again)));
+        peer.get_mut().write_all(b"{\"id\":1,\"result\":{\"stopReason\":\"end_turn\"}}\n")?;
+        call(&one, "turn.wait", query.clone())?;
+        let seen: Vec<_> = one.state.lock().unwrap().events.iter()
+            .filter(|e| e["turn_id"] == query["turn_id"] && e["event"].as_str().unwrap().starts_with("harness.prompt_"))
+            .map(|e| (e["event"].as_str().unwrap().to_string(), e["unknown"].clone()))
+            .collect();
+        let last = match again {
+            true => ("harness.prompt_reply_written".to_string(), Value::Null),
+            false => ("harness.prompt_closed".to_string(), json!(false)),
+        };
+        assert_eq!(seen.len(), 4, "{seen:?}");
+        assert_eq!(seen[1].0, "harness.prompt_reply_written");
+        assert_eq!(seen[3], last);
+    }
+    // One reply to an id that two requests share answers neither for certain.
+    let one = hub(h.home.clone());
+    let (query, mut peer) = admitted_with(&one, json!({"id":1,"method":"session/prompt"}))?;
+    for _ in 0..2 {
+        write_line(peer.get_mut(), &json!({"id":"twice","method":"session/request_permission"}))?;
+    }
+    let open = || -> Result<Value> {
+        let s = one.state.lock().unwrap();
+        Ok(s.find(query["turn_id"].as_str().unwrap())?["prompts"].clone())
+    };
+    while open()?.as_array().is_none_or(|p| p.len() < 2) {
+        thread::sleep(Duration::from_millis(10));
+    }
+    let reply = json!({"turn_id":query["turn_id"],"payload":{"id":"twice","result":{}}});
+    call(&one, "turn.reply", reply)?;
+    let left = open()?;
+    assert!(left.as_array().unwrap().iter().all(|p| p["writing"] == true) && left[1].is_object(), "{left}");
+    peer.get_mut().write_all(b"{\"id\":1,\"result\":{\"stopReason\":\"end_turn\"}}\n")?;
+    call(&one, "turn.wait", query.clone())?;
+    let seen: Vec<_> = one.state.lock().unwrap().events.iter()
+        .filter(|e| e["turn_id"] == query["turn_id"] && e["event"].as_str().unwrap().starts_with("harness.prompt_"))
+        .map(|e| (e["event"].clone(), e["unknown"].clone()))
+        .collect();
+    let unknown = (json!("harness.prompt_closed"), json!(true));
+    assert_eq!(seen[2..], [unknown.clone(), unknown], "{seen:?}");
+    // Past the limit a request is not tracked, and since it may share an id,
+    // no later reply is reported as an answer.
+    let one = hub(h.home.clone());
+    let (query, mut peer) = admitted_with(&one, json!({"id":1,"method":"session/prompt"}))?;
+    for n in 0..PROMPTS + 8 {
+        write_line(peer.get_mut(), &json!({"id":n,"method":"session/request_permission"}))?;
+    }
+    // Replying once every request is in the journal.
+    let mut frames = request(&one, "turn.subscribe", query.clone())?;
+    for _ in 0..PROMPTS + 9 {
+        next(&mut frames)?;
+    }
+    let reply = json!({"turn_id":query["turn_id"],"payload":{"id":0,"result":{}}});
+    call(&one, "turn.reply", reply)?;
+    {
+        let s = one.state.lock().unwrap();
+        let turn = s.find(query["turn_id"].as_str().unwrap())?;
+        assert_eq!(turn["prompts"].as_array().map(Vec::len), Some(PROMPTS));
+        assert!(!s.events.iter()
+            .any(|e| e["turn_id"] == query["turn_id"] && e["event"] == "harness.prompt_reply_written"));
+    }
+    peer.get_mut().write_all(b"{\"id\":1,\"result\":{\"stopReason\":\"end_turn\"}}\n")?;
+    call(&one, "turn.wait", query)?;
+    // A reply is recorded as pending before it is written; one that cannot be
+    // recorded is refused, and never reaches the harness.
+    let one = hub(h.home.clone());
+    let (query, mut peer) = admitted_with(&one, json!({"id":1,"method":"session/prompt"}))?;
+    write_line(peer.get_mut(), &json!({"id":"ask","method":"session/request_permission"}))?;
+    while one.state.lock().unwrap().find(query["turn_id"].as_str().unwrap())?["prompts"].as_array().is_none() {
+        thread::sleep(Duration::from_millis(10));
+    }
+    one.test_unsynced_home.store(true, Ordering::Release);
+    let reply = json!({"turn_id":query["turn_id"],"payload":{"id":"ask","result":{}}});
+    assert_eq!(call(&one, "turn.reply", reply)?["error"], "directory sync");
+    peer.get_ref().set_read_timeout(Some(Duration::from_millis(400)))?;
+    assert!(next(&mut peer).is_err(), "an unrecorded reply was written");
+    // Let the worker end before the next turn takes the seat.
+    peer.get_mut().write_all(b"{\"id\":1,\"result\":{\"stopReason\":\"end_turn\"}}\n")?;
+    while !one.state.lock().unwrap().busy.is_empty() {
+        thread::sleep(Duration::from_millis(10));
+    }
+    // A turn keeps its output age for as long as it reads running, teardown
+    // included. Holding the venue keeps the teardown waiting.
+    let one = hub(h.home.clone());
+    let (query, _peer) = admitted_with(&one, json!({"id":1,"method":"session/prompt"}))?;
+    let venue = persistent::open()?;
+    // Cancel answers only once the turn ends, so it is read afterwards.
+    let mut cancel = request(&one, "turn.cancel", query.clone())?;
+    thread::sleep(Duration::from_millis(500));
+    let status = call(&one, "turn.status", query.clone())?;
+    assert_eq!(status["status"], "running", "{status}");
+    assert!(status["last_output_age_ms"].is_u64(), "{status}");
+    // There is no machine to stop, so let the teardown find none.
+    let row = persistent::current(&venue, "test")?.1;
+    let mut stopped = row.clone();
+    stopped["phase"] = json!("stopped");
+    venue.put(&stopped)?;
+    drop(venue);
+    next(&mut cancel)?;
+    persistent::open()?.put(&row)?;
+    let status = call(&one, "turn.status", query)?;
+    assert!(status.get("last_output_age_ms").is_none(), "{status}");
     // An ending seen but not synced to the journal is lost, not still to come.
     let one = hub(h.home.clone());
     one.test_unsynced_journal.store(true, Ordering::Release);
@@ -892,12 +1152,19 @@ fn control_roundtrip() -> Result {
     let mut input = String::new();
     BufReader::new(&vendor).read_line(&mut input)?;
     assert!(input.contains("ask"));
+    let age = |h: &Arc<Hub>| -> Result<u64> {
+        let status = call(h, "turn.status", json!({"turn_id":id}))?;
+        Ok(status["last_output_age_ms"].as_u64().unwrap())
+    };
+    thread::sleep(Duration::from_millis(500));
+    assert!(age(&h)? >= 500, "a silent turn ages");
     let mut first = request(&h, "turn.subscribe", json!({"turn_id":id}))?;
     let mut second = request(&h, "turn.subscribe", json!({"turn_id":id,"from_seq":2}))?;
     assert_eq!(next(&mut first)?["seq"], 1);
     write_line(&mut vendor, &json!({"method":"delta"}))?;
     assert_eq!(next(&mut first)?["seq"], 2);
     assert_eq!(next(&mut second)?["seq"], 2);
+    assert!(age(&h)? < 500, "output resets the age");
     write_line(&mut vendor, &json!({"id":1,"result":{}}))?;
     for reader in [&mut first, &mut second] {
         assert_eq!(next(reader)?["seq"], 3);
@@ -918,7 +1185,55 @@ fn control_roundtrip() -> Result {
         "completed"
     );
     let mut events = request(&h, "events.subscribe", json!({"seat":"test","since":1}))?;
-    assert_eq!(next(&mut events)?["event"], "turn.completed");
+    let mut generation = Value::Null;
+    for kind in ["harness.busy", "turn.completed", "harness.idle"] {
+        let e = next(&mut events)?;
+        assert_eq!(e["event"], kind);
+        assert_eq!(e["schema"], "pomar.events/v1");
+        assert!(e["at_ms"].is_u64(), "{e}");
+        generation = e["generation"].clone();
+    }
+    // A snapshot names the cursor to resume from and what is true at it.
+    let now = call(&h, "events.snapshot", json!({}))?;
+    assert_eq!(now["generation"], generation, "{now}");
+    assert_eq!(now["turns"], json!([]), "{now}");
+    let seat = now["seats"].as_array().unwrap().iter().find(|s| s["seat"] == "test").unwrap();
+    assert_eq!(seat["harness"], "idle", "{now}");
+    let resume = json!({"since":now["seq"],"venue":now["venue"],"generation":now["generation"]});
+    let mut resumed = request(&h, "events.subscribe", resume)?;
+    resumed.get_ref().set_read_timeout(Some(Duration::from_millis(400)))?;
+    assert!(next(&mut resumed).is_err(), "nothing follows the snapshot yet");
+    // An event published while the seat rows are read restarts the snapshot,
+    // so its cursor is never older than its rows; one that cannot settle says so.
+    let seq = now["seq"].as_u64().unwrap();
+    h.test_snapshot_events.store(1, Ordering::Release);
+    assert_eq!(call(&h, "events.snapshot", json!({}))?["seq"], seq + 1);
+    h.test_snapshot_events.store(100, Ordering::Release);
+    assert_eq!(call(&h, "events.snapshot", json!({}))?["error"], "unavailable");
+    h.test_snapshot_events.store(0, Ordering::Release);
+    assert_eq!(seat["busy"], false, "{now}");
+    // busy is read now, not at the cursor: a call whose last event is already
+    // in it still shows, and its end sends nothing.
+    let busy = |h: &Arc<Hub>| -> Result<(Value, Value)> {
+        let now = call(h, "events.snapshot", json!({}))?;
+        let seat = now["seats"].as_array().unwrap().iter().find(|s| s["seat"] == "test").unwrap().clone();
+        Ok((now["seq"].clone(), seat["busy"].clone()))
+    };
+    h.state.lock().unwrap().enter("test")?;
+    let during = busy(&h)?;
+    h.state.lock().unwrap().leave("test");
+    let after = busy(&h)?;
+    assert_eq!((&during.1, &after.1), (&json!(true), &json!(false)));
+    assert_eq!(during.0, after.0);
+    // The generation outlives the restart above, and another one is refused.
+    assert_eq!(generation.as_str(), Some(h.state.lock().unwrap().generation.as_str()));
+    for other in [
+        json!({"since":1,"generation":"g-other","venue":h.venue_id()}),
+        json!({"since":1,"generation":generation}),
+    ] {
+        let mut refused = request(&h, "events.subscribe", other)?;
+        assert_eq!(next(&mut refused)?["error"], "event history expired");
+    }
     // Exercise the actual control route with a subscriber and a single
     // vendor stream. A callback reuses the original request ID.
     let (a, peer) = UnixStream::pair()?;
@@ -1081,7 +1396,51 @@ fn interrupted_index_refuses_reexecution() -> Result {
         s.prior("demo", &json!("digest")).unwrap()["status"],
         "failed"
     );
-    assert_eq!(s.events.back().unwrap()["event"], "turn.failed");
+    let kinds = s.events.iter().map(|e| e["event"].as_str().unwrap());
+    assert!(kinds.eq(["turn.failed", "harness.state_unknown", "daemon.restarted"]));
+    let generation = s.generation.clone();
+    drop(s);
+    let again = hub(h.home.clone());
+    again.restore(&[])?;
+    assert_eq!(again.state.lock().unwrap().generation, generation);
+    // A restart closes what was open, and says whether a reply may have left.
+    let pending = hub(h.home.clone());
+    let mut s = State::default();
+    s.turns.push_back(json!({"turn_id":"t-2","seat":"demo","incarnation":"i-1","status":"running","seq":0,
+        "prompts":[{"frame":2,"writing":true},{"frame":3,"writing":false}]}));
+    pending.persist(&s)?;
+    let after = hub(h.home.clone());
+    after.restore(&[])?;
+    let closed: Vec<_> = after.state.lock().unwrap().events.iter()
+        .filter(|e| e["event"] == "harness.prompt_closed")
+        .map(|e| (e["frame"].clone(), e["unknown"].clone()))
+        .collect();
+    assert_eq!(closed, [(json!(2), json!(true)), (json!(3), json!(false))]);
+    after.persist(&State { generation: generation.clone(), ..State::default() })?;
+    // An index written before the harness map keeps what its events observed.
+    let older = hub(h.home.clone());
+    let mut s = State { generation: generation.clone(), ..State::default() };
+    s.event("harness.idle", "demo", &json!("i-1"), &Value::Null);
+    older.persist(&s)?;
+    let index = h.home.join("index");
+    let mut doc = crate::read(&index)?;
+    doc.as_object_mut().unwrap().remove("harness");
+    fs::write(&index, serde_json::to_vec(&doc)?)?;
+    let upgraded = hub(h.home.clone());
+    upgraded.restore(&[])?;
+    assert_eq!(upgraded.state.lock().unwrap().harness["demo"], json!({"incarnation":"i-1","state":"idle"}));
+    upgraded.persist(&State { generation: generation.clone(), ..State::default() })?;
+    // This venue has no identifier, so no cursor can name it.
+    for venue in [Value::Null, json!(5), json!("v-other")] {
+        let cursor = json!({"venue":venue,"generation":generation});
+        let mut refused = request(&again, "events.subscribe", cursor)?;
+        assert_eq!(next(&mut refused)?["error"], "event history expired", "{venue}");
+    }
+    // A reader that follows one seat still learns that the daemon restarted.
+    let mut seat = request(&again, "events.subscribe", json!({"seat":"demo"}))?;
+    let seen: Vec<_> = (0..4).map(|_| next(&mut seat)).collect::<Result<_>>()?;
+    assert_eq!(seen[3]["event"], "daemon.restarted");
+    again.stopping.store(true, Ordering::Release);
     fs::remove_dir_all(root)
 }
 

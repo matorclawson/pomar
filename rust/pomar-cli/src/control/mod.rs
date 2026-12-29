@@ -24,6 +24,9 @@ mod wire;
 pub(crate) use client::cli;
 
 const HISTORY: usize = 128;
+// Open requests tracked per turn; more than this are not announced.
+const PROMPTS: usize = 32;
+const SNAPSHOT_TRIES: usize = 8;
 const MAX_EVENTS: usize = 256;
 /// How long a turn that lost its connection watches its machine. An owner whose
 /// machine died takes a moment to exit, and only then does the seat say so.
@@ -38,14 +41,34 @@ const BLIND_END: Duration = Duration::from_millis(if cfg!(test) { 60 } else { 10
 struct State {
     turns: VecDeque<Value>,
     events: VecDeque<Value>,
+    // The highest event sequence in an index known to be on disk. `persist`
+    // holds the state by shared reference, hence the cell.
+    durable: std::cell::Cell<u64>,
+    // Names this run of sequence numbers; kept as long as the index is.
+    generation: String,
+    // The last harness state each seat's events announced, for the snapshot.
+    harness: BTreeMap<String, Value>,
     busy: BTreeSet<String>,
     waking: BTreeSet<String>,
     starting: BTreeMap<String, Value>,
     last: BTreeMap<String, Instant>,
     replies: BTreeMap<String, std::sync::mpsc::SyncSender<wire::Reply>>,
     cancels: BTreeMap<String, Arc<AtomicBool>>,
+    // For running turns only: ages are computed here, so readers compare no
+    // clocks, and nothing is persisted.
+    heard: BTreeMap<String, wire::Heard>,
     blocked: BTreeMap<String, String>,
     incidents: retention::Store,
+}
+/// A turn's open requests, held by its worker: ids are payload. Bounded in
+/// number, and each id to a digest.
+#[derive(Default)]
+struct Asked {
+    ids: Vec<(u64, [u8; 32])>,
+    overflowed: bool,
+}
+fn digest(id: &Value) -> [u8; 32] {
+    Sha256::digest(id.to_string()).into()
 }
 struct Hub {
     #[cfg(test)]
@@ -54,6 +77,9 @@ struct Hub {
     test_unsynced_journal: AtomicBool,
     #[cfg(test)]
     test_unsynced_home: AtomicBool,
+    // Events to publish between a snapshot's two reads.
+    #[cfg(test)]
+    test_snapshot_events: std::sync::atomic::AtomicU32,
     home: PathBuf,
     ttl: u64,
     max: usize,
@@ -142,6 +168,7 @@ fn summary(t: &Value) -> Value {
     let o = s.as_object_mut().unwrap();
     o.remove("key_hash");
     o.remove(incident::FACTS);
+    o.remove("prompts");
     s
 }
 fn num(v: &Value, k: &str, default: u64, max: u64) -> Result<u64> {
@@ -178,7 +205,15 @@ impl State {
             .find(|t| t["turn_id"] == id)
             .ok_or_else(|| io::Error::other("unknown turn"))
     }
+    fn note_harness(&mut self, kind: &str, name: &str, inc: &Value) {
+        let state = kind.strip_prefix("harness.");
+        if let Some(state) = state.filter(|s| !s.starts_with("prompt_")) {
+            self.harness
+                .insert(name.into(), json!({"incarnation":inc,"state":state}));
+        }
+    }
     fn event(&mut self, kind: &str, name: &str, inc: &Value, turn: &Value) {
+        self.note_harness(kind, name, inc);
         let seq = self
             .events
             .back()
@@ -186,11 +221,56 @@ impl State {
             .unwrap_or(0)
             + 1;
         self.events.push_back(
-            json!({"event":kind,"seat":name,"incarnation":inc,"turn_id":turn,"seq":seq}),
+            json!({"event":kind,"seat":name,"incarnation":inc,"turn_id":turn,"seq":seq,"at_ms":retention::now_ms()}),
         );
         if self.events.len() > MAX_EVENTS {
             self.events.pop_front();
         }
+    }
+    /// A prompt event names the journal frame of the request, never its id.
+    fn prompt(&mut self, kind: &str, turn: &Value, frame: &Value) {
+        let Some(t) = self.turns.iter().find(|t| t["turn_id"] == *turn) else {
+            return;
+        };
+        let (seat, inc) = (t["seat"].clone(), t["incarnation"].clone());
+        self.event(kind, seat.as_str().unwrap_or(""), &inc, turn);
+        if let Some(e) = self.events.back_mut() {
+            e["frame"] = frame.clone();
+        }
+    }
+    /// Closes what a turn leaves open. `unknown` where a reply may have left.
+    fn close_prompts(&mut self, turn: &Value) {
+        let open = self
+            .turns
+            .iter_mut()
+            .find(|t| t["turn_id"] == *turn)
+            .and_then(|t| t.as_object_mut()?.remove("prompts"));
+        for p in open.iter().filter_map(Value::as_array).flatten() {
+            self.prompt("harness.prompt_closed", turn, &p["frame"]);
+            if let Some(e) = self.events.back_mut() {
+                e["unknown"] = p["writing"].clone();
+            }
+        }
+    }
+    fn decorate(&self, mut row: Value) -> Value {
+        row["active_turn_id"] = self
+            .turns
+            .iter()
+            .find(|t| t["seat"] == row["id"] && active(t))
+            .map_or(Value::Null, |t| t["turn_id"].clone());
+        let name = row["id"].as_str().unwrap_or("");
+        let idle = if self.busy.contains(name) {
+            0
+        } else {
+            self.last.get(name).map_or(0, |t| t.elapsed().as_secs())
+        };
+        let reset = self
+            .blocked
+            .get(name)
+            .is_some_and(|inc| row["incarnation"] == *inc && row["phase"] != "stopped");
+        row["requires_restart"] = json!(reset);
+        row["idle_sec"] = json!(idle);
+        row
     }
     fn idle(&self, name: &str, ttl: u64) -> bool {
         ttl > 0
@@ -242,13 +322,72 @@ impl Hub {
         }
         Ok(d.join(format!("{id}.ndjson")))
     }
+    /// Records a request or a reply while its turn runs.
+    fn prompted(&self, turn: &str, asked: &mut Asked, prompt: wire::Prompt) -> Result {
+        let mut s = self.state.lock().unwrap();
+        let turn = json!(turn);
+        let Some(i) = s.turns.iter().position(|t| t["turn_id"] == turn) else {
+            return Ok(());
+        };
+        let mut open = s.turns[i]["prompts"].as_array().cloned().unwrap_or_default();
+        let mut announce = vec![];
+        match prompt {
+            wire::Prompt::Asked(frame, id) => {
+                if asked.ids.len() >= PROMPTS {
+                    // An untracked request may share a tracked one's id.
+                    asked.overflowed = true;
+                    return Ok(());
+                }
+                asked.ids.push((frame, digest(&id)));
+                open.push(json!({"frame":frame,"writing":false}));
+                announce.push(("harness.prompt_waiting", json!(frame)));
+            }
+            wire::Prompt::Writing(answers) => {
+                let answers: Vec<_> = answers.iter().map(digest).collect();
+                for (frame, _) in asked.ids.iter().filter(|(_, id)| answers.contains(id)) {
+                    for p in open.iter_mut().filter(|p| p["frame"] == *frame) {
+                        p["writing"] = json!(true);
+                    }
+                }
+            }
+            wire::Prompt::Written(answers) => {
+                let answers: Vec<_> = answers.iter().map(digest).collect();
+                // A reply to an id that several open requests share cannot
+                // say which it answered: they stay open, and close unknown.
+                let ids = &asked.ids;
+                let shared: Vec<_> = ids
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, (_, id))| ids[..*i].iter().any(|(_, other)| other == id))
+                    .map(|(_, (_, id))| *id)
+                    .collect();
+                asked.ids.retain(|(frame, id)| {
+                    let done = !asked.overflowed && answers.contains(id) && !shared.contains(id);
+                    if done {
+                        open.retain(|p| p["frame"] != *frame);
+                        announce.push(("harness.prompt_reply_written", json!(frame)));
+                    }
+                    !done
+                });
+            }
+        }
+        s.turns[i]["prompts"] = Value::Array(open);
+        for (kind, frame) in announce {
+            s.prompt(kind, &turn, &frame);
+        }
+        let saved = self.persist(&s);
+        if saved.is_err() {
+            self.stopping.store(true, Ordering::Release);
+        }
+        saved
+    }
     // Publish one snapshot of cursors, key hashes and lifecycle metadata.
     // Payloads stay exclusively in the corresponding runtime directory.
     fn persist(&self, s: &State) -> Result {
         let tmp = self.home.join(persistent::random("pending")?);
         save(
             &tmp,
-            &json!({"turns":s.turns,"events":s.events,"blocked":s.blocked,"incidents":s.incidents.snapshot()}),
+            &json!({"generation":s.generation,"harness":s.harness,"turns":s.turns,"events":s.events,"blocked":s.blocked,"incidents":s.incidents.snapshot()}),
         )?;
         fs::rename(tmp, self.home.join("index"))?;
         #[cfg(test)]
@@ -256,17 +395,28 @@ impl Hub {
             !self.test_unsynced_home.load(Ordering::Acquire),
             "directory sync",
         )?;
-        File::open(&self.home)?.sync_all()
+        File::open(&self.home)?.sync_all()?;
+        let newest = s.events.back().and_then(|e| e["seq"].as_u64());
+        s.durable.set(newest.unwrap_or(0));
+        Ok(())
     }
     fn restore(&self, rows: &[Value]) -> Result {
         let mut s = self.state.lock().unwrap();
         let p = self.home.join("index");
+        s.generation = persistent::random("g")?;
         if p.try_exists()? {
             let f = owner::input(&p)?;
             // The turn state and events, and beside them the incident store.
             let limit = (2 * 1024 * 1024 + 2 * retention::BYTES) as u64;
             ensure(f.metadata()?.len() <= limit, "invalid control index")?;
             let doc: Value = serde_json::from_reader(f.take(limit))?;
+            // An index from before generations starts one.
+            if let Some(g) = doc["generation"].as_str() {
+                s.generation = g.into();
+            }
+            if let Some(harness) = doc.get("harness") {
+                s.harness = serde_json::from_value(harness.clone())?;
+            }
             s.turns = serde_json::from_value(doc["turns"].clone())?;
             s.events = serde_json::from_value(doc["events"].clone())?;
             s.blocked = serde_json::from_value(doc["blocked"].clone())?;
@@ -274,6 +424,14 @@ impl Hub {
                 s.turns.len() <= HISTORY && s.events.len() <= MAX_EVENTS,
                 "invalid history",
             )?;
+            // An index from before the map says the same in its events.
+            if doc.get("harness").is_none() {
+                for e in s.events.clone() {
+                    if let (Some(kind), Some(seat)) = (e["event"].as_str(), e["seat"].as_str()) {
+                        s.note_harness(kind, seat, &e["incarnation"]);
+                    }
+                }
+            }
             for i in 0..s.turns.len() {
                 if active(&s.turns[i]) {
                     let t = &mut s.turns[i];
@@ -293,8 +451,12 @@ impl Hub {
                     let id = t["turn_id"].clone();
                     s.blocked.insert(seat.clone(), inc.clone());
                     s.event("turn.failed", &seat, &json!(inc), &id);
+                    s.close_prompts(&id);
+                    // The restart says nothing about the harness.
+                    s.event("harness.state_unknown", &seat, &json!(inc), &id);
                 }
             }
+            s.event("daemon.restarted", "", &Value::Null, &Value::Null);
             match doc.get("incidents") {
                 Some(store) => s.incidents = retention::Store::load(store)?,
                 None => s.incidents = retention::Store::migrate(&s.turns, retention::now_ms()),
@@ -376,26 +538,8 @@ impl Hub {
         }
         Ok(answer)
     }
-    fn decorate(&self, mut row: Value) -> Value {
-        let s = self.state.lock().unwrap();
-        row["active_turn_id"] = s
-            .turns
-            .iter()
-            .find(|t| t["seat"] == row["id"] && active(t))
-            .map_or(Value::Null, |t| t["turn_id"].clone());
-        let name = row["id"].as_str().unwrap_or("");
-        let idle = if s.busy.contains(name) {
-            0
-        } else {
-            s.last.get(name).map_or(0, |t| t.elapsed().as_secs())
-        };
-        let reset = s
-            .blocked
-            .get(name)
-            .is_some_and(|inc| row["incarnation"] == *inc && row["phase"] != "stopped");
-        row["requires_restart"] = json!(reset);
-        row["idle_sec"] = json!(idle);
-        row
+    fn decorate(&self, row: Value) -> Value {
+        self.state.lock().unwrap().decorate(row)
     }
     fn wake(&self, name: &str, p: &Value) -> Result<Value> {
         // Count in-flight boots even before their ledger intent appears.
@@ -607,9 +751,11 @@ impl Hub {
             }
             s.turns.push_back(t.clone());
             s.event("turn.started", name, &row["incarnation"], &json!(id));
+            s.event("harness.busy", name, &row["incarnation"], &json!(id));
             if let Err(e) = self.persist(&s) {
                 self.stopping.store(true, Ordering::Release);
                 s.turns.pop_back();
+                s.events.pop_back();
                 s.events.pop_back();
                 return Err(e);
             }
@@ -620,6 +766,8 @@ impl Hub {
             let (tx, rx) = std::sync::mpsc::sync_channel(1);
             s.replies.insert(id.clone(), tx);
             s.cancels.insert(id.clone(), cancel.clone());
+            let heard = wire::Heard::new(Mutex::new(Instant::now()));
+            s.heard.insert(id.clone(), heard.clone());
             drop(s);
             let hub = self.clone();
             let name = name.to_owned();
@@ -628,6 +776,12 @@ impl Hub {
             let spawn = thread::Builder::new().spawn(move || {
                 let start = Instant::now();
                 let mut log = wire::Journal::new(&turn, &mut journal);
+                log.heard = heard;
+                let mut asked = Asked::default();
+                let (teller, told) = (hub.clone(), turn.clone());
+                log.prompts = Some(Box::new(move |prompt| {
+                    teller.prompted(&told, &mut asked, prompt)
+                }));
                 let outcome = (|| {
                     let sock = persistent::rpc_socket(&name, &inc)
                         .and_then(|path| hub.dial(&path))
@@ -780,6 +934,8 @@ impl Hub {
                 None => s.incidents.mark_unknown(),
             }
         }
+        let before = s.events.back().and_then(|e| e["seq"].as_u64()).unwrap_or(0);
+        s.close_prompts(&json!(id));
         let t = s.turns.iter_mut().find(|t| t["turn_id"] == id).unwrap();
         if let Some(value) = outcome {
             t["teardown"] = json!(value);
@@ -816,6 +972,19 @@ impl Hub {
         let ended = t.clone();
         s.incidents.add(&ended, retention::now_ms());
         s.event(&format!("turn.{status}"), name, &json!(inc), &json!(id));
+        // Idle is claimed only for a turn that completed, or that the provider
+        // itself ended in failure, on a machine left running. An unfinished or
+        // refused turn may leave the harness working. A stopped machine has no
+        // harness to report on.
+        let over = status == "completed" || (reason == Some("provider_error") && bound);
+        let harness = match outcome {
+            Some("stopped") => None,
+            None if !ambiguous && over => Some("harness.idle"),
+            _ => Some("harness.state_unknown"),
+        };
+        if let Some(kind) = harness {
+            s.event(kind, name, &json!(inc), &json!(id));
+        }
         if self.persist(&s).is_err() {
             self.stopping.store(true, Ordering::Release);
             // Publish no ending that a restart could contradict. The lock is
@@ -825,9 +994,15 @@ impl Hub {
                 let t = s.turns.iter_mut().find(|t| t["turn_id"] == id).unwrap();
                 t["status"] = json!("running");
                 t.as_object_mut().unwrap().remove(incident::FACTS);
-                s.events.pop_back();
+                while s.events.back().and_then(|e| e["seq"].as_u64()) > Some(before) {
+                    s.events.pop_back();
+                }
                 s.incidents.withdraw(id);
             }
+        }
+        // A turn keeps its output age for as long as it reads running.
+        if s.find(id).is_ok_and(|t| !active(t)) {
+            s.heard.remove(id);
         }
         drop(writer);
         s.leave(name);
@@ -888,34 +1063,130 @@ impl Hub {
             thread::sleep(Duration::from_millis(40));
         }
     }
+    /// Every state an event can announce, as of one sequence number. Seat
+    /// rows are read outside the lock and kept only if no event was published
+    /// meanwhile. A seat marked busy may still be ahead: its ledger can change
+    /// before the event saying so.
+    fn snapshot(&self) -> Result<Value> {
+        let unavailable = || io::Error::other("unavailable");
+        let venue = self.venue_id().ok_or_else(unavailable)?;
+        // Memory ahead of the index holds state a restart may not have.
+        let committed = |s: &State| -> Result<u64> {
+            let newest = s.events.back().and_then(|e| e["seq"].as_u64()).unwrap_or(0);
+            ensure(
+                !self.stopping.load(Ordering::Acquire) && newest == s.durable.get(),
+                "unavailable",
+            )?;
+            Ok(newest)
+        };
+        for _ in 0..SNAPSHOT_TRIES {
+            let before = committed(&*self.state.lock().unwrap())?;
+            let rows = seats()?;
+            #[cfg(test)]
+            self.interrupt_snapshot()?;
+            let s = self.state.lock().unwrap();
+            if committed(&s)? != before {
+                continue;
+            }
+            let turns: Vec<Value> = s
+                .turns
+                .iter()
+                .filter(|t| active(t))
+                .map(|t| {
+                    let age = t["turn_id"]
+                        .as_str()
+                        .and_then(|id| s.heard.get(id))
+                        .map(|heard| heard.lock().unwrap().elapsed().as_millis() as u64);
+                    let prompts = t.get("prompts").cloned().unwrap_or_else(|| json!([]));
+                    json!({"turn_id":t["turn_id"],"seat":t["seat"],"incarnation":t["incarnation"],"last_output_age_ms":age,"prompts":prompts})
+                })
+                .collect();
+            let seats: Vec<Value> = rows
+                .into_iter()
+                .map(|row| {
+                    let row = s.decorate(row);
+                    let name = row["id"].as_str().unwrap_or("");
+                    // A state belongs to the machine it was observed on.
+                    let state = s
+                        .harness
+                        .get(name)
+                        .filter(|h| h["incarnation"] == row["incarnation"] && row["phase"] != "stopped")
+                        .map_or(Value::Null, |h| h["state"].clone());
+                    let busy = s.busy.contains(name) || s.waking.contains(name);
+                    json!({"seat":row["id"],"incarnation":row["incarnation"],"phase":row["phase"],"busy":busy,
+                        "harness":state,"requires_restart":row["requires_restart"],"idle_sec":row["idle_sec"]})
+                })
+                .collect();
+            return Ok(
+                json!({"schema":"pomar.events/v1","venue":venue,"generation":s.generation,"seq":before,"seats":seats,"turns":turns}),
+            );
+        }
+        Err(unavailable())
+    }
+    #[cfg(test)]
+    fn interrupt_snapshot(&self) -> Result {
+        if self
+            .test_snapshot_events
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1))
+            .is_ok()
+        {
+            let mut s = self.state.lock().unwrap();
+            s.event("seat.up", "between", &Value::Null, &Value::Null);
+            self.persist(&s)?;
+        }
+        Ok(())
+    }
     fn events(&self, p: &Value, out: &mut UnixStream) -> Result {
         let mut cursor = num(p, "since", 0, u64::MAX)?;
+        let venue = self.venue_id();
+        let generation = self.state.lock().unwrap().generation.clone();
+        // A cursor is all three; a reader that names another venue or
+        // generation holds sequence numbers that mean nothing here. Naming
+        // neither is the earlier form of the call.
+        ensure(
+            (p["venue"].is_null() && p["generation"].is_null())
+                || (venue.is_some()
+                    && p["venue"].as_str() == venue.as_deref()
+                    && p["generation"] == generation.as_str()),
+            "event history expired",
+        )?;
         while !self.stopping.load(Ordering::Acquire) {
             if disconnected(out)? {
                 break;
             }
-            let events: VecDeque<_> = self
-                .state
-                .lock()
-                .unwrap()
-                .events
-                .iter()
-                .filter(|v| v["seq"].as_u64().is_some_and(|n| n > cursor))
-                .cloned()
-                .collect();
-            if let Some(first) = events.front() {
+            // An event still only in memory is not served: a restart could
+            // give its sequence to a different one.
+            let events: VecDeque<_> = {
+                let s = self.state.lock().unwrap();
+                // Against the whole ring: unsent events can push out every
+                // durable one, which would leave nothing below to compare.
+                let oldest = s.events.front().and_then(|v| v["seq"].as_u64());
                 ensure(
-                    cursor == 0 || cursor.saturating_add(1) >= first["seq"].as_u64().unwrap(),
+                    // Zero asks for whatever is kept, unless the reader
+                    // names the generation it is resuming.
+                    (cursor == 0 && p["generation"].is_null())
+                        || oldest.is_none_or(|n| n <= cursor.saturating_add(1)),
                     "event history expired",
                 )?;
-            }
+                let new = |n: u64| n > cursor && n <= s.durable.get();
+                s.events
+                    .iter()
+                    .filter(|v| v["seq"].as_u64().is_some_and(new))
+                    .cloned()
+                    .collect()
+            };
             for e in events {
                 let n = e["seq"].as_u64().unwrap();
                 if n <= cursor {
                     continue;
                 }
                 cursor = n;
-                if p["seat"].is_null() || e["seat"] == p["seat"] {
+                // The daemon's own events name no seat and go to every reader.
+                if p["seat"].is_null() || e["seat"] == p["seat"] || e["seat"] == "" {
+                    let mut e = e;
+                    e["schema"] = json!("pomar.events/v1");
+                    e["venue"] = json!(venue);
+                    e["generation"] = json!(generation);
                     write_line(out, &e)?;
                 }
             }
@@ -998,7 +1269,15 @@ impl Hub {
                     .map(summary)
                     .collect(),
             ),
-            "turn.status" => summary(self.state.lock().unwrap().find(id()?)?),
+            "turn.status" => {
+                let s = self.state.lock().unwrap();
+                let mut status = summary(s.find(id()?)?);
+                if let Some(heard) = s.heard.get(id()?) {
+                    let age = heard.lock().unwrap().elapsed().as_millis() as u64;
+                    status["last_output_age_ms"] = json!(age);
+                }
+                status
+            }
             "turn.incident" => self.incident(p)?,
             "turn.incidents" => self.incidents(p)?,
             "turn.cancel" => {
@@ -1014,6 +1293,7 @@ impl Hub {
                 return self.watch(id()?, p, out, method == "turn.subscribe")
             }
             "events.subscribe" => return self.events(p, out),
+            "events.snapshot" => self.snapshot()?,
             _ => return Err(io::Error::other("unknown method")),
         };
         write_line(out, &result)
@@ -1138,6 +1418,8 @@ fn serve(path: &Path, p: &Value) -> Result {
         test_unsynced_journal: AtomicBool::new(false),
         #[cfg(test)]
         test_unsynced_home: AtomicBool::new(false),
+        #[cfg(test)]
+        test_snapshot_events: Default::default(),
         home,
         ttl: num(p, "idle_ttl", num(&policy,"idle_ttl",0,31536000)?, 31536000)?,
         max: num(p, "max_active_seats", num(&policy,"max_active_seats",128,HISTORY as u64)?, HISTORY as u64)? as usize,

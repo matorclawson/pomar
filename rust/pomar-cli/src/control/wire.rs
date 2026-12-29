@@ -81,7 +81,27 @@ pub(super) struct Journal<'a> {
     /// Set when the frame that ended the turn was the provider's word on it:
     /// whether that frame was written.
     pub(super) ending: Option<bool>,
+    /// When the peer last completed a frame, or else when the turn began.
+    pub(super) heard: Heard,
+    /// Told of the peer's requests and of replies to them.
+    pub(super) prompts: Option<Box<dyn FnMut(Prompt) -> Result>>,
 }
+pub(super) enum Prompt {
+    /// The peer sent a request, journaled as this frame.
+    Asked(u64, Value),
+    /// A reply to these ids is about to be written. An error refuses it.
+    Writing(Vec<Value>),
+    /// It was written and journaled.
+    Written(Vec<Value>),
+}
+fn answered(frames: &[Value]) -> Vec<Value> {
+    frames
+        .iter()
+        .filter(|f| f.get("method").is_none())
+        .filter_map(|f| f.get("id").cloned())
+        .collect()
+}
+pub(super) type Heard = std::sync::Arc<std::sync::Mutex<std::time::Instant>>;
 impl<'a> Journal<'a> {
     pub(super) fn new(id: &'a str, sink: &'a mut dyn Write) -> Self {
         Self {
@@ -89,6 +109,8 @@ impl<'a> Journal<'a> {
             sink,
             lost: None,
             ending: None,
+            heard: std::sync::Arc::new(std::sync::Mutex::new(std::time::Instant::now())),
+            prompts: None,
             seq: 0,
             bytes: 0,
             reserved: 0,
@@ -108,6 +130,9 @@ impl<'a> Journal<'a> {
     #[cfg(test)]
     pub(super) fn cost_of(&self, v: &Value) -> usize {
         self.cost(v)
+    }
+    fn prompt(&mut self, prompt: Prompt) -> Result {
+        self.prompts.as_mut().map_or(Ok(()), |tell| tell(prompt))
     }
     fn emit(&mut self, dir: &str, data: &Value) -> Result {
         let frame = json!({"turn_id":self.id,"event":"turn.delta","seq":self.seq+1,"direction":dir,"data":data});
@@ -417,6 +442,11 @@ pub(super) fn exchange(
                     let _ = batch.ack.send(Err(e));
                     continue;
                 }
+                if let Err(e) = log.prompt(Prompt::Writing(answered(&batch.frames))) {
+                    log.reserved = 0;
+                    let _ = batch.ack.send(Err(e));
+                    continue;
+                }
                 reply = Some(batch);
                 index = 0;
             }
@@ -472,6 +502,14 @@ pub(super) fn exchange(
                     if sent == pending.len() {
                         log.emit("out", &input[index])?;
                         started.sent(&input[index]);
+                        // Each reply counts as soon as it is out: the harness
+                        // may reuse its id before the batch finishes. Written
+                        // either way; a failure to record that leaves it
+                        // unknown.
+                        let replied = answered(std::slice::from_ref(&input[index]));
+                        if !initial && !replied.is_empty() {
+                            let _ = log.prompt(Prompt::Written(replied));
+                        }
                         index += 1;
                         pending.clear();
                         sent = 0;
@@ -551,9 +589,23 @@ pub(super) fn exchange(
                         }
                     }
                     let bound = done.is_some() && started.authoritative(&end, &v);
+                    // Heard even if the journal cannot keep it.
+                    *log.heard.lock().unwrap() = Instant::now();
                     let saved = log.emit("in", &v);
                     if bound {
                         log.ending = Some(saved.is_ok());
+                    }
+                    if saved.is_ok()
+                        && done.is_none()
+                        && v.get("method").is_some()
+                        && v.get("id").is_some()
+                    {
+                        log.prompt(Prompt::Asked(log.seq, v["id"].clone()))?;
+                        // A reply still queued in this batch may reach it.
+                        let queued = reply.as_ref().map_or(&[][..], |r| &r.frames[index..]);
+                        if answered(queued).contains(&v["id"]) {
+                            log.prompt(Prompt::Writing(vec![v["id"].clone()]))?;
+                        }
                     }
                     if let Err(e) = saved {
                         // The provider has already said the turn failed: that

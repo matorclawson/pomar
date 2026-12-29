@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- `events.subscribe` sends an event only once the index holding it is on disk, and expires a cursor the retained history no longer covers.
 - `incident_coverage` reads `incomplete` when a turn lost its connection and the daemon could not look at its machine, at all or at the end of its watch, because the venue was held.
 - A turn is no longer reported as completed when the daemon cannot record it durably.
 - Directory shares and scratch paths now refuse Pomar's `ac.zeo` config, state and log directories, as they already refused the legacy ones.
@@ -10,6 +11,11 @@
 - The formula written by `tools/package-macos.sh --homebrew` runs `pomar` through an exec script, so the CLI finds `pomar-host`, `guestd` and `launch`. Its test checks the CLI version (#260).
 
 ### Added
+- `boot.json` also times `archive_check`, `manager_init`, `image_lookup` and `launch_custody`.
+- Events `harness.prompt_waiting`, `harness.prompt_reply_written` and `harness.prompt_closed` follow a harness's requests during a turn.
+- The daemon method `events.snapshot` returns seats, running turns and the cursor to resume `events.subscribe` from.
+- `turn.status` reports `last_output_age_ms` for a running turn.
+- `events.subscribe` events carry the `pomar.events/v1` envelope (`schema`, `venue`, `generation`, `at_ms`), and add `harness.busy`, `harness.idle`, `harness.state_unknown` and `daemon.restarted`. Every subscriber receives the new kinds, and the 256 retained events now cover about half as many turns.
 - Measured real-VM benchmarks in BENCHMARKS.md, with the harness that produces them (`tools/bench-live.py`).
 - The daemon method `turn.incidents` lists the turns whose incident records are retained, in pages.
 - `pomar acp-bridge` translates ACP for Codex seats; not yet qualified with a live guest turn.
