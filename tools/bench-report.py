@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes BENCHMARKS.md, its charts and the site bundle from bench-live.py output.
 
-    python3 -B tools/bench-report.py SEALED.json FULL.json
+    python3 -B tools/bench-report.py SEALED.json REHASHED.json
 
 Every number comes from the two raw files, which are copied beside the charts.
 """
@@ -70,11 +70,16 @@ def table(rows):
 def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__)
-    sealed_path, full_path = Path(sys.argv[1]), Path(sys.argv[2])
-    sealed, full = json.loads(sealed_path.read_text()), json.loads(full_path.read_text())
-    for run, expected in ((sealed, True), (full, False)):
+    sealed_path, rehashed_path = Path(sys.argv[1]), Path(sys.argv[2])
+    sealed, rehashed = json.loads(sealed_path.read_text()), json.loads(rehashed_path.read_text())
+    # `base` hashes the base image at each boot. Pomar's `full`, which also hashes
+    # the work image, is a third mode and is not measured here.
+    for run, expected, mode in ((sealed, True, "sealed"), (rehashed, False, "base")):
         if not (run["measured"] and run["teardown_ok"]) or run["sealed_profile"] is not expected:
             sys.exit("both runs must have measured and torn down cleanly, sealed first")
+        booted = {s["host"]["verification"] for k in ("first_boot", "wake") for s in run["samples"][k]}
+        if booted != {mode}:
+            sys.exit(f"expected every recorded boot to verify as {mode}, saw {sorted(booted)}")
         # Do not take the harness's word for it: every seat needs its own last look.
         expected_seats = {f"b{i}" for i in range(run["seats"])}
         final = run["checks"].get("final_seat_phase", {})
@@ -86,19 +91,19 @@ def main():
             sys.exit("a run does not show a clean end: daemon, processes or reservations")
     for key in ("kit_sha256", "inputs", "host", "guest", "seats", "harness_sha256", "version",
                 "source_commit_declared"):
-        if sealed[key] != full[key]:
+        if sealed[key] != rehashed[key]:
             sys.exit(f"the runs differ in {key}")
     commit = sealed["source_commit_declared"]
     OUT.mkdir(parents=True, exist_ok=True)
 
     seats = sealed["seats"]
-    runs = {"sealed": sealed, "full": full}
+    runs = {"sealed": sealed, "rehashed": rehashed}
     names = sorted(sealed["samples"])
     stats = {mode: {n: summary(run, n) for n in names} for mode, run in runs.items()}
     boot = [("Wake, sealed profile", stats["sealed"]["wake"]),
-            ("Wake, base rehashed", stats["full"]["wake"]),
+            ("Wake, base rehashed", stats["rehashed"]["wake"]),
             (f"{seats} seats at once, sealed", stats["sealed"]["wake_all_seats"]),
-            (f"{seats} seats at once, rehashed", stats["full"]["wake_all_seats"])]
+            (f"{seats} seats at once, rehashed", stats["rehashed"]["wake_all_seats"])]
     control = [("Turn round trip", stats["sealed"]["turn"]),
                ("Incident read", stats["sealed"]["incident_read"]),
                ("Daemon restart", stats["sealed"]["daemon_restart"]),
@@ -114,13 +119,13 @@ def main():
     for phase in phases:
         medians[phase] = {m: round(statistics.median(s["host"][phase] for s in r["samples"]["wake"]), 1)
                           for m, r in runs.items()}
-        phase_rows.append(f"| `{phase}` | {show(medians[phase]['sealed'])} | {show(medians[phase]['full'])} |")
+        phase_rows.append(f"| `{phase}` | {show(medians[phase]['sealed'])} | {show(medians[phase]['rehashed'])} |")
     kills = {m: r["checks"]["incident_unchanged_after_daemon_kill"] for m, r in runs.items()}
     survived, tried = (sum(k[i] for k in kills.values()) for i in (0, 1))
     phases_final = sorted({p for r in runs.values() for p in r["checks"]["final_seat_phase"].values()})
 
     (OUT / "sealed.json").write_text(sealed_path.read_text())
-    (OUT / "full.json").write_text(full_path.read_text())
+    (OUT / "rehashed.json").write_text(rehashed_path.read_text())
     method = {
         "wake": "wall time of the `pomar seat wake` CLI process for a parked seat; the park is not timed",
         "wake_all_seats": "wall time until every concurrent `seat wake` returned",
@@ -148,7 +153,7 @@ def main():
               "kit_sha256": sealed["kit_sha256"], "harness_sha256": sealed["harness_sha256"],
               "results": stats, "boot_phase_median_ms": medians,
               "incident_unchanged_after_daemon_kill": {"held": survived, "tried": tried},
-              "charts": ["wake.svg", "control.svg"], "raw": ["sealed.json", "full.json"]}
+              "charts": ["wake.svg", "control.svg"], "raw": ["sealed.json", "rehashed.json"]}
     (OUT / "bench.json").write_text(json.dumps(bundle, indent=1) + "\n")
 
     guest = sealed["guest"]
@@ -206,7 +211,7 @@ seats keep their disk. Apple's virtualization helper processes were not checked.
 - More than {seats} seats at once, or a sustained load.
 - Real agents and providers.
 - A first boot's distribution: each run has one sample ({show(stats['sealed']['first_boot']['median_ms'])} sealed,
-  {show(stats['full']['first_boot']['median_ms'])} rehashed).
+  {show(stats['rehashed']['first_boot']['median_ms'])} rehashed).
 
 ## Reproduce
 
@@ -216,11 +221,11 @@ pinned inputs that you approve yourself.
 
 ```sh
 python3 -B tools/bench-live.py KIT PROFILE NEW_VENUE sealed.json --source-commit SHA --seal
-python3 -B tools/bench-live.py KIT PROFILE NEW_VENUE_2 full.json --source-commit SHA
-python3 -B tools/bench-report.py sealed.json full.json
+python3 -B tools/bench-live.py KIT PROFILE NEW_VENUE_2 rehashed.json --source-commit SHA
+python3 -B tools/bench-report.py sealed.json rehashed.json
 ```
 
-Raw samples: [sealed.json](docs/benchmarks/sealed.json), [full.json](docs/benchmarks/full.json).
+Raw samples: [sealed.json](docs/benchmarks/sealed.json), [rehashed.json](docs/benchmarks/rehashed.json).
 Summary for other sites: [bench.json](docs/benchmarks/bench.json).
 """)
 
