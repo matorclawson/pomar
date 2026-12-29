@@ -1160,6 +1160,19 @@ fn control_roundtrip() -> Result {
     assert_eq!(call(&h, "events.snapshot", json!({}))?["error"], "unavailable");
     h.test_snapshot_events.store(0, Ordering::Release);
     assert_eq!(seat["busy"], false, "{now}");
+    // busy is read now, not at the cursor: a call whose last event is already
+    // in it still shows, and its end sends nothing.
+    let busy = |h: &Arc<Hub>| -> Result<(Value, Value)> {
+        let now = call(h, "events.snapshot", json!({}))?;
+        let seat = now["seats"].as_array().unwrap().iter().find(|s| s["seat"] == "test").unwrap().clone();
+        Ok((now["seq"].clone(), seat["busy"].clone()))
+    };
+    h.state.lock().unwrap().enter("test")?;
+    let during = busy(&h)?;
+    h.state.lock().unwrap().leave("test");
+    let after = busy(&h)?;
+    assert_eq!((&during.1, &after.1), (&json!(true), &json!(false)));
+    assert_eq!(during.0, after.0);
     // The generation outlives the restart above, and another one is refused.
     assert_eq!(generation.as_str(), Some(h.state.lock().unwrap().generation.as_str()));
     for other in [
@@ -1352,6 +1365,19 @@ fn interrupted_index_refuses_reexecution() -> Result {
         .collect();
     assert_eq!(closed, [(json!(2), json!(true)), (json!(3), json!(false))]);
     after.persist(&State { generation: generation.clone(), ..State::default() })?;
+    // An index written before the harness map keeps what its events observed.
+    let older = hub(h.home.clone());
+    let mut s = State { generation: generation.clone(), ..State::default() };
+    s.event("harness.idle", "demo", &json!("i-1"), &Value::Null);
+    older.persist(&s)?;
+    let index = h.home.join("index");
+    let mut doc = crate::read(&index)?;
+    doc.as_object_mut().unwrap().remove("harness");
+    fs::write(&index, serde_json::to_vec(&doc)?)?;
+    let upgraded = hub(h.home.clone());
+    upgraded.restore(&[])?;
+    assert_eq!(upgraded.state.lock().unwrap().harness["demo"], json!({"incarnation":"i-1","state":"idle"}));
+    upgraded.persist(&State { generation: generation.clone(), ..State::default() })?;
     // This venue has no identifier, so no cursor can name it.
     for venue in [Value::Null, json!(5), json!("v-other")] {
         let cursor = json!({"venue":venue,"generation":generation});

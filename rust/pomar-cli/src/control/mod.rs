@@ -205,12 +205,15 @@ impl State {
             .find(|t| t["turn_id"] == id)
             .ok_or_else(|| io::Error::other("unknown turn"))
     }
-    fn event(&mut self, kind: &str, name: &str, inc: &Value, turn: &Value) {
+    fn note_harness(&mut self, kind: &str, name: &str, inc: &Value) {
         let state = kind.strip_prefix("harness.");
         if let Some(state) = state.filter(|s| !s.starts_with("prompt_")) {
             self.harness
                 .insert(name.into(), json!({"incarnation":inc,"state":state}));
         }
+    }
+    fn event(&mut self, kind: &str, name: &str, inc: &Value, turn: &Value) {
+        self.note_harness(kind, name, inc);
         let seq = self
             .events
             .back()
@@ -421,6 +424,14 @@ impl Hub {
                 s.turns.len() <= HISTORY && s.events.len() <= MAX_EVENTS,
                 "invalid history",
             )?;
+            // An index from before the map says the same in its events.
+            if doc.get("harness").is_none() {
+                for e in s.events.clone() {
+                    if let (Some(kind), Some(seat)) = (e["event"].as_str(), e["seat"].as_str()) {
+                        s.note_harness(kind, seat, &e["incarnation"]);
+                    }
+                }
+            }
             for i in 0..s.turns.len() {
                 if active(&s.turns[i]) {
                     let t = &mut s.turns[i];
