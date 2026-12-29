@@ -11,6 +11,7 @@
 - The formula written by `tools/package-macos.sh --homebrew` runs `pomar` through an exec script, so the CLI finds `pomar-host`, `guestd` and `launch`. Its test checks the CLI version (#260).
 
 ### Added
+- `boot.json` also times `archive_check`, `manager_init`, `image_lookup` and `launch_custody`.
 - The daemon method `events.snapshot` returns seats, running turns and the cursor to resume `events.subscribe` from.
 - `turn.status` reports `last_output_age_ms` for a running turn.
 - `events.subscribe` events carry the `pomar.events/v1` envelope (`schema`, `venue`, `generation`, `at_ms`), and add `harness.busy`, `harness.idle`, `harness.state_unknown` and `daemon.restarted`. Every subscriber receives the new kinds, and the 256 retained events now cover about half as many turns.

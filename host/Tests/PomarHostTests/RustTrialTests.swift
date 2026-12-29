@@ -232,7 +232,7 @@ import Testing
                       launcherSHA256: "", scratchRoot: dir.path, baseSHA256: "", keepFailedScratch: false)
     var t: [String: UInt64] = ["start": Trial.now() - 1, "mode": 1, "cloned": 2, "copied": 0,
         "seed_check": 1, "store_clone": 1, "rootfs_clone": 1, "vz_create_start": 1,
-        "guest_setup": 1, "extra": 77]
+        "guest_setup": 1, "extra": 77, "manager_init": 3]
     #expect(throws: (any Error).self) { try trial.saveBoot(t) }
     t["guestd_ready"] = 1
     try trial.saveBoot(t)
@@ -242,6 +242,8 @@ import Testing
     #expect(row["extra"] == nil)
     #expect(row["start"] == nil)
     #expect(row["cloned"] as? Int == 2)
+    #expect(row["manager_init"] as? Int == 3)
+    #expect(row["image_lookup"] == nil)
     #expect((row["total_boot_to_ready"] as? Int ?? 0) > 0)
     #expect(throws: (any Error).self) { try trial.saveBoot(t) }
 }
