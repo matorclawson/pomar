@@ -941,12 +941,19 @@ fn control_roundtrip() -> Result {
     let mut input = String::new();
     BufReader::new(&vendor).read_line(&mut input)?;
     assert!(input.contains("ask"));
+    let age = |h: &Arc<Hub>| -> Result<u64> {
+        let status = call(h, "turn.status", json!({"turn_id":id}))?;
+        Ok(status["last_output_age_ms"].as_u64().unwrap())
+    };
+    thread::sleep(Duration::from_millis(500));
+    assert!(age(&h)? >= 500, "a silent turn ages");
     let mut first = request(&h, "turn.subscribe", json!({"turn_id":id}))?;
     let mut second = request(&h, "turn.subscribe", json!({"turn_id":id,"from_seq":2}))?;
     assert_eq!(next(&mut first)?["seq"], 1);
     write_line(&mut vendor, &json!({"method":"delta"}))?;
     assert_eq!(next(&mut first)?["seq"], 2);
     assert_eq!(next(&mut second)?["seq"], 2);
+    assert!(age(&h)? < 500, "output resets the age");
     write_line(&mut vendor, &json!({"id":1,"result":{}}))?;
     for reader in [&mut first, &mut second] {
         assert_eq!(next(reader)?["seq"], 3);

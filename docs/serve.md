@@ -244,6 +244,10 @@ alone. `daemon.restarted` names no seat and reaches every reader. Pomar does
 not see timers or scheduled work queued inside a harness, so their silence is
 not reported.
 
+There are no heartbeat or stall events. `turn.status` on a running turn has
+`last_output_age_ms`: the time since the peer last completed a frame, or since
+the turn began. The reader applies its own threshold.
+
 After a cursor expires, inspect
 current state before resubscribing. Out-of-band operations need a fresh status
 read.

@@ -49,6 +49,9 @@ struct State {
     last: BTreeMap<String, Instant>,
     replies: BTreeMap<String, std::sync::mpsc::SyncSender<wire::Reply>>,
     cancels: BTreeMap<String, Arc<AtomicBool>>,
+    // For running turns only: ages are computed here, so readers compare no
+    // clocks, and nothing is persisted.
+    heard: BTreeMap<String, wire::Heard>,
     blocked: BTreeMap<String, String>,
     incidents: retention::Store,
 }
@@ -638,6 +641,8 @@ impl Hub {
             let (tx, rx) = std::sync::mpsc::sync_channel(1);
             s.replies.insert(id.clone(), tx);
             s.cancels.insert(id.clone(), cancel.clone());
+            let heard = wire::Heard::new(Mutex::new(Instant::now()));
+            s.heard.insert(id.clone(), heard.clone());
             drop(s);
             let hub = self.clone();
             let name = name.to_owned();
@@ -646,6 +651,7 @@ impl Hub {
             let spawn = thread::Builder::new().spawn(move || {
                 let start = Instant::now();
                 let mut log = wire::Journal::new(&turn, &mut journal);
+                log.heard = heard;
                 let outcome = (|| {
                     let sock = persistent::rpc_socket(&name, &inc)
                         .and_then(|path| hub.dial(&path))
@@ -724,6 +730,7 @@ impl Hub {
             || journal(&journal_error);
         let mut s = self.state.lock().unwrap();
         s.replies.remove(id);
+        s.heard.remove(id);
         let cancelled = s
             .cancels
             .remove(id)
@@ -1047,7 +1054,15 @@ impl Hub {
                     .map(summary)
                     .collect(),
             ),
-            "turn.status" => summary(self.state.lock().unwrap().find(id()?)?),
+            "turn.status" => {
+                let s = self.state.lock().unwrap();
+                let mut status = summary(s.find(id()?)?);
+                if let Some(heard) = s.heard.get(id()?) {
+                    let age = heard.lock().unwrap().elapsed().as_millis() as u64;
+                    status["last_output_age_ms"] = json!(age);
+                }
+                status
+            }
             "turn.incident" => self.incident(p)?,
             "turn.incidents" => self.incidents(p)?,
             "turn.cancel" => {
