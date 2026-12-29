@@ -431,7 +431,11 @@ fn finish_directly(
                 .insert(id.into(), Arc::new(AtomicBool::new(true)));
         }
     }
-    let cause = (None, None, (ended == "completed").then_some(true));
+    let cause = (
+        (ended == "failed").then_some("provider_error"),
+        None,
+        matches!(ended, "completed" | "failed").then_some(true),
+    );
     h.finish(id, id, "i-1", ended, cause, 0, Instant::now(), false, None);
     let venue = crate::read(&h.home.parent().unwrap().join("venue.json"))?["venue_id"].clone();
     Ok(json!({"schema":"pomar.incident/v2","venue":venue,"seat":id,"incarnation":"i-1","turn":id}))
@@ -441,6 +445,7 @@ fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
     // of these made-up seats cannot be confirmed.
     for (id, ended, kinds) in [
         ("late-cancel", "completed", ["start", "completed", "unconfirmed"]),
+        ("late-cancel-failed", "failed", ["start", "failed", "unconfirmed"]),
         ("early-cancel", "cancelled", ["start", "unconfirmed", "cancelled"]),
     ] {
         let one = hub(h.home.clone());

@@ -11,6 +11,7 @@
 - The formula written by `tools/package-macos.sh --homebrew` runs `pomar` through an exec script, so the CLI finds `pomar-host`, `guestd` and `launch`. Its test checks the CLI version (#260).
 
 ### Added
+- `tools/teardown_race.py` tries to cancel a turn as its synthetic provider fails, and labels the result as synthetic evidence. A test covers a cancel that arrives after a provider failure.
 - `make check` tests the benchmark's capacity gate, build record and interrupted-turn probe.
 - `tools/bench_audit.py` checks the three original files of a benchmark against the hashes in its report and the harness at their commit.
 - `docs/acp-bridge.md` records one live Claude tool call with an allowed permission request.
