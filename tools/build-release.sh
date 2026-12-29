@@ -16,6 +16,9 @@ if [[ -n ${POMAR_TEST_TMP_ROOT:-} ]]; then
     python3 -B tools/gate_parent.py
     POMAR_TEST_TMP_ROOT="$(cd "${TMPDIR:?set a private fixture directory}" && pwd -P)" python3 -B tools/gate_parent.py
 fi
+if [[ ${POMAR_BENCH_BUILD:-0} == 1 ]]; then
+    source_pin=$(python3 -B tools/bench_guard.py source)
+fi
 bash tools/check-tree.sh
 guest=32ee78bb5de2517600001bb327760b8e0ca94d10389b83c1d3e4585407cb64b2
 echo "$guest  artifacts/pomar-guestd-aarch64" | shasum -a 256 -c -
@@ -42,4 +45,7 @@ sh tools/release-signature.sh local "$out/pomar-host" ac.zeo.pomar.pomar-host ho
  ./pomar-host version
  shasum -a 256 guestd launch pomar pomar-host >trial.sha256
  shasum -a 256 -c trial.sha256)
+if [[ ${POMAR_BENCH_BUILD:-0} == 1 ]]; then
+    python3 -B tools/bench_guard.py stamp "$out" "$source_pin"
+fi
 echo "Slice 19 local kit verified. No trial started."
