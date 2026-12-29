@@ -188,7 +188,7 @@ def resolve_debs():
                 for m,op,v in alts:
                     t=chosen.get(m) or base.get(m)
                     if m!=n and t and ok(t["Version"],op,v): bad.append((n,f,m,op,v))
-    print("unmet or conflicting:",bad)
+    need(not bad, f"unmet or conflicting dependencies: {bad}")
     out=[]
     for n,s in sorted(chosen.items()):
         name=s["Filename"].rsplit("/",1)[1]
