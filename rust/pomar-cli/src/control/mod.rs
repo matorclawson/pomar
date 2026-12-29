@@ -804,8 +804,6 @@ impl Hub {
                 None => s.incidents.mark_unknown(),
             }
         }
-        // Only now does the turn stop reading as running.
-        s.heard.remove(id);
         let t = s.turns.iter_mut().find(|t| t["turn_id"] == id).unwrap();
         if let Some(value) = outcome {
             t["teardown"] = json!(value);
@@ -870,6 +868,10 @@ impl Hub {
                 }
                 s.incidents.withdraw(id);
             }
+        }
+        // A turn keeps its output age for as long as it reads running.
+        if s.find(id).is_ok_and(|t| !active(t)) {
+            s.heard.remove(id);
         }
         drop(writer);
         s.leave(name);
