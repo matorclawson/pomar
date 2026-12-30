@@ -130,6 +130,14 @@ def run(binary, venue, profile, prompt, output, cred=None, approve=False, timeou
     try:
         call("seat", "profile", seat, "--config", str(profile), "--create-workspace")
     except Refused as why:
+        # A venue that lists every seat and not this name holds nothing of it.
+        # A half-made seat makes the listing fail, so doubt keeps the files.
+        try:
+            absent = all(row["id"] != seat for row in call("seats"))
+        except Refused:
+            absent = False
+        if absent:
+            raise
         raise left(str(why) + "; nothing was cleaned up, check seat " + seat, seat) from None
     bridge = failure = None
     try:

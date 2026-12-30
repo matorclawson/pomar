@@ -111,6 +111,13 @@ class Gate(unittest.TestCase):
                 gate.review(str(self.config), message())
             self.assertEqual(len(self.left()), kept)
 
+    def test_kept_reviews_are_bounded(self):
+        self.settings(profile={}, maxKept=1)
+        (self.root / "work/review-old").mkdir()
+        with self.assertRaisesRegex(gate.Refused, "too many reviews kept"):
+            self.review(message())
+        self.assertEqual((self.seen, len(self.left())), ([], 1))
+
     def test_callers_and_slow_input_are_limited(self):
         work = str(self.root / "work")
         with gate.slot(work, 2), gate.slot(work, 2):

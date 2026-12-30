@@ -74,13 +74,19 @@ def settings(path):
         except ValueError:
             raise Refused("bad config") from None
     require(isinstance(config, dict) and set(config) <= {"pomar", "venue", "work", "profile", "cred", "approveRequests", "timeout",
-                            "maxConcurrent"}
+                            "maxConcurrent", "maxKept"}
             and {"pomar", "venue", "work", "profile"} <= set(config)
             and all(isinstance(config[key], str) for key in ("pomar", "venue", "work"))
             and isinstance(config["profile"], dict)
             and all(type(config.get(key, 1)) is int and config.get(key, 1) > 0
-                    for key in ("timeout", "maxConcurrent")), "bad config")
+                    for key in ("timeout", "maxConcurrent", "maxKept")), "bad config")
     return config
+
+
+def room(work, limit):
+    """Reviews kept for inspection must not fill the disk."""
+    kept = sum(name.startswith("review-") for name in os.listdir(work))
+    require(kept < limit, "too many reviews kept, the owner must inspect and clear them")
 
 
 def slot(work, count):
@@ -124,6 +130,7 @@ def review(config_path, stream):
     os.umask(0o077)
     config = settings(config_path)
     with slot(config["work"], config.get("maxConcurrent", 2)):
+        room(config["work"], config.get("maxKept", 8))
         work = Path(tempfile.mkdtemp(prefix="review-", dir=config["work"]))
         keep = False
         try:

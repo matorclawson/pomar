@@ -32,8 +32,9 @@ python3 -B examples/envelope_review.py --pomar "$KIT/pomar" --venue "$POMAR_VENU
 
 It creates a new seat, asks once through `pomar acp-bridge`, writes
 `verdict.json` and `reply.txt`, and removes the seat after a clean stop. If it
-cannot confirm the stop, or creating the seat did not succeed, it removes
-nothing and names the seat to check.
+cannot confirm the stop, it removes nothing and names the seat to check. It
+does the same after a failed creation unless the venue's seat list shows no seat
+by that name.
 
 Each permission request the harness raises is rejected, or allowed once with
 `--approve-requests`. That is not a no-tools boundary: a harness can run some
@@ -61,7 +62,8 @@ limits). The gate adds the source, `envelope` and `strictModuleProxy`. `CONFIG`
 must be a canonical path, and it and every directory above it owned by root and
 not writable by others; keep the scripts the same way. At most `maxConcurrent`
 (default 2) calls run at once, the upload must finish within five minutes, and
-its files are removed unless a seat may be left behind. It is
+its files are removed unless a seat may be left behind. At `maxKept` (default 8)
+kept reviews it takes no more until the owner clears them. It is
 tested with the driver replaced, and has not run over SSH or with a VM.
 
 Any account that can become root, including one with passwordless sudo, can
