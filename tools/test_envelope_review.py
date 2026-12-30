@@ -16,8 +16,16 @@ mode = (here / "mode").read_text()
 args = sys.argv[1:]
 with (here / "calls").open("a") as log:
     log.write(" ".join(args[:2]) + "\n")
+if args[0] == "seats":
+    if mode == "unlisted":
+        raise SystemExit(1)
+    name = (here / "name").read_text()
+    print(json.dumps([{"id": name}] if mode == "taken" else []))
+    raise SystemExit(0)
 if args[0] == "seat":
-    if args[1] == "profile" and mode == "halfmade":
+    if args[1] == "profile":
+        (here / "name").write_text(args[2])
+    if args[1] == "profile" and mode in ("halfmade", "taken", "unlisted"):
         sys.exit("pomar: no room")
     if args[1] == "status":
         print(json.dumps({"phase": "stopped", "clean": mode not in ("unclean", "unbootable"), "incarnation": "i-1"}))
@@ -50,7 +58,7 @@ for line in sys.stdin:
 
 
 class EnvelopeReview(unittest.TestCase):
-    def review(self, mode, envelope="reviewer", **options):
+    def review(self, mode, envelope="reviewer", task="Review HEAD.", **options):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = self.root = Path(tmp.name)
@@ -59,7 +67,7 @@ class EnvelopeReview(unittest.TestCase):
         fake.chmod(0o700)
         (root / "mode").write_text(mode)
         (root / "profile.json").write_text(json.dumps({"envelope": envelope, "sourceSHA": "a" * 40}))
-        (root / "prompt").write_text("Review HEAD.")
+        (root / "prompt").write_text(task)
         return driver.run(str(fake), root / "venue", root / "profile.json", root / "prompt",
                           root / "out", timeout=30, **options)
 
@@ -94,9 +102,24 @@ class EnvelopeReview(unittest.TestCase):
         self.assertNotIn("seat rm", self.calls())
 
     def test_failed_creation_touches_no_seat(self):
-        with self.assertRaisesRegex(driver.Refused, "seat profile failed: pomar: no room; nothing was cleaned up, check seat review-"):
+        for mode in ("taken", "unlisted"):
+            with self.assertRaisesRegex(driver.Refused, "no room; nothing was cleaned up, check seat review-") as got:
+                self.review(mode)
+            self.assertIsNotNone(got.exception.seat)
+            self.assertEqual(self.calls(), ["seat profile", "seats"])
+
+    def test_creation_that_left_nothing_is_not_reported_as_a_seat(self):
+        with self.assertRaisesRegex(driver.Refused, "seat profile failed: pomar: no room$") as got:
             self.review("halfmade")
-        self.assertEqual(self.calls(), ["seat profile"])
+        self.assertIsNone(got.exception.seat)
+
+    def test_a_task_too_big_for_one_frame_starts_nothing(self):
+        # The second is well under the limit until JSON escapes it.
+        for task in ("a" * driver.MAX_PROMPT_FRAME, "\u00e9" * 60000):
+            with self.assertRaisesRegex(driver.Refused, "does not fit"):
+                self.review("good", task=task)
+            self.assertFalse((self.root / "calls").exists())
+        self.assertEqual(self.review("good", task="a" * 200000)["verdict"], "APPROVE")
 
     def test_profile_without_the_envelope_is_refused(self):
         with self.assertRaises(driver.Refused):

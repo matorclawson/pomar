@@ -32,8 +32,9 @@ python3 -B examples/envelope_review.py --pomar "$KIT/pomar" --venue "$POMAR_VENU
 
 It creates a new seat, asks once through `pomar acp-bridge`, writes
 `verdict.json` and `reply.txt`, and removes the seat after a clean stop. If it
-cannot confirm the stop, or creating the seat did not succeed, it removes
-nothing and names the seat to check.
+cannot confirm the stop, it removes nothing and names the seat to check. It
+does the same after a failed creation unless the venue's seat list shows no seat
+by that name.
 
 Each permission request the harness raises is rejected, or allowed once with
 `--approve-requests`. That is not a no-tools boundary: a harness can run some
@@ -43,6 +44,32 @@ and the reviewed source can try to steer the reviewer, so treat it as advice.
 Tests use a stand-in. With the real CLI and no VM host, seat creation succeeded
 and the failed boot left the seat in place and named. No review has run in a VM
 or with a provider.
+
+## Review from another account
+
+`examples/envelope_review_gate.py CONFIG` is meant to be the only command a
+caller can run as the reviewer user, as an SSH forced command. The caller sends
+a bundle and a task; the root-owned `CONFIG` fixes the rest:
+
+```json
+{"pomar": "/opt/pomar/pomar", "venue": "/Users/reviewer/pv",
+ "work": "/Users/reviewer/work", "cred": "reviewer-model",
+ "profile": {"agent": "claude", "allowedHosts": ["api.anthropic.com"]}}
+```
+
+`profile` holds the rest of a seat profile (seed, kernel, images, harness and
+limits). The gate adds the source, `envelope` and `strictModuleProxy`. `CONFIG`
+must be a canonical path, and it and every directory above it owned by root and
+not writable by others; keep the scripts the same way. The task must fit, once encoded, in one 256 KiB prompt
+frame. At most `maxConcurrent`
+(default 2) calls run at once, the upload must finish within five minutes, and
+its files are removed unless a seat may be left behind. At `maxKept` (default 8)
+kept reviews it takes no more until the owner clears them. It is
+tested with the driver replaced, and has not run over SSH or with a VM.
+
+Any account that can become root, including one with passwordless sudo, can
+read the venue and act as its user whatever this gate does. The callers being
+kept out must not have that.
 
 ## What it refuses
 

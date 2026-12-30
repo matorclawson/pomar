@@ -18,12 +18,21 @@ import sys
 import time
 
 MAX_REPLY = 1048576
+# The bridge takes 262144 bytes per frame, LF included. The margin covers the
+# session ID and the wrapping the bridge adds on the way to the harness.
+MAX_PROMPT_FRAME = 262144 - 4096
 FORMAT = ("\n\nEnd your reply with exactly one line, and write it nowhere else:\n"
           "VERDICT {nonce}: APPROVE|REJECT H=<high> M=<medium> L=<low>\n")
 
 
 class Refused(Exception):
-    pass
+    seat = None  # Set when a seat by that name may be left behind.
+
+
+def left(message, seat):
+    why = Refused(message)
+    why.seat = seat
+    return why
 
 
 def require(ok, why):
@@ -42,6 +51,15 @@ def verdict(text, nonce):
     return dict(verdict=word, high=high, medium=medium, low=low)
 
 
+def encode(message):
+    return json.dumps(dict(message, jsonrpc="2.0")).encode() + b"\n"
+
+
+def prompt_request(session, text):
+    return dict(id=3, method="session/prompt",
+                params=dict(sessionId=session, prompt=[dict(type="text", text=text)]))
+
+
 class Bridge:
     def __init__(self, argv, env, approve, deadline):
         self.approve, self.deadline, self.pending, self.text = approve, deadline, b"", ""
@@ -49,7 +67,7 @@ class Bridge:
 
     def send(self, message):
         try:
-            self.child.stdin.write(json.dumps(dict(message, jsonrpc="2.0")).encode() + b"\n")
+            self.child.stdin.write(encode(message))
             self.child.stdin.flush()
         except BrokenPipeError:
             raise Refused("bridge closed") from None
@@ -116,15 +134,27 @@ def run(binary, venue, profile, prompt, output, cred=None, approve=False, timeou
         except (subprocess.TimeoutExpired, ValueError):
             raise Refused(" ".join(args[:2]) + " gave no readable answer") from None
 
+    seat, nonce = "review-" + secrets.token_hex(4), secrets.token_hex(8)
+    asked = Path(prompt).read_text() + FORMAT.format(nonce=nonce)
+    # Escaping can grow a task several times, so measure what will be sent.
+    require(len(encode(prompt_request("x" * 64, asked))) <= MAX_PROMPT_FRAME,
+            "task does not fit in one prompt frame")
     output = Path(output)
     output.mkdir(mode=0o700)
-    seat, nonce = "review-" + secrets.token_hex(4), secrets.token_hex(8)
     # Only a creation that succeeded proves the seat is ours to remove. After a
     # failed or unanswered one the name may hold another seat: leave it alone.
     try:
         call("seat", "profile", seat, "--config", str(profile), "--create-workspace")
     except Refused as why:
-        raise Refused(str(why) + "; nothing was cleaned up, check seat " + seat) from None
+        # A venue that lists every seat and not this name holds nothing of it.
+        # A half-made seat makes the listing fail, so doubt keeps the files.
+        try:
+            absent = all(row["id"] != seat for row in call("seats"))
+        except Refused:
+            absent = False
+        if absent:
+            raise
+        raise left(str(why) + "; nothing was cleaned up, check seat " + seat, seat) from None
     bridge = failure = None
     try:
         argv = [binary, "acp-bridge", "--seat", seat, "--venue", str(venue),
@@ -132,9 +162,8 @@ def run(binary, venue, profile, prompt, output, cred=None, approve=False, timeou
         bridge = Bridge(argv, env, approve, time.monotonic() + timeout)
         bridge.request(1, "initialize", dict(protocolVersion=1, clientCapabilities={}))
         session = bridge.request(2, "session/new", dict(cwd="/work", mcpServers=[]))["sessionId"]
-        asked = Path(prompt).read_text() + FORMAT.format(nonce=nonce)
-        stop = bridge.request(3, "session/prompt", dict(
-            sessionId=session, prompt=[dict(type="text", text=asked)]))["stopReason"]
+        sent = prompt_request(session, asked)
+        stop = bridge.request(sent["id"], sent["method"], sent["params"])["stopReason"]
         require(stop == "end_turn", "turn did not finish")
         reply = bridge.text
         row = call("seat", "status", seat)
@@ -156,7 +185,7 @@ def run(binary, venue, profile, prompt, output, cred=None, approve=False, timeou
             call("seat", "rm", seat)
         except Refused as why:
             earlier = str(failure) + "; then " if failure else ""
-            raise Refused(earlier + str(why) + "; check seat " + seat + ", which may still exist") from None
+            raise left(earlier + str(why) + "; check seat " + seat + ", which may still exist", seat) from None
     (output / "reply.txt").write_text(reply)
     result = dict(verdict(reply, nonce), schema="pomar.envelope_review/v1", sourceSHA=config["sourceSHA"],
                   profileSHA256=hashlib.sha256(body).hexdigest(), incarnation=incarnation,

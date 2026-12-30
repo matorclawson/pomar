@@ -5,6 +5,7 @@ check:
 	python3 -B tools/test_bench.py
 	python3 -B tools/test_race.py
 	python3 -B tools/test_envelope_review.py
+	python3 -B tools/test_envelope_review_gate.py
 
 scratch:
 	@if [ -n "$${POMAR_TEST_TMP_ROOT:-}" ]; then \
