@@ -1318,6 +1318,22 @@ fn control_roundtrip() -> Result {
             pending = json!({"turn_id":task["turn_id"]});
         }
         if i == 2 {
+            save(&d.join("denied-hosts.json"), &json!(["github.com:443"]))?;
+            h.report_refused()?;
+            h.report_refused()?;
+            let refused: Vec<Value> = h
+                .state
+                .lock()
+                .unwrap()
+                .events
+                .iter()
+                .filter(|e| e["event"] == "egress.refused")
+                .cloned()
+                .collect();
+            assert_eq!(refused.len(), 1);
+            assert_eq!(refused[0]["host"], "github.com:443");
+            assert_eq!(refused[0]["seat"], "test");
+            assert_eq!(refused[0]["incarnation"], inc);
             h.state
                 .lock()
                 .unwrap()
