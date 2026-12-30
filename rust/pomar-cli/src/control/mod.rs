@@ -58,6 +58,8 @@ struct State {
     // clocks, and nothing is persisted.
     heard: BTreeMap<String, wire::Heard>,
     blocked: BTreeMap<String, String>,
+    // Refused destinations already announced, by incarnation. Not persisted.
+    refused: BTreeSet<(String, String)>,
     incidents: retention::Store,
 }
 /// A turn's open requests, held by its worker: ids are payload. Bounded in
@@ -632,6 +634,49 @@ impl Hub {
         })();
         self.state.lock().unwrap().leave(name);
         result
+    }
+    /// Publishes each destination a running seat's egress proxy has refused.
+    fn report_refused(&self) -> Result {
+        // `seats` takes the venue lock itself, so it goes first.
+        let rows = seats()?;
+        let v = persistent::open()?;
+        let mut found = vec![];
+        for r in rows {
+            let name = field(&r, "id")?;
+            let Ok((dir, row)) = persistent::current(&v, name) else {
+                continue;
+            };
+            // Judged on the row read under this lock, not the earlier list.
+            if row["phase"] != "running" {
+                continue;
+            }
+            if let Ok(d) = persistent::runtime(&dir, &row) {
+                let inc = field(&row, "incarnation")?.to_owned();
+                found.extend(
+                    proxy::denied(&d)
+                        .into_iter()
+                        .map(|host| (name.to_owned(), inc.clone(), host)),
+                );
+            }
+        }
+        drop(v);
+        let mut s = self.state.lock().unwrap();
+        s.refused
+            .retain(|(inc, _)| found.iter().any(|f| f.1 == *inc));
+        let mut published = false;
+        for (name, inc, host) in found {
+            if s.refused.insert((inc.clone(), host.clone())) {
+                s.event("egress.refused", &name, &json!(inc), &Value::Null);
+                if let Some(e) = s.events.back_mut() {
+                    e["host"] = json!(host);
+                }
+                published = true;
+            }
+        }
+        if published {
+            self.persist(&s)?;
+        }
+        Ok(())
     }
     fn park_idle(self: &Arc<Self>) -> Result {
         for r in seats()? {
@@ -1435,6 +1480,7 @@ fn serve(path: &Path, p: &Value) -> Result {
     let mut clients = vec![];
     while !hub.stopping.load(Ordering::Acquire) && !owner::stopping() {
         if tick.elapsed() >= Duration::from_secs(1) {
+            hub.report_refused()?;
             hub.park_idle()?;
             tick = Instant::now();
         }

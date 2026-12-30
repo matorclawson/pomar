@@ -250,6 +250,13 @@ alone. `daemon.restarted` names no seat and reaches every reader. Pomar does
 not see timers or scheduled work queued inside a harness, so their silence is
 not reported.
 
+`egress.refused` follows a destination that a running seat's egress proxy
+refused. `host` is `name:port`, and `turn_id` is null. The guest chooses the
+name, so treat it as untrusted and never allow it automatically. The daemon
+looks once a second and reports each destination once per incarnation, up to
+16. It may repeat after a daemon restart, and one refused just before a stop can
+be missed. `seat.status` has the recorded list in `denied_hosts`.
+
 There are no heartbeat or stall events. `turn.status` on a running turn has
 `last_output_age_ms`: the time since the peer last completed a frame, or since
 the turn began. The reader applies its own threshold.
