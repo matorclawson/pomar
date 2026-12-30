@@ -177,7 +177,8 @@ fn hub(home: PathBuf) -> Arc<Hub> {
         home,
         ttl: 1,
         max: 1,
-        deadline: 5000,
+        // A test of expiry asks for its own, shorter timeout_ms.
+        deadline: HANG.as_millis() as u64,
         state: Mutex::new(State::default()),
         stopping: AtomicBool::new(false),
         test_rpc: Mutex::new(None),
@@ -1280,7 +1281,8 @@ fn control_roundtrip() -> Result {
     assert_eq!(callback["seq"], 2);
     let response = json!({"jsonrpc":"2.0","id":"1","result":{"decision":"decline"}});
     let reply = json!({"turn_id":task["turn_id"],"expect_seq":callback["seq"],"payload":response});
-    assert_eq!(call(&h, "turn.reply", reply.clone())?["seq"], 3);
+    let written = call(&h, "turn.reply", reply.clone())?;
+    assert_eq!(written["seq"], 3, "{written} {}", call(&h, "turn.status", query.clone())?);
     assert_eq!(next(&mut peer)?, response);
     assert_eq!(next(&mut stream)?["data"], response);
     assert_eq!(
@@ -1341,7 +1343,7 @@ fn control_roundtrip() -> Result {
                 .insert("test".into(), Instant::now() - Duration::from_secs(2));
             h.park_idle()?;
         }
-        let until = Instant::now() + Duration::from_secs(4);
+        let until = Instant::now() + HANG;
         while !d.join("stop").exists() {
             ensure(Instant::now() < until, "no stop")?;
             thread::sleep(Duration::from_millis(10));
