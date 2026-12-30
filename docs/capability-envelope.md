@@ -21,6 +21,29 @@ seats:
 A JSON profile for `seat profile` takes `"envelope": "reviewer"` and then also
 needs `"strictModuleProxy": true`.
 
+## Run one review
+
+Start `pomar serve` on an RPC-only venue, then:
+
+```sh
+python3 -B examples/envelope_review.py --pomar "$KIT/pomar" --venue "$POMAR_VENUE" \
+  --profile reviewer.json --prompt task.md --output review-out --cred reviewer-model
+```
+
+It creates a new seat, asks once through `pomar acp-bridge`, writes
+`verdict.json` and `reply.txt`, and removes the seat after a clean stop. If it
+cannot confirm the stop, or creating the seat did not succeed, it removes
+nothing and names the seat to check.
+
+Each permission request the harness raises is rejected, or allowed once with
+`--approve-requests`. That is not a no-tools boundary: a harness can run some
+tools without asking, such as read-only tools in Codex, and those are not
+stopped. The envelope and the VM are the limit. The verdict is unsigned,
+and the reviewed source can try to steer the reviewer, so treat it as advice.
+Tests use a stand-in. With the real CLI and no VM host, seat creation succeeded
+and the failed boot left the seat in place and named. No review has run in a VM
+or with a provider.
+
 ## What it refuses
 
 - Any `allowedHosts` entry that is not one of the agent's model hosts. The

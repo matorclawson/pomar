@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- `examples/envelope_review.py` runs one review in a fresh reviewer-envelope seat and writes its verdict.
 - The daemon publishes `egress.refused` with the seat and `host` when a running seat's egress proxy refuses a destination.
 - A retained seat can declare `envelope: reviewer`, in its profile or manifest. Pomar then refuses any egress beyond the model vendor's hosts, mounts, cdp, a non-strict module proxy and a terminal venue, and the seat keeps the envelope until it is removed. See `docs/capability-envelope.md`.
 - `docs/maintaining.md` records the operating rules and open follow-ups for maintaining Pomar.
