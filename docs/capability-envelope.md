@@ -1,0 +1,66 @@
+# Capability envelopes
+
+A capability envelope is a named limit on what a retained seat may be given.
+Pomar checks it wherever it reads the seat's profile and refuses anything wider.
+There are no prompts: a refused setting fails before the VM starts.
+
+The one envelope is `reviewer`, for a non-interactive blind review.
+
+## Use it
+
+In a [manifest](manifest.md) with an `rpc_only` venue:
+
+```yaml
+seats:
+  reviewer-a:
+    envelope: reviewer
+    agent: claude
+    credential: reviewer-a-model
+```
+
+A JSON profile for `seat profile` takes `"envelope": "reviewer"` and then also
+needs `"strictModuleProxy": true`.
+
+## What it refuses
+
+- Any `allowedHosts` entry that is not one of the agent's model hosts. The
+  `restricted` and `airgapped` tiers fit; `balanced` and other `extra_hosts`
+  do not.
+- `mounts` and `cdp`.
+- A module proxy that is not strict.
+- A venue that is not RPC-only, so the seat cannot be attached or typed into.
+- `seat switch`, `seat refresh` or `pomar apply` adding or removing the
+  envelope. Remove the seat and create another.
+- An envelope name it does not know. A release without this feature refuses
+  such a profile as having an unexpected field.
+
+## What it does not do
+
+- **It does not isolate a reviewer from the venue's owner.** The VM keeps the
+  seat away from the host. Any process of the owning macOS user can still read
+  the venue, its disks, journals and stored credentials, and drive the seat.
+  Blind review between agents that share a macOS user is policy only. For a
+  mechanical boundary each venue needs its own non-admin macOS user, which the
+  operator creates.
+- The model credential is inside the guest, and code there can send it to the
+  allowed hosts. Import only that: a configuration directory given to
+  `pomar cred put` is not inspected.
+- HTTPS is not inspected, so anything the agent can read can leave through the
+  model API.
+- The source bundle is whatever the owner supplies. Keep secrets out of it.
+- It raises no approval. A refused destination gets a 403 from the egress
+  proxy, and Pomar does not publish an event for it yet.
+- It limits retained seats. Disposable trials are run by the owner and can
+  open a terminal.
+- A retained workspace carries state from one turn to the next. Use a new seat
+  for each blind review.
+
+## Roles it does not fit
+
+Guests run Linux and have no route to the host. Work that needs `launchctl`,
+`tmux` or other host control cannot run inside an envelope.
+
+## Not yet verified
+
+The refusals are covered by offline tests. No envelope seat has been booted in a
+VM with a provider.
