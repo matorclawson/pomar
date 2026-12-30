@@ -17,9 +17,7 @@ args = sys.argv[1:]
 with (here / "calls").open("a") as log:
     log.write(" ".join(args[:2]) + "\n")
 if args[0] == "seat":
-    if args[1] == "profile" and mode in ("halfmade", "lost"):
-        raise SystemExit(1)
-    if args[1] == "status" and mode == "lost":
+    if args[1] == "profile" and mode == "halfmade":
         raise SystemExit(1)
     if args[1] == "status":
         print(json.dumps({"phase": "stopped", "clean": mode != "unclean", "incarnation": "i-1"}))
@@ -88,13 +86,10 @@ class EnvelopeReview(unittest.TestCase):
             self.review("unclean")
         self.assertNotIn("seat rm", self.calls())
 
-    def test_failed_creation_is_cleaned_up_or_named(self):
-        with self.assertRaisesRegex(driver.Refused, "seat profile failed"):
+    def test_failed_creation_touches_no_seat(self):
+        with self.assertRaisesRegex(driver.Refused, "check seat review-.*not touched"):
             self.review("halfmade")
-        self.assertEqual(self.calls()[-1], "seat rm")
-        with self.assertRaisesRegex(driver.Refused, "check seat review-"):
-            self.review("lost")
-        self.assertNotIn("seat rm", self.calls())
+        self.assertEqual(self.calls(), ["seat profile"])
 
     def test_profile_without_the_envelope_is_refused(self):
         with self.assertRaises(driver.Refused):

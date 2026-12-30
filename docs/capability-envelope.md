@@ -31,8 +31,9 @@ python3 -B examples/envelope_review.py --pomar "$KIT/pomar" --venue "$POMAR_VENU
 ```
 
 It creates a new seat, asks once through `pomar acp-bridge`, writes
-`verdict.json` and `reply.txt`, and removes the seat after a clean stop; if it
-cannot confirm that, it names the seat to check.
+`verdict.json` and `reply.txt`, and removes the seat after a clean stop. If it
+cannot confirm the stop, or creating the seat did not succeed, it removes
+nothing and names the seat to check.
 
 Each permission request the harness raises is rejected, or allowed once with
 `--approve-requests`. That is not a no-tools boundary: a harness can run some

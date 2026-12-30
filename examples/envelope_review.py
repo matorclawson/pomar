@@ -73,7 +73,7 @@ class Bridge:
                 if update.get("sessionUpdate") == "agent_message_chunk":
                     self.text += update["content"].get("text", "")
                     require(len(self.text) <= MAX_REPLY, "oversize reply")
-            elif got.get("id") == key:
+            elif "method" not in got and got.get("id") == key:
                 require("error" not in got, method + " failed")
                 return got["result"]
 
@@ -112,10 +112,14 @@ def run(binary, venue, profile, prompt, output, cred=None, approve=False, timeou
     output = Path(output)
     output.mkdir(mode=0o700)
     seat, nonce = "review-" + secrets.token_hex(4), secrets.token_hex(8)
-    bridge = None
-    # Creation is inside: it can fail or time out after the seat exists.
+    # Only a creation that succeeded proves the seat is ours to remove. After a
+    # failed or unanswered one the name may hold another seat: leave it alone.
     try:
         call("seat", "profile", seat, "--config", str(profile), "--create-workspace")
+    except Refused as why:
+        raise Refused(str(why) + "; check seat " + seat + ", which was not touched") from None
+    bridge = None
+    try:
         argv = [binary, "acp-bridge", "--seat", seat, "--venue", str(venue),
                 "--auto-wake", "--park-on-exit"] + (["--cred", cred] if cred else [])
         bridge = Bridge(argv, env, approve, time.monotonic() + timeout)
@@ -137,7 +141,7 @@ def run(binary, venue, profile, prompt, output, cred=None, approve=False, timeou
             if row["phase"] == "running":
                 call("seat", "stop", seat)
                 row = call("seat", "status", seat)
-            require(row["phase"] == "stopped" and (not row.get("incarnation") or row["clean"] is True),
+            require(row["phase"] == "stopped" and (not row.get("incarnation") or row.get("clean") is True),
                     "stop unconfirmed")
             call("seat", "rm", seat)
         except Refused as why:
