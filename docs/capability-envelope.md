@@ -44,6 +44,26 @@ Tests use a stand-in. With the real CLI and no VM host, seat creation succeeded
 and the failed boot left the seat in place and named. No review has run in a VM
 or with a provider.
 
+## Review from another account
+
+`examples/envelope_review_gate.py CONFIG` is meant to be the only command a
+caller can run as the reviewer user, as an SSH forced command. The caller sends
+a bundle and a task; the root-owned `CONFIG` fixes the rest:
+
+```json
+{"pomar": "/opt/pomar/pomar", "venue": "/Users/reviewer/pv",
+ "work": "/Users/reviewer/work", "cred": "reviewer-model",
+ "profile": {"agent": "claude", "allowedHosts": ["api.anthropic.com"]}}
+```
+
+`profile` holds the rest of a seat profile (seed, kernel, images, harness and
+limits). The gate adds the source, `envelope` and `strictModuleProxy`. It is
+tested with the driver replaced, and has not run over SSH or with a VM.
+
+Any account that can become root, including one with passwordless sudo, can
+read the venue and act as its user whatever this gate does. The callers being
+kept out must not have that.
+
 ## What it refuses
 
 - Any `allowedHosts` entry that is not one of the agent's model hosts. The
