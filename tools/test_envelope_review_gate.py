@@ -63,7 +63,7 @@ class Gate(unittest.TestCase):
         short = message(bundleBytes=100)
         long = io.BytesIO(message().getvalue() + b"x")
         for stream in (short, long, message(config="/x"), message(sourceSHA="HEAD"),
-                       message(taskBytes=gate.MAX_TASK + 1), message(bundleBytes=True),
+                       message(task=b"\xff"), message(taskBytes=gate.MAX_TASK + 1), message(bundleBytes=True),
                        io.BytesIO(b"not json\n"), io.BytesIO(b"x" * 4096)):
             with self.assertRaises(gate.Refused):
                 self.review(stream)
@@ -84,6 +84,19 @@ class Gate(unittest.TestCase):
         self.root.chmod(0o700)
         with mock.patch.object(gate, "OWNERS", {0}):
             with self.assertRaisesRegex(gate.Refused, "not trusted"):
+                self.review(message())
+        self.assertEqual(self.seen, [])
+
+    def test_malformed_config_is_a_refusal(self):
+        for extra in (dict(profile="x"), dict(profile={}, maxConcurrent=0), dict(profile={}, timeout="1")):
+            self.settings(**extra)
+            with self.assertRaisesRegex(gate.Refused, "bad config"):
+                self.review(message())
+        for body in ("not json", "[]"):
+            self.config.chmod(0o600)
+            self.config.write_text(body)
+            self.config.chmod(0o400)
+            with self.assertRaisesRegex(gate.Refused, "bad config"):
                 self.review(message())
         self.assertEqual(self.seen, [])
 

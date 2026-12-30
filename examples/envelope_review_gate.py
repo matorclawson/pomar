@@ -69,10 +69,17 @@ def settings(path):
         st = os.fstat(f.fileno())
         require(stat.S_ISREG(st.st_mode) and trusted(st) and not os.access(path, os.W_OK),
                 "config is not trusted or is writable")
-        config = json.loads(f.read(65536))
-    require(set(config) <= {"pomar", "venue", "work", "profile", "cred", "approveRequests", "timeout",
+        try:
+            config = json.loads(f.read(65536))
+        except ValueError:
+            raise Refused("bad config") from None
+    require(isinstance(config, dict) and set(config) <= {"pomar", "venue", "work", "profile", "cred", "approveRequests", "timeout",
                             "maxConcurrent"}
-            and {"pomar", "venue", "work", "profile"} <= set(config), "bad config")
+            and {"pomar", "venue", "work", "profile"} <= set(config)
+            and all(isinstance(config[key], str) for key in ("pomar", "venue", "work"))
+            and isinstance(config["profile"], dict)
+            and all(type(config.get(key, 1)) is int and config.get(key, 1) > 0
+                    for key in ("timeout", "maxConcurrent")), "bad config")
     return config
 
 
@@ -102,6 +109,11 @@ def receive(stream, work):
         with (work / "source.bundle").open("xb") as bundle:
             read_exact(stream, head["bundleBytes"], bundle)
         require(not stream.read(1), "input after the bundle")
+        # Refused here, before a seat exists, rather than when the driver reads it.
+        try:
+            (work / "task").read_bytes().decode()
+        except UnicodeDecodeError:
+            raise Refused("task is not UTF-8") from None
         return head
     finally:
         signal.alarm(0)
