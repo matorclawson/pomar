@@ -558,6 +558,24 @@ fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
     let status = call(&unkept, "turn.status", json!({"turn_id":"unkept"}))?;
     assert_eq!(status["status"], "running", "{status}");
     assert!(status["last_output_age_ms"].is_u64(), "{status}");
+    // Nor is any other ending published: a restart would report it failed.
+    for ended in ["failed", "cancelled", "timed_out"] {
+        let unkept = hub(h.home.clone());
+        unkept.test_unsynced_home.store(true, Ordering::Release);
+        // A teardown has a result to withhold too. A cancel seen first would
+        // turn a timeout into a cancellation.
+        let scope = finish_directly(&unkept, ended, ended, ended != "timed_out")?;
+        let status = call(&unkept, "turn.status", json!({"turn_id":ended}))?;
+        assert_eq!(status["status"], "running", "{status}");
+        for ending in ["reason", "teardown", "duration_ms"] {
+            assert!(status.get(ending).is_none(), "{status}");
+        }
+        assert_eq!(status["seq"], 0, "{status}");
+        assert!(unkept.incident(&scope).is_err());
+        let s = unkept.state.lock().unwrap();
+        let published = format!("turn.{ended}");
+        assert!(!s.events.iter().any(|e| e["turn_id"] == ended && e["event"] == published.as_str()));
+    }
     // A directory that cannot be synced is as uncommitted as the rest.
     let one = hub(h.home.clone());
     one.test_unsynced_home.store(true, Ordering::Release);

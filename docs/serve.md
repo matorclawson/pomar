@@ -160,10 +160,11 @@ reason `unfinished_turn`, not as completed. That covers a Codex turn that ends
 interrupted or without a status, and a `session/prompt` answer whose
 `stopReason` is `cancelled`, missing or unknown.
 
-If the turn index cannot be written when a turn would be completed, the daemon
-publishes no ending for it and stops: waiting and streaming readers get an
-error. After a restart the turn reads as whatever reached the disk, completed
-or `daemon_restart`, and the daemon starts only once that is written and synced.
+If the turn index cannot be written when a turn ends, however it ended, the
+daemon publishes no ending for it and stops: waiting and streaming readers get
+an error. After a restart the turn reads as whatever reached the disk, that
+ending or `daemon_restart`, and the daemon starts only once that is written and
+synced.
 
 A turn carries at most one `turn/start` or `review/start`, under an id no other
 request in the turn uses. Anything else is refused before it is sent, in the
