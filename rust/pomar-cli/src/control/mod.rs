@@ -642,13 +642,14 @@ impl Hub {
         let v = persistent::open()?;
         let mut found = vec![];
         for r in rows {
-            if r["phase"] != "running" {
-                continue;
-            }
             let name = field(&r, "id")?;
             let Ok((dir, row)) = persistent::current(&v, name) else {
                 continue;
             };
+            // Judged on the row read under this lock, not the earlier list.
+            if row["phase"] != "running" {
+                continue;
+            }
             if let Ok(d) = persistent::runtime(&dir, &row) {
                 let inc = field(&row, "incarnation")?.to_owned();
                 found.extend(
