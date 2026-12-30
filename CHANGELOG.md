@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixed
+- A turn that fails, is cancelled or times out is no longer reported as ended when the daemon cannot record it durably, as a completed turn already was not.
+
 ## v0.1.0-rc.3 · Source preview
 
 Covers the merged PRs from #253 to #297 (#273 was closed without merging) and #299 and #301. Source preview only: signed macOS binaries are not published. A real provider failure racing a late cancel has not been exercised live.

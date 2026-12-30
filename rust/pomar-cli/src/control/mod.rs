@@ -990,15 +990,16 @@ impl Hub {
             // Publish no ending that a restart could contradict. The lock is
             // still held, so nothing has seen this one. A restart reads what
             // reached the disk, and serves only after writing and syncing it.
-            if status == "completed" {
-                let t = s.turns.iter_mut().find(|t| t["turn_id"] == id).unwrap();
-                t["status"] = json!("running");
-                t.as_object_mut().unwrap().remove(incident::FACTS);
-                while s.events.back().and_then(|e| e["seq"].as_u64()) > Some(before) {
-                    s.events.pop_back();
-                }
-                s.incidents.withdraw(id);
+            let t = s.turns.iter_mut().find(|t| t["turn_id"] == id).unwrap();
+            t["status"] = json!("running");
+            let o = t.as_object_mut().unwrap();
+            for ending in ["reason", "journal_error", incident::FACTS] {
+                o.remove(ending);
             }
+            while s.events.back().and_then(|e| e["seq"].as_u64()) > Some(before) {
+                s.events.pop_back();
+            }
+            s.incidents.withdraw(id);
         }
         // A turn keeps its output age for as long as it reads running.
         if s.find(id).is_ok_and(|t| !active(t)) {
