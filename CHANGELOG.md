@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- The daemon publishes `egress.refused` with the seat and `host` when a running seat's egress proxy refuses a destination.
 - `docs/maintaining.md` records the operating rules and open follow-ups for maintaining Pomar.
 
 ### Fixed
