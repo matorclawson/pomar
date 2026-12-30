@@ -1,6 +1,6 @@
 # Contributing to Pomar
 
-Start with README.md and CUTOVER.md. Keep the Rust and Swift changes reviewable together. Add regression tests at the affected interface. Update the SDK, help and operator examples for public changes.
+Start with README.md, CUTOVER.md and docs/maintaining.md. Keep the Rust and Swift changes reviewable together. Add regression tests at the affected interface. Update the SDK, help and operator examples for public changes.
 
 ## Checks
 

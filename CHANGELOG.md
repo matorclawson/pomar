@@ -2,7 +2,11 @@
 
 ## Unreleased
 
+### Added
+- `docs/maintaining.md` records the operating rules and open follow-ups for maintaining Pomar.
+
 ### Fixed
+- `tools/gate_parent.py` refuses a scratch parent that is a Pomar venue or sits inside one.
 - A turn that fails, is cancelled or times out is no longer reported as ended when the daemon cannot record it durably, as a completed turn already was not.
 
 ## v0.1.0-rc.3 · Source preview
