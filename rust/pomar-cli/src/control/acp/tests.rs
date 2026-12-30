@@ -6,7 +6,7 @@ fn hub(home: PathBuf) -> Arc<Hub> {
         home,
         ttl: 1,
         max: 1,
-        deadline: 5000,
+        deadline: HANG.as_millis() as u64,
         state: Mutex::new(State::default()),
         stopping: AtomicBool::new(false),
         test_rpc: Mutex::new(None),
@@ -113,7 +113,7 @@ fn daemon_roundtrip() -> Result {
             wake: true,
             cred: Some("worker".into()),
             park: true,
-            timeout: Some(4500),
+            timeout: Some(HANG.as_millis() as u64),
             ..Default::default()
         };
         let mut bridge = Bridge {
@@ -171,7 +171,7 @@ fn daemon_roundtrip() -> Result {
                     } else {
                         tx.send(Event::Input(Ok(None))).unwrap();
                     }
-                    let until = Instant::now() + Duration::from_secs(4);
+                    let until = Instant::now() + HANG;
                     while !d.join("stop").exists() {
                         ensure(Instant::now() < until, "cancel not sent")?;
                         thread::sleep(Duration::from_millis(10));
@@ -191,7 +191,7 @@ fn daemon_roundtrip() -> Result {
             write_line(guest.get_mut(), &end)?;
             assert_eq!(receive(), end);
         }
-        let until = Instant::now() + Duration::from_secs(4);
+        let until = Instant::now() + HANG;
         while !d.join("stop").exists() {
             ensure(Instant::now() < until, "missing stop")?;
             thread::sleep(Duration::from_millis(10));
@@ -237,7 +237,7 @@ fn codex_turns(h: &Arc<Hub>, d: &Path, row: &Value) -> Result {
             opts: Options {
                 seat: "test".into(),
                 dirty: true,
-                timeout: Some(4500),
+                timeout: Some(HANG.as_millis() as u64),
                 ..Default::default()
             },
             dial,
