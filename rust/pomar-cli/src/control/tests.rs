@@ -562,8 +562,9 @@ fn incident_keeps_the_first_durable_fact(h: &Arc<Hub>) -> Result {
     for ended in ["failed", "cancelled", "timed_out"] {
         let unkept = hub(h.home.clone());
         unkept.test_unsynced_home.store(true, Ordering::Release);
-        // Cancelled first, so the teardown has a result to withhold too.
-        let scope = finish_directly(&unkept, ended, ended, true)?;
+        // A teardown has a result to withhold too. A cancel seen first would
+        // turn a timeout into a cancellation.
+        let scope = finish_directly(&unkept, ended, ended, ended != "timed_out")?;
         let status = call(&unkept, "turn.status", json!({"turn_id":ended}))?;
         assert_eq!(status["status"], "running", "{status}");
         for ending in ["reason", "teardown", "duration_ms"] {
