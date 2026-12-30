@@ -937,6 +937,8 @@ impl Hub {
         let before = s.events.back().and_then(|e| e["seq"].as_u64()).unwrap_or(0);
         s.close_prompts(&json!(id));
         let t = s.turns.iter_mut().find(|t| t["turn_id"] == id).unwrap();
+        // What the turn reads if its ending cannot be written.
+        let unended = t.clone();
         if let Some(value) = outcome {
             t["teardown"] = json!(value);
         }
@@ -991,11 +993,8 @@ impl Hub {
             // still held, so nothing has seen this one. A restart reads what
             // reached the disk, and serves only after writing and syncing it.
             let t = s.turns.iter_mut().find(|t| t["turn_id"] == id).unwrap();
-            t["status"] = json!("running");
-            let o = t.as_object_mut().unwrap();
-            for ending in ["reason", "journal_error", incident::FACTS] {
-                o.remove(ending);
-            }
+            *t = unended;
+            t.as_object_mut().unwrap().remove(incident::FACTS);
             while s.events.back().and_then(|e| e["seq"].as_u64()) > Some(before) {
                 s.events.pop_back();
             }
