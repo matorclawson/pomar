@@ -40,7 +40,9 @@ Each permission request the harness raises is rejected, or allowed once with
 tools without asking, such as read-only tools in Codex, and those are not
 stopped. The envelope and the VM are the limit. The verdict is unsigned,
 and the reviewed source can try to steer the reviewer, so treat it as advice.
-It has been exercised against a stand-in only, not a VM or a provider.
+Tests use a stand-in. With the real CLI and no VM host, seat creation succeeded
+and the failed boot left the seat in place and named. No review has run in a VM
+or with a provider.
 
 ## What it refuses
 

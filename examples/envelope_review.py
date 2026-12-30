@@ -48,8 +48,11 @@ class Bridge:
         self.child = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
 
     def send(self, message):
-        self.child.stdin.write(json.dumps(dict(message, jsonrpc="2.0")).encode() + b"\n")
-        self.child.stdin.flush()
+        try:
+            self.child.stdin.write(json.dumps(dict(message, jsonrpc="2.0")).encode() + b"\n")
+            self.child.stdin.flush()
+        except BrokenPipeError:
+            raise Refused("bridge closed") from None
 
     def receive(self):
         while b"\n" not in self.pending:
@@ -84,7 +87,10 @@ class Bridge:
         self.send(dict(id=asked["id"], result=dict(outcome=outcome)))
 
     def close(self):
-        self.child.stdin.close()
+        try:
+            self.child.stdin.close()
+        except BrokenPipeError:
+            pass
         try:
             self.child.wait(timeout=120)
         except subprocess.TimeoutExpired:
@@ -104,7 +110,8 @@ def run(binary, venue, profile, prompt, output, cred=None, approve=False, timeou
     def call(*args):
         try:
             done = subprocess.run([binary, *args], capture_output=True, env=env, timeout=600)
-            require(done.returncode == 0, " ".join(args[:2]) + " failed")
+            said = done.stderr.decode(errors="replace").strip().splitlines()
+            require(done.returncode == 0, " ".join(args[:2]) + " failed" + (": " + said[-1][:200] if said else ""))
             return json.loads(done.stdout) if done.stdout.strip() else None
         except (subprocess.TimeoutExpired, ValueError):
             raise Refused(" ".join(args[:2]) + " gave no readable answer") from None
@@ -117,8 +124,8 @@ def run(binary, venue, profile, prompt, output, cred=None, approve=False, timeou
     try:
         call("seat", "profile", seat, "--config", str(profile), "--create-workspace")
     except Refused as why:
-        raise Refused(str(why) + "; check seat " + seat + ", which was not touched") from None
-    bridge = None
+        raise Refused(str(why) + "; nothing was cleaned up, check seat " + seat) from None
+    bridge = failure = None
     try:
         argv = [binary, "acp-bridge", "--seat", seat, "--venue", str(venue),
                 "--auto-wake", "--park-on-exit"] + (["--cred", cred] if cred else [])
@@ -132,6 +139,9 @@ def run(binary, venue, profile, prompt, output, cred=None, approve=False, timeou
         reply = bridge.text
         row = call("seat", "status", seat)
         incarnation = row["incarnation"]
+    except Refused as why:
+        failure = why
+        raise
     finally:
         if bridge is not None:
             bridge.close()
@@ -145,7 +155,8 @@ def run(binary, venue, profile, prompt, output, cred=None, approve=False, timeou
                     "stop unconfirmed")
             call("seat", "rm", seat)
         except Refused as why:
-            raise Refused(str(why) + "; check seat " + seat + ", which may still exist") from None
+            earlier = str(failure) + "; then " if failure else ""
+            raise Refused(earlier + str(why) + "; check seat " + seat + ", which may still exist") from None
     (output / "reply.txt").write_text(reply)
     result = dict(verdict(reply, nonce), schema="pomar.envelope_review/v1", sourceSHA=config["sourceSHA"],
                   profileSHA256=hashlib.sha256(body).hexdigest(), incarnation=incarnation,

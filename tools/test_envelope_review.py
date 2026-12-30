@@ -18,12 +18,14 @@ with (here / "calls").open("a") as log:
     log.write(" ".join(args[:2]) + "\n")
 if args[0] == "seat":
     if args[1] == "profile" and mode == "halfmade":
-        raise SystemExit(1)
+        sys.exit("pomar: no room")
     if args[1] == "status":
-        print(json.dumps({"phase": "stopped", "clean": mode != "unclean", "incarnation": "i-1"}))
+        print(json.dumps({"phase": "stopped", "clean": mode not in ("unclean", "unbootable"), "incarnation": "i-1"}))
     raise SystemExit(0)
 def out(message):
     print(json.dumps(dict(message, jsonrpc="2.0")), flush=True)
+if mode == "unbootable":
+    raise SystemExit(1)
 for line in sys.stdin:
     got = json.loads(line)
     if got["method"] == "initialize":
@@ -86,8 +88,13 @@ class EnvelopeReview(unittest.TestCase):
             self.review("unclean")
         self.assertNotIn("seat rm", self.calls())
 
+    def test_review_failure_survives_an_unconfirmed_stop(self):
+        with self.assertRaisesRegex(driver.Refused, "bridge closed.*; then stop unconfirmed; check seat"):
+            self.review("unbootable")
+        self.assertNotIn("seat rm", self.calls())
+
     def test_failed_creation_touches_no_seat(self):
-        with self.assertRaisesRegex(driver.Refused, "check seat review-.*not touched"):
+        with self.assertRaisesRegex(driver.Refused, "seat profile failed: pomar: no room; nothing was cleaned up, check seat review-"):
             self.review("halfmade")
         self.assertEqual(self.calls(), ["seat profile"])
 
