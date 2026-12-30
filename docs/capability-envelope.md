@@ -31,8 +31,13 @@ python3 -B examples/envelope_review.py --pomar "$KIT/pomar" --venue "$POMAR_VENU
 ```
 
 It creates a new seat, asks once through `pomar acp-bridge`, writes
-`verdict.json` and `reply.txt`, and removes the seat after a clean stop. Tool
-requests are rejected unless `--allow-tools` is given. The verdict is unsigned,
+`verdict.json` and `reply.txt`, and removes the seat after a clean stop; if it
+cannot confirm that, it names the seat to check.
+
+Each permission request the harness raises is rejected, or allowed once with
+`--approve-requests`. That is not a no-tools boundary: a harness can run some
+tools without asking, such as read-only tools in Codex, and those are not
+stopped. The envelope and the VM are the limit. The verdict is unsigned,
 and the reviewed source can try to steer the reviewer, so treat it as advice.
 It has been exercised against a stand-in only, not a VM or a provider.
 

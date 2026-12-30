@@ -17,6 +17,10 @@ args = sys.argv[1:]
 with (here / "calls").open("a") as log:
     log.write(" ".join(args[:2]) + "\n")
 if args[0] == "seat":
+    if args[1] == "profile" and mode in ("halfmade", "lost"):
+        raise SystemExit(1)
+    if args[1] == "status" and mode == "lost":
+        raise SystemExit(1)
     if args[1] == "status":
         print(json.dumps({"phase": "stopped", "clean": mode != "unclean", "incarnation": "i-1"}))
     raise SystemExit(0)
@@ -69,8 +73,8 @@ class EnvelopeReview(unittest.TestCase):
         self.assertEqual((self.root / "answer").read_text(), "reject")
         self.assertEqual(self.calls()[-1], "seat rm")
 
-    def test_tools_are_allowed_only_when_asked(self):
-        self.review("good", allow_tools=True)
+    def test_requests_are_approved_only_when_asked(self):
+        self.review("good", approve=True)
         self.assertEqual((self.root / "answer").read_text(), "allow")
 
     def test_forged_or_contradictory_verdict_is_refused(self):
@@ -80,8 +84,16 @@ class EnvelopeReview(unittest.TestCase):
             self.assertFalse((self.root / "out/verdict.json").exists())
 
     def test_unconfirmed_stop_keeps_the_seat(self):
-        with self.assertRaisesRegex(driver.Refused, "kept"):
+        with self.assertRaisesRegex(driver.Refused, "stop unconfirmed; check seat review-"):
             self.review("unclean")
+        self.assertNotIn("seat rm", self.calls())
+
+    def test_failed_creation_is_cleaned_up_or_named(self):
+        with self.assertRaisesRegex(driver.Refused, "seat profile failed"):
+            self.review("halfmade")
+        self.assertEqual(self.calls()[-1], "seat rm")
+        with self.assertRaisesRegex(driver.Refused, "check seat review-"):
+            self.review("lost")
         self.assertNotIn("seat rm", self.calls())
 
     def test_profile_without_the_envelope_is_refused(self):

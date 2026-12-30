@@ -43,8 +43,8 @@ def verdict(text, nonce):
 
 
 class Bridge:
-    def __init__(self, argv, env, allow_tools, deadline):
-        self.allow, self.deadline, self.pending, self.text = allow_tools, deadline, b"", ""
+    def __init__(self, argv, env, approve, deadline):
+        self.approve, self.deadline, self.pending, self.text = approve, deadline, b"", ""
         self.child = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
 
     def send(self, message):
@@ -78,7 +78,7 @@ class Bridge:
                 return got["result"]
 
     def answer(self, asked):
-        kind = "allow_once" if self.allow else "reject_once"
+        kind = "allow_once" if self.approve else "reject_once"
         option = next((o["optionId"] for o in asked["params"]["options"] if o["kind"] == kind), None)
         outcome = dict(outcome="cancelled") if option is None else dict(outcome="selected", optionId=option)
         self.send(dict(id=asked["id"], result=dict(outcome=outcome)))
@@ -93,7 +93,7 @@ class Bridge:
         self.child.stdout.close()
 
 
-def run(binary, venue, profile, prompt, output, cred=None, allow_tools=False, timeout=1800):
+def run(binary, venue, profile, prompt, output, cred=None, approve=False, timeout=1800):
     os.umask(0o077)
     body = Path(profile).read_bytes()
     config = json.loads(body)
@@ -102,19 +102,23 @@ def run(binary, venue, profile, prompt, output, cred=None, allow_tools=False, ti
     env.pop("POMAR_SOCKET", None)
 
     def call(*args):
-        done = subprocess.run([binary, *args], capture_output=True, env=env, timeout=600)
-        require(done.returncode == 0, " ".join(args[:2]) + " failed")
-        return json.loads(done.stdout) if done.stdout.strip() else None
+        try:
+            done = subprocess.run([binary, *args], capture_output=True, env=env, timeout=600)
+            require(done.returncode == 0, " ".join(args[:2]) + " failed")
+            return json.loads(done.stdout) if done.stdout.strip() else None
+        except (subprocess.TimeoutExpired, ValueError):
+            raise Refused(" ".join(args[:2]) + " gave no readable answer") from None
 
     output = Path(output)
     output.mkdir(mode=0o700)
     seat, nonce = "review-" + secrets.token_hex(4), secrets.token_hex(8)
-    call("seat", "profile", seat, "--config", str(profile), "--create-workspace")
     bridge = None
+    # Creation is inside: it can fail or time out after the seat exists.
     try:
+        call("seat", "profile", seat, "--config", str(profile), "--create-workspace")
         argv = [binary, "acp-bridge", "--seat", seat, "--venue", str(venue),
                 "--auto-wake", "--park-on-exit"] + (["--cred", cred] if cred else [])
-        bridge = Bridge(argv, env, allow_tools, time.monotonic() + timeout)
+        bridge = Bridge(argv, env, approve, time.monotonic() + timeout)
         bridge.request(1, "initialize", dict(protocolVersion=1, clientCapabilities={}))
         session = bridge.request(2, "session/new", dict(cwd="/work", mcpServers=[]))["sessionId"]
         asked = Path(prompt).read_text() + FORMAT.format(nonce=nonce)
@@ -128,17 +132,20 @@ def run(binary, venue, profile, prompt, output, cred=None, allow_tools=False, ti
         if bridge is not None:
             bridge.close()
         # Remove the seat only on a confirmed clean stop; otherwise keep the evidence.
-        row = call("seat", "status", seat)
-        if row["phase"] == "running":
-            call("seat", "stop", seat)
+        try:
             row = call("seat", "status", seat)
-        require(row["phase"] == "stopped" and (not row.get("incarnation") or row["clean"] is True),
-                "stop unconfirmed, seat " + seat + " kept")
-        call("seat", "rm", seat)
+            if row["phase"] == "running":
+                call("seat", "stop", seat)
+                row = call("seat", "status", seat)
+            require(row["phase"] == "stopped" and (not row.get("incarnation") or row["clean"] is True),
+                    "stop unconfirmed")
+            call("seat", "rm", seat)
+        except Refused as why:
+            raise Refused(str(why) + "; check seat " + seat + ", which may still exist") from None
     (output / "reply.txt").write_text(reply)
     result = dict(verdict(reply, nonce), schema="pomar.envelope_review/v1", sourceSHA=config["sourceSHA"],
                   profileSHA256=hashlib.sha256(body).hexdigest(), incarnation=incarnation,
-                  replySHA256=hashlib.sha256(reply.encode()).hexdigest(), toolsAllowed=allow_tools)
+                  replySHA256=hashlib.sha256(reply.encode()).hexdigest(), requestsApproved=approve)
     (output / "verdict.json").write_text(json.dumps(result, sort_keys=True) + "\n")
     return result
 
@@ -148,12 +155,13 @@ if __name__ == "__main__":
     for name in ("pomar", "venue", "profile", "prompt", "output"):
         ap.add_argument("--" + name, required=True)
     ap.add_argument("--cred")
-    ap.add_argument("--allow-tools", action="store_true",
-                    help="allow each tool request once; the envelope is then the only limit")
+    ap.add_argument("--approve-requests", action="store_true",
+                    help="allow each permission request once instead of rejecting it; "
+                         "tools a harness runs without asking are never stopped")
     ap.add_argument("--timeout", type=int, default=1800)
     a = ap.parse_args()
     try:
         print(json.dumps(run(a.pomar, a.venue, a.profile, a.prompt, a.output, a.cred,
-                             a.allow_tools, a.timeout), sort_keys=True))
+                             a.approve_requests, a.timeout), sort_keys=True))
     except Refused as exc:
         sys.exit("Review refused: " + str(exc))
