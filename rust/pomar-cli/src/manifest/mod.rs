@@ -45,17 +45,12 @@ fn hash(v: &Value) -> Result<String> {
     Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(v)?)))
 }
 fn hosts(agent: &str, tier: &str, extra: Option<&Value>) -> Result<Value> {
-    let vendor=match agent{
- "agy"=>"cloudcode-pa.googleapis.com daily-cloudcode-pa.googleapis.com oauth2.googleapis.com www.googleapis.com",
- "claude"=>"api.anthropic.com",
- "codex"=>"api.openai.com chatgpt.com",
- _=>return Err(bad())
- };
+    let vendor = owner::vendor_hosts(agent).ok_or_else(bad)?;
     let mut names = BTreeSet::new();
     match tier {
         "airgapped" => {}
         "restricted" | "balanced" => {
-            names.extend(vendor.split_whitespace().map(String::from));
+            names.extend(vendor.iter().map(|h| h.to_string()));
             if tier == "balanced" {
                 names.extend("api.github.com codeload.github.com crates.io files.pythonhosted.org github.com index.crates.io objects.githubusercontent.com proxy.golang.org pypi.org registry.npmjs.org static.crates.io sum.golang.org".split_whitespace().map(String::from));
             }
@@ -220,7 +215,7 @@ impl Config {
             if alpha {
                 normalize(&mut x)?
             } else {
-                keys(&x,"name mounts cdp disk_sync agent credential cpus memory_bytes source_bundle source_sha network_tier extra_hosts mode")?
+                keys(&x,"name envelope mounts cdp disk_sync agent credential cpus memory_bytes source_bundle source_sha network_tier extra_hosts mode")?
             }
             ensure(optional(&x, "name", &id)? == id, "seat name mismatch")?;
             let agent = field(&x, "agent")?;
@@ -292,6 +287,10 @@ impl Config {
                     }),
                     "invalid OCI digest",
                 )?;
+            }
+            if let Some(e) = x.get("envelope") {
+                ensure(rpc, "an envelope requires an rpc_only venue")?;
+                o["envelope"] = e.clone();
             }
             if let Some(m) = x.get("mounts") {
                 let mounts = shares::resolve(m, &root, seed, false)?;
@@ -370,7 +369,7 @@ fn compatible(a: &Value, b: &Value) -> Result {
             "immutable seat inputs changed, choose a new seat",
         )?;
     }
-    Ok(())
+    persistent::same_envelope(a, b)
 }
 
 fn safe_switch(row: &Value) -> Result {
@@ -687,6 +686,14 @@ mod tests {
         }
         assert!(hosts("agy", "airgapped", Some(&json!(["z.test"]))).is_err());
         Ok(())
+    }
+    #[test]
+    fn an_envelope_is_fixed_at_creation() {
+        let plain = json!({});
+        let reviewer = json!({"envelope":"reviewer"});
+        assert!(compatible(&reviewer, &reviewer).is_ok());
+        assert!(compatible(&reviewer, &plain).is_err());
+        assert!(compatible(&plain, &reviewer).is_err());
     }
     #[test]
     fn fences() {

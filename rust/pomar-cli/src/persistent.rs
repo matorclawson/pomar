@@ -82,7 +82,24 @@ fn create(id: &str, file: &str) -> Result<Value> {
     profile.as_object_mut().unwrap().remove("baseSealSHA256");
     owner::config(&path, profile, false)?;
     let (base, _) = owner::seed(Some(&path), &o)?;
-    create_locked(&open()?,id,&o,base,&Value::Null)
+    let v = open()?;
+    enveloped(&o, v.rpc_only())?;
+    create_locked(&v,id,&o,base,&Value::Null)
+}
+// A terminal seat can be attached and typed into, which no envelope allows.
+fn enveloped(o: &Value, rpc_only: bool) -> Result {
+    ensure(
+        o.get("envelope").is_none() || rpc_only,
+        "an envelope requires an RPC-only venue",
+    )
+}
+// An envelope is chosen when the seat is created: a later profile can neither
+// drop it nor claim it for a workspace that lived without it.
+pub(super) fn same_envelope(old: &Value, new: &Value) -> Result {
+    ensure(
+        old.get("envelope") == new.get("envelope"),
+        "a seat's envelope cannot change; remove the seat and create another",
+    )
 }
 
 // The caller validates inputs and holds the same ledger lock through publication.
@@ -249,6 +266,7 @@ fn up(id: &str, prior: &Value, binding: Value) -> Result<Value> {
     r.as_object_mut().unwrap().remove("disk_headroom");
     vault::check(&v, &r)?;
     let o = profile(&dir, &r)?;
+    enveloped(&o, v.rpc_only())?;
     shares::verify(&o, &v.root)?;
     v.admit(
         o["cpus"].as_u64().unwrap(),
@@ -704,6 +722,13 @@ fn workspace_is_not_replaceable() -> Result {
     fs::remove_dir_all(dir)
 }
 #[test]
+fn an_enveloped_seat_needs_an_rpc_only_venue() {
+    let reviewer = serde_json::json!({"envelope":"reviewer"});
+    assert!(enveloped(&reviewer, true).is_ok());
+    assert!(enveloped(&reviewer, false).is_err());
+    assert!(enveloped(&serde_json::json!({}), false).is_ok());
+}
+#[test]
 fn profiles_validate_budgets_and_agents() {
     for agent in ["codex", "agy", "claude"] {
         let mut o = json!({"agent":agent,"cpus":2,"memoryBytes":4294967296u64,"initRef":"i","initDigest":"d","imageRef":"r","imageDigest":"d","agentVersion":"1.5.32"});
@@ -819,6 +844,7 @@ pub(super) fn change(id: &str, op: &str, mut args: &[&str]) -> Result<Value> {
     }
     if let Some(o) = new {
         validate(&o)?;
+        same_envelope(&old, &o)?;
         for k in [
             "store",
             "base",

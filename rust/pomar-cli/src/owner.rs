@@ -367,6 +367,45 @@ pub(crate) fn branch(f: impl Read, sha: &str) -> Result {
 pub fn kit() -> Result<PathBuf> {
     Ok(env::current_exe()?.parent().unwrap().to_owned())
 }
+/// The only destinations a harness needs to reach its model.
+pub(crate) fn vendor_hosts(agent: &str) -> Option<&'static [&'static str]> {
+    match agent {
+        "agy" => Some(&[
+            "cloudcode-pa.googleapis.com",
+            "daily-cloudcode-pa.googleapis.com",
+            "oauth2.googleapis.com",
+            "www.googleapis.com",
+        ]),
+        "claude" => Some(&["api.anthropic.com"]),
+        "codex" => Some(&["api.openai.com", "chatgpt.com"]),
+        _ => None,
+    }
+}
+// A profile that names an envelope may hold nothing wider than it allows.
+fn envelope(o: &Value, agent: &str) -> Result {
+    let Some(name) = o.get("envelope") else {
+        return Ok(());
+    };
+    ensure(name == "reviewer", "unknown envelope")?;
+    ensure(
+        o.get("mounts").is_none() && o.get("cdp").is_none(),
+        "reviewer envelope refuses mounts and cdp",
+    )?;
+    // Without this a guest can fetch Go modules whatever allowedHosts says.
+    ensure(
+        o["strictModuleProxy"] == true,
+        "reviewer envelope requires strictModuleProxy",
+    )?;
+    let vendor = vendor_hosts(agent).unwrap_or_default();
+    ensure(
+        o["allowedHosts"].as_array().is_some_and(|hosts| {
+            hosts
+                .iter()
+                .all(|h| h.as_str().is_some_and(|h| vendor.contains(&h)))
+        }),
+        "reviewer envelope allows only the model vendor's hosts",
+    )
+}
 pub(crate) fn validate_profile(o: &Value) -> Result {
     let agent = field(o, "agent")?.to_owned();
     ensure(harness(&agent), "unsupported harness")?;
@@ -400,7 +439,7 @@ pub(crate) fn validate_profile(o: &Value) -> Result {
     ];
     // Older owners reject this extra field rather than enabling unrestricted
     // module fetches when handed a declaratively provisioned profile.
-    for key in ["mounts", "cdp", "diskSync"] {
+    for key in ["mounts", "cdp", "diskSync", "envelope"] {
         if o.get(key).is_some() {
             keys.push(key);
         }
@@ -420,6 +459,7 @@ pub(crate) fn validate_profile(o: &Value) -> Result {
         o.get("diskSync").is_none_or(|m| m == "full"),
         "diskSync must be full",
     )?;
+    envelope(o, &agent)?;
     Ok(())
 }
 pub(crate) fn config(d: &Path, mut o: Value, keep: bool) -> Result<(Value, Vec<String>)> {
@@ -484,6 +524,7 @@ pub(crate) fn config(d: &Path, mut o: Value, keep: bool) -> Result<(Value, Vec<S
     o.as_object_mut().unwrap().remove("cdp");
     o.as_object_mut().unwrap().remove("allowedHosts");
     o.as_object_mut().unwrap().remove("strictModuleProxy");
+    o.as_object_mut().unwrap().remove("envelope");
     o.as_object_mut().unwrap().remove("baseSHA256");
     Ok((
         json!({"options":o,"baseSHA256":hash,"scratchRoot":d,"disposable":true,"keepFailedScratch":keep,"guestd":guest,"launcher":launch,"launcherSHA256":launcher_sha}),
@@ -938,6 +979,29 @@ fn parent_mode_is_not_child_mode() -> Result {
         assert!(trusted_parent(&temp).is_err());
     }
     fs::remove_dir_all(temp)
+}
+
+#[test]
+fn reviewer_envelope_refuses_anything_wider() {
+    let o = json!({"agent":"agy","agentVersion":"1.6.0","store":"s","base":"b","baseSHA256":"h","kernel":"k","initRef":"i","initDigest":"d","imageRef":"r","imageDigest":"d","codexArchive":"a","codexArchiveSHA256":"h","sourceBundle":"s","sourceSHA":"s","cpus":1,"memoryBytes":1,"allowedHosts":["oauth2.googleapis.com"],"strictModuleProxy":true,"envelope":"reviewer"});
+    validate_profile(&o).unwrap();
+    for (key, value) in [
+        ("envelope", json!("architect")),
+        ("envelope", json!(null)),
+        ("allowedHosts", json!(["github.com"])),
+        ("allowedHosts", json!(["api.anthropic.com"])),
+        ("allowedHosts", json!(null)),
+        ("strictModuleProxy", json!(false)),
+        ("mounts", json!([])),
+        ("cdp", json!({})),
+    ] {
+        let mut wider = o.clone();
+        wider[key] = value;
+        assert!(validate_profile(&wider).is_err(), "{key}");
+    }
+    let mut unproxied = o.clone();
+    unproxied.as_object_mut().unwrap().remove("strictModuleProxy");
+    assert!(validate_profile(&unproxied).is_err());
 }
 
 #[test]

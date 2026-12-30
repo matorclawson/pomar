@@ -109,6 +109,9 @@ of power-loss durability.
   health probe still succeeds. Module downloads require proxy.golang.org in
   the resolved list. Manifest module fetches refuse upstream redirects.
 
+A seat may set `envelope: reviewer` to refuse anything wider than a blind review
+needs. See [capability envelopes](capability-envelope.md).
+
 Inspect allowed_hosts in the plan. HTTPS CONNECT controls destinations on
 port 443. It cannot enforce HTTP read-only access inside encrypted traffic.
 Use scoped read-only credentials or a separately controlled mirror where
