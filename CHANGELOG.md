@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- A retained seat can declare `envelope: reviewer`, in its profile or manifest. Pomar then refuses any egress beyond the model vendor's hosts, mounts, cdp, a non-strict module proxy and a terminal venue, and the seat keeps the envelope until it is removed. See `docs/capability-envelope.md`.
 - `docs/maintaining.md` records the operating rules and open follow-ups for maintaining Pomar.
 
 ### Fixed

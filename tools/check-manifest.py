@@ -69,6 +69,19 @@ seats:
         def snapshot():
             return [(p, p.stat().st_ino, p.stat().st_mtime_ns) for p in sorted(root.rglob("*"))]
 
+        # A reviewer envelope plans with the vendor's hosts and nothing wider.
+        sealed = text + "    envelope: reviewer\n"
+        manifest.write_text(sealed)
+        invoke("plan")
+        for wider in ["    extra_hosts: [github.com]\n", "    mounts: [{}]\n"]:
+            manifest.write_text(sealed + wider)
+            invoke("plan", fail=True)
+        manifest.write_text(sealed.replace("network_tier: restricted", "network_tier: balanced"))
+        invoke("plan", fail=True)
+        manifest.write_text(sealed.replace("  path:", "  rpc_only: false\n  path:"))
+        invoke("plan", fail=True)
+        manifest.write_text(text)
+        assert not root.exists()
         before = invoke("plan")
         assert before == invoke("plan") and not root.exists()
         assert before["changes"] == invoke("apply")["changes"] == 2
