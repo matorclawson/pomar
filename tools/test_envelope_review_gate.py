@@ -1,6 +1,7 @@
 """The review gate's input and config limits, with the driver replaced."""
 import io
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -20,7 +21,10 @@ class Gate(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        self.root = Path(tmp.name).resolve()
+        owners = mock.patch.object(gate, "OWNERS", {0, os.getuid()})
+        owners.start()
+        self.addCleanup(owners.stop)
         (self.root / "work").mkdir()
         self.config = self.root / "config.json"
         self.settings(profile=dict(agent="claude", envelope="other", sourceBundle="/elsewhere"))
@@ -50,7 +54,10 @@ class Gate(unittest.TestCase):
                          ("reviewer", "a" * 40, True))
         self.assertTrue(profile["sourceBundle"].startswith(str(self.root / "work")))
         self.assertEqual((task, approve), (b"Review HEAD.", False))
-        self.assertEqual(list((self.root / "work").iterdir()), [])
+        self.assertEqual(self.left(), [])
+
+    def left(self):
+        return [p for p in (self.root / "work").iterdir() if p.is_dir()]
 
     def test_bad_input_starts_nothing(self):
         short = message(bundleBytes=100)
@@ -60,12 +67,48 @@ class Gate(unittest.TestCase):
                        io.BytesIO(b"not json\n"), io.BytesIO(b"x" * 4096)):
             with self.assertRaises(gate.Refused):
                 self.review(stream)
-        self.assertEqual(self.seen, [])
+        self.assertEqual((self.seen, self.left()), ([], []))
 
-    def test_config_the_user_can_write_is_refused(self):
+    def test_config_that_could_be_changed_or_replaced_is_refused(self):
         self.config.chmod(0o600)
         with self.assertRaisesRegex(gate.Refused, "writable"):
             self.review(message())
+        self.config.chmod(0o400)
+        link = self.root / "link.json"
+        link.symlink_to(self.config)
+        with self.assertRaisesRegex(gate.Refused, "canonical"):
+            gate.settings(str(link))
+        self.root.chmod(0o770)
+        with self.assertRaisesRegex(gate.Refused, "directory is not trusted"):
+            self.review(message())
+        self.root.chmod(0o700)
+        with mock.patch.object(gate, "OWNERS", {0}):
+            with self.assertRaisesRegex(gate.Refused, "not trusted"):
+                self.review(message())
+        self.assertEqual(self.seen, [])
+
+    def test_files_stay_only_when_a_seat_may_be_left(self):
+        for seat, kept in ((None, 0), ("review-1", 1)):
+            def refuse(*_, seat=seat):
+                why = gate.Refused("no")
+                why.seat = seat
+                raise why
+
+            with mock.patch.object(gate, "run", refuse), self.assertRaises(gate.Refused):
+                gate.review(str(self.config), message())
+            self.assertEqual(len(self.left()), kept)
+
+    def test_callers_and_slow_input_are_limited(self):
+        work = str(self.root / "work")
+        with gate.slot(work, 2), gate.slot(work, 2):
+            with self.assertRaisesRegex(gate.Refused, "too many"):
+                self.review(message())
+        read, write = os.pipe()
+        self.addCleanup(os.close, write)
+        with os.fdopen(read, "rb") as silent, mock.patch.object(gate, "INPUT_SECONDS", 1):
+            with self.assertRaisesRegex(gate.Refused, "too long"):
+                self.review(silent)
+        self.assertEqual(self.left(), [])
 
 
 if __name__ == "__main__":

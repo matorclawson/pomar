@@ -23,7 +23,13 @@ FORMAT = ("\n\nEnd your reply with exactly one line, and write it nowhere else:\
 
 
 class Refused(Exception):
-    pass
+    seat = None  # Set when a seat by that name may be left behind.
+
+
+def left(message, seat):
+    why = Refused(message)
+    why.seat = seat
+    return why
 
 
 def require(ok, why):
@@ -124,7 +130,7 @@ def run(binary, venue, profile, prompt, output, cred=None, approve=False, timeou
     try:
         call("seat", "profile", seat, "--config", str(profile), "--create-workspace")
     except Refused as why:
-        raise Refused(str(why) + "; nothing was cleaned up, check seat " + seat) from None
+        raise left(str(why) + "; nothing was cleaned up, check seat " + seat, seat) from None
     bridge = failure = None
     try:
         argv = [binary, "acp-bridge", "--seat", seat, "--venue", str(venue),
@@ -156,7 +162,7 @@ def run(binary, venue, profile, prompt, output, cred=None, approve=False, timeou
             call("seat", "rm", seat)
         except Refused as why:
             earlier = str(failure) + "; then " if failure else ""
-            raise Refused(earlier + str(why) + "; check seat " + seat + ", which may still exist") from None
+            raise left(earlier + str(why) + "; check seat " + seat + ", which may still exist", seat) from None
     (output / "reply.txt").write_text(reply)
     result = dict(verdict(reply, nonce), schema="pomar.envelope_review/v1", sourceSHA=config["sourceSHA"],
                   profileSHA256=hashlib.sha256(body).hexdigest(), incarnation=incarnation,

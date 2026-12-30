@@ -7,11 +7,14 @@ with CONFIG and both scripts owned by root. Standard input is one JSON line
 bundle. The caller names no path, profile, credential or option. Standard output
 is the verdict and reply as one JSON object.
 """
+import fcntl
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import signal
+import stat
 import sys
 import tempfile
 
@@ -19,6 +22,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from envelope_review import Refused, require, run
 
 MAX_HEADER, MAX_TASK, MAX_BUNDLE = 1024, 262144, 268435456
+INPUT_SECONDS = 300
+OWNERS = {0}  # Who may own the config and every directory above it.
 
 
 def read_exact(stream, size, sink):
@@ -44,34 +49,87 @@ def request(stream):
     return head
 
 
+def trusted(st):
+    """Owned by root, and writable by nobody else. A sticky directory is safe
+    to pass through: only an entry's owner can rename it."""
+    shared = stat.S_ISDIR(st.st_mode) and st.st_mode & stat.S_ISVTX
+    return st.st_uid in OWNERS and (shared or not st.st_mode & 0o022)
+
+
 def settings(path):
-    """The reviewer user must not be able to rewrite what limits it."""
-    require(not os.access(path, os.W_OK), "config is writable by this user")
-    config = json.loads(Path(path).read_bytes())
-    require(set(config) <= {"pomar", "venue", "work", "profile", "cred", "approveRequests", "timeout"}
+    """The reviewer user must not be able to rewrite or replace what limits it."""
+    require(os.path.isabs(path) and os.path.realpath(path) == path, "config path is not canonical")
+    for folder in Path(path).parents:
+        st = folder.lstat()
+        require(trusted(st), "config directory is not trusted")
+        # An ACL can grant what the mode bits do not show.
+        require(st.st_uid == os.getuid() or st.st_mode & stat.S_ISVTX or not os.access(folder, os.W_OK),
+                "config directory is writable by this user")
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as f:
+        st = os.fstat(f.fileno())
+        require(stat.S_ISREG(st.st_mode) and trusted(st) and not os.access(path, os.W_OK),
+                "config is not trusted or is writable")
+        config = json.loads(f.read(65536))
+    require(set(config) <= {"pomar", "venue", "work", "profile", "cred", "approveRequests", "timeout",
+                            "maxConcurrent"}
             and {"pomar", "venue", "work", "profile"} <= set(config), "bad config")
     return config
+
+
+def slot(work, count):
+    """Held until exit, so callers cannot pile up uploads or reviews."""
+    for n in range(count):
+        held = open(os.path.join(work, "slot-" + str(n)), "ab")
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return held
+        except BlockingIOError:
+            held.close()
+    raise Refused("too many reviews at once")
+
+
+def late(*_):
+    raise Refused("input took too long")
+
+
+def receive(stream, work):
+    previous = signal.signal(signal.SIGALRM, late)
+    signal.alarm(INPUT_SECONDS)
+    try:
+        head = request(stream)
+        with (work / "task").open("xb") as task:
+            read_exact(stream, head["taskBytes"], task)
+        with (work / "source.bundle").open("xb") as bundle:
+            read_exact(stream, head["bundleBytes"], bundle)
+        require(not stream.read(1), "input after the bundle")
+        return head
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
 
 
 def review(config_path, stream):
     os.umask(0o077)
     config = settings(config_path)
-    head = request(stream)
-    work = Path(tempfile.mkdtemp(prefix="review-", dir=config["work"]))
-    with (work / "task").open("xb") as task:
-        read_exact(stream, head["taskBytes"], task)
-    with (work / "source.bundle").open("xb") as bundle:
-        read_exact(stream, head["bundleBytes"], bundle)
-    require(not stream.read(1), "input after the bundle")
-    profile = dict(config["profile"], envelope="reviewer", strictModuleProxy=True,
-                   sourceSHA=head["sourceSHA"], sourceBundle=str(work / "source.bundle"))
-    (work / "profile.json").write_text(json.dumps(profile))
-    result = run(config["pomar"], config["venue"], work / "profile.json", work / "task", work / "out",
-                 config.get("cred"), config.get("approveRequests") is True, config.get("timeout", 1800))
-    reply = (work / "out/reply.txt").read_text()
-    # A failed review keeps its directory: a kept seat still refers to it.
-    shutil.rmtree(work)
-    return dict(verdict=result, reply=reply)
+    with slot(config["work"], config.get("maxConcurrent", 2)):
+        work = Path(tempfile.mkdtemp(prefix="review-", dir=config["work"]))
+        keep = False
+        try:
+            head = receive(stream, work)
+            profile = dict(config["profile"], envelope="reviewer", strictModuleProxy=True,
+                           sourceSHA=head["sourceSHA"], sourceBundle=str(work / "source.bundle"))
+            (work / "profile.json").write_text(json.dumps(profile))
+            result = run(config["pomar"], config["venue"], work / "profile.json", work / "task",
+                         work / "out", config.get("cred"), config.get("approveRequests") is True,
+                         config.get("timeout", 1800))
+            return dict(verdict=result, reply=(work / "out/reply.txt").read_text())
+        except Refused as why:
+            # A seat left behind still refers to these files.
+            keep = why.seat is not None
+            raise
+        finally:
+            if not keep:
+                shutil.rmtree(work)
 
 
 if __name__ == "__main__":

@@ -57,7 +57,11 @@ a bundle and a task; the root-owned `CONFIG` fixes the rest:
 ```
 
 `profile` holds the rest of a seat profile (seed, kernel, images, harness and
-limits). The gate adds the source, `envelope` and `strictModuleProxy`. It is
+limits). The gate adds the source, `envelope` and `strictModuleProxy`. `CONFIG`
+must be a canonical path, and it and every directory above it owned by root and
+not writable by others; keep the scripts the same way. At most `maxConcurrent`
+(default 2) calls run at once, the upload must finish within five minutes, and
+its files are removed unless a seat may be left behind. It is
 tested with the driver replaced, and has not run over SSH or with a VM.
 
 Any account that can become root, including one with passwordless sudo, can
