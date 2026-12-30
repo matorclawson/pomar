@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import gate_audit as audit
+import gate_parent
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "examples"))
@@ -175,6 +176,20 @@ class Bench(unittest.TestCase):
             self.assertNotIn("build_record", report)
             self.assertFalse(ran.exists(), "a rejected kit was run")
             self.assertEqual(sorted(p.name for p in root.iterdir()), ["kit", "out.json", "profile.json"])
+
+
+class GateParent(unittest.TestCase):
+    def test_a_venue_is_not_scratch(self):
+        # /tmp keeps the path short enough for the socket limit.
+        with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+            parent = Path(tmp).resolve()
+            gate_parent.validate(str(parent))
+            child = parent / "c"
+            child.mkdir(mode=0o700)
+            (parent / "venue.json").write_text("{}")
+            for scratch in (parent, child):
+                with self.assertRaisesRegex(SystemExit, "protected Pomar state"):
+                    gate_parent.validate(str(scratch))
 
 
 if __name__ == "__main__":

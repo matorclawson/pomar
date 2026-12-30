@@ -6,7 +6,7 @@ from pathlib import Path
 SCRATCH = Path("/Users/Shared/zeo/tmp")
 MARKERS = ("sessions.sock", "seats", "sessions", "environments", "workspace.ext4",
            "manager.sock", "seat.lock", "sessions.lock", "agent.sock", "seat.json",
-           "agent-host.sock", "live-seats")
+           "agent-host.sock", "live-seats", "venue.json")
 
 
 def validate(raw):
