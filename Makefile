@@ -4,6 +4,7 @@ check:
 	python3 -B tools/test_slice19.py
 	python3 -B tools/test_bench.py
 	python3 -B tools/test_race.py
+	python3 -B tools/test_envelope_review.py
 
 scratch:
 	@if [ -n "$${POMAR_TEST_TMP_ROOT:-}" ]; then \

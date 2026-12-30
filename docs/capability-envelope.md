@@ -21,6 +21,21 @@ seats:
 A JSON profile for `seat profile` takes `"envelope": "reviewer"` and then also
 needs `"strictModuleProxy": true`.
 
+## Run one review
+
+Start `pomar serve` on an RPC-only venue, then:
+
+```sh
+python3 -B examples/envelope_review.py --pomar "$KIT/pomar" --venue "$POMAR_VENUE" \
+  --profile reviewer.json --prompt task.md --output review-out --cred reviewer-model
+```
+
+It creates a new seat, asks once through `pomar acp-bridge`, writes
+`verdict.json` and `reply.txt`, and removes the seat after a clean stop. Tool
+requests are rejected unless `--allow-tools` is given. The verdict is unsigned,
+and the reviewed source can try to steer the reviewer, so treat it as advice.
+It has been exercised against a stand-in only, not a VM or a provider.
+
 ## What it refuses
 
 - Any `allowedHosts` entry that is not one of the agent's model hosts. The
