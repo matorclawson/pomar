@@ -118,6 +118,21 @@ class Gate(unittest.TestCase):
             self.review(message())
         self.assertEqual((self.seen, len(self.left())), ([], 1))
 
+    def test_the_count_and_the_allocation_share_a_lock(self):
+        work = str(self.root / "work")
+        counted = gate.room
+
+        def room(*args):
+            with open(os.path.join(work, "room.lock"), "ab") as other:
+                with self.assertRaises(BlockingIOError):
+                    gate.fcntl.flock(other, gate.fcntl.LOCK_EX | gate.fcntl.LOCK_NB)
+            counted(*args)
+
+        with mock.patch.object(gate, "room", room):
+            self.assertTrue(gate.reserve(work, 1).is_dir())
+            with self.assertRaisesRegex(gate.Refused, "too many reviews kept"):
+                gate.reserve(work, 1)
+
     def test_callers_and_slow_input_are_limited(self):
         work = str(self.root / "work")
         with gate.slot(work, 2), gate.slot(work, 2):

@@ -18,6 +18,9 @@ import sys
 import time
 
 MAX_REPLY = 1048576
+# The bridge takes 262144 bytes per frame, LF included. The margin covers the
+# session ID and the wrapping the bridge adds on the way to the harness.
+MAX_PROMPT_FRAME = 262144 - 4096
 FORMAT = ("\n\nEnd your reply with exactly one line, and write it nowhere else:\n"
           "VERDICT {nonce}: APPROVE|REJECT H=<high> M=<medium> L=<low>\n")
 
@@ -48,6 +51,15 @@ def verdict(text, nonce):
     return dict(verdict=word, high=high, medium=medium, low=low)
 
 
+def encode(message):
+    return json.dumps(dict(message, jsonrpc="2.0")).encode() + b"\n"
+
+
+def prompt_request(session, text):
+    return dict(id=3, method="session/prompt",
+                params=dict(sessionId=session, prompt=[dict(type="text", text=text)]))
+
+
 class Bridge:
     def __init__(self, argv, env, approve, deadline):
         self.approve, self.deadline, self.pending, self.text = approve, deadline, b"", ""
@@ -55,7 +67,7 @@ class Bridge:
 
     def send(self, message):
         try:
-            self.child.stdin.write(json.dumps(dict(message, jsonrpc="2.0")).encode() + b"\n")
+            self.child.stdin.write(encode(message))
             self.child.stdin.flush()
         except BrokenPipeError:
             raise Refused("bridge closed") from None
@@ -122,9 +134,13 @@ def run(binary, venue, profile, prompt, output, cred=None, approve=False, timeou
         except (subprocess.TimeoutExpired, ValueError):
             raise Refused(" ".join(args[:2]) + " gave no readable answer") from None
 
+    seat, nonce = "review-" + secrets.token_hex(4), secrets.token_hex(8)
+    asked = Path(prompt).read_text() + FORMAT.format(nonce=nonce)
+    # Escaping can grow a task several times, so measure what will be sent.
+    require(len(encode(prompt_request("x" * 64, asked))) <= MAX_PROMPT_FRAME,
+            "task does not fit in one prompt frame")
     output = Path(output)
     output.mkdir(mode=0o700)
-    seat, nonce = "review-" + secrets.token_hex(4), secrets.token_hex(8)
     # Only a creation that succeeded proves the seat is ours to remove. After a
     # failed or unanswered one the name may hold another seat: leave it alone.
     try:
@@ -146,9 +162,8 @@ def run(binary, venue, profile, prompt, output, cred=None, approve=False, timeou
         bridge = Bridge(argv, env, approve, time.monotonic() + timeout)
         bridge.request(1, "initialize", dict(protocolVersion=1, clientCapabilities={}))
         session = bridge.request(2, "session/new", dict(cwd="/work", mcpServers=[]))["sessionId"]
-        asked = Path(prompt).read_text() + FORMAT.format(nonce=nonce)
-        stop = bridge.request(3, "session/prompt", dict(
-            sessionId=session, prompt=[dict(type="text", text=asked)]))["stopReason"]
+        sent = prompt_request(session, asked)
+        stop = bridge.request(sent["id"], sent["method"], sent["params"])["stopReason"]
         require(stop == "end_turn", "turn did not finish")
         reply = bridge.text
         row = call("seat", "status", seat)

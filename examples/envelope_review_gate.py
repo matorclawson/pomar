@@ -19,9 +19,10 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from envelope_review import Refused, require, run
+from envelope_review import MAX_PROMPT_FRAME, Refused, require, run
 
-MAX_HEADER, MAX_TASK, MAX_BUNDLE = 1024, 262144, 268435456
+# A task over the frame cannot be sent; the driver measures the encoded size.
+MAX_HEADER, MAX_TASK, MAX_BUNDLE = 1024, MAX_PROMPT_FRAME, 268435456
 INPUT_SECONDS = 300
 OWNERS = {0}  # Who may own the config and every directory above it.
 
@@ -89,6 +90,14 @@ def room(work, limit):
     require(kept < limit, "too many reviews kept, the owner must inspect and clear them")
 
 
+def reserve(work, limit):
+    """Count and allocate under one lock, so callers cannot both take the last place."""
+    with open(os.path.join(work, "room.lock"), "ab") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        room(work, limit)
+        return Path(tempfile.mkdtemp(prefix="review-", dir=work))
+
+
 def slot(work, count):
     """Held until exit, so callers cannot pile up uploads or reviews."""
     for n in range(count):
@@ -130,8 +139,7 @@ def review(config_path, stream):
     os.umask(0o077)
     config = settings(config_path)
     with slot(config["work"], config.get("maxConcurrent", 2)):
-        room(config["work"], config.get("maxKept", 8))
-        work = Path(tempfile.mkdtemp(prefix="review-", dir=config["work"]))
+        work = reserve(config["work"], config.get("maxKept", 8))
         keep = False
         try:
             head = receive(stream, work)
