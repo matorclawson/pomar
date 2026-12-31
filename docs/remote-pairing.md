@@ -126,13 +126,26 @@ new local field stays local until added here.
 | `venue.status` | `active_turns` and the CPU, memory and disk totals, with no per-object entries, names or paths |
 | `daemon.status` | `active_turns`, `max_active_seats`, `idle_ttl`, `max_turn_ms`, `incident_coverage` |
 
+Events, snapshots and incidents are built from lists too:
+
+| Reply | Allowed fields |
+|---|---|
+| event | `schema`, `venue`, `generation`, `seq`, `at_ms`, `event`, `seat`, `incarnation`, `turn_id`; also `frame` on `harness.prompt_*` and `unknown` on `harness.prompt_closed`; operator also `host` on `egress.refused` |
+| snapshot | `schema`, `venue`, `generation`, `seq`, `seats`, `turns` |
+| snapshot seat | `seat`, `incarnation`, `phase`, `busy`, `harness`, `requires_restart`, `idle_sec` |
+| snapshot turn | `turn_id`, `seat`, `incarnation`, `last_output_age_ms`, `prompts` |
+| snapshot prompt | `frame`, `writing` |
+| `turn.incident` | `schema`, `venue`, `seat`, `incarnation`, `turn`, `cursor`, `events` |
+| incident event | `seq`, `at_ms`, `kind`; also `frame` when `kind` is `frame` |
+| `turn.incidents` | `incidents`, `coverage`, `next` |
+| incident row | `turn`, `seat`, `incarnation` |
+
 `denied_hosts` and the event field `host` are names chosen by the guest. An agent
 can put prompt text, source or a credential into a DNS label, so an observer gets
 neither: it receives `egress.refused` without `host`. An operator gets both and
-treats them as untrusted. The rest of an event, a snapshot or an incident is
-metadata and passes unchanged. A new event or incident field is withheld until
-listed here. This keeps content out of observer replies; it does not stop a guest
-from signalling through timing or counts.
+treats them as untrusted. A field not listed is withheld. This keeps content out
+of observer replies; it does not stop a guest from signalling through timing or
+counts.
 
 An error is passed on only if it is one of a
 fixed list of daemon messages, and is otherwise `unavailable`, so that an
