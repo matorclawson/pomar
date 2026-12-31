@@ -233,6 +233,27 @@ impl State {
             self.events.pop_front();
         }
     }
+    /// Announces each seat of `lost` that is still uncertain. The rows were read
+    /// without the state lock, so a call may have recovered one since: each is
+    /// read again under it. A held venue leaves the seat for the next look.
+    fn announce_uncertain(&mut self, lost: Vec<(String, String)>) -> bool {
+        let mut published = false;
+        for (name, inc) in lost {
+            // A turn or call holding the seat reports what it finds itself.
+            if self.busy.contains(&name) || self.uncertain.contains(&inc) {
+                continue;
+            }
+            let still = persistent::try_open()
+                .and_then(|v| persistent::current(&v, &name))
+                .is_ok_and(|(_, r)| r["incarnation"] == *inc && r["phase"] == "uncertain");
+            if still {
+                self.event("seat.uncertain", &name, &json!(inc), &Value::Null);
+                self.uncertain.insert(inc);
+                published = true;
+            }
+        }
+        published
+    }
     /// A prompt event names the journal frame of the request, never its id.
     fn prompt(&mut self, kind: &str, turn: &Value, frame: &Value) {
         let Some(t) = self.turns.iter().find(|t| t["turn_id"] == *turn) else {
@@ -683,14 +704,7 @@ impl Hub {
         s.refused
             .retain(|(inc, _)| found.iter().any(|f| f.1 == *inc));
         s.uncertain.retain(|inc| present.contains(inc));
-        let mut published = false;
-        for (name, inc) in lost {
-            // A turn or call holding the seat reports what it finds itself.
-            if !s.busy.contains(&name) && s.uncertain.insert(inc.clone()) {
-                s.event("seat.uncertain", &name, &json!(inc), &Value::Null);
-                published = true;
-            }
-        }
+        let mut published = s.announce_uncertain(lost);
         for (name, inc, host) in found {
             if s.refused.insert((inc.clone(), host.clone())) {
                 s.event("egress.refused", &name, &json!(inc), &Value::Null);

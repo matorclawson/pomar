@@ -981,6 +981,22 @@ fn machine_loss_is_unconfirmed(h: &Arc<Hub>, d: &Path, row: &Value, lock: &File)
     h.look()?;
     assert_eq!(announced().len(), before_look);
     h.state.lock().unwrap().busy.remove("test");
+    // A look's rows can be stale by the time it publishes: the seat recovered or
+    // started again in between, or the venue now held.
+    let stale = || vec![("test".to_owned(), inc.to_owned())];
+    let mut recovered = row.clone();
+    recovered["phase"] = json!("stopped");
+    let mut replaced = row.clone();
+    replaced["incarnation"] = json!("i-another");
+    for now in [&recovered, &replaced] {
+        persistent::open()?.put(now)?;
+        assert!(!h.state.lock().unwrap().announce_uncertain(stale()));
+    }
+    persistent::open()?.put(row)?;
+    let venue_held = persistent::open()?;
+    assert!(!h.state.lock().unwrap().announce_uncertain(stale()));
+    drop(venue_held);
+    assert_eq!(announced().len(), before_look);
     h.look()?;
     h.look()?;
     let seen = announced();
