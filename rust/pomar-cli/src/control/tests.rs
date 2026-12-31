@@ -2270,3 +2270,76 @@ fn rendezvous_roundtrip() -> Result {
     assert_eq!(restarted.incident(&scope)?, seen);
     Ok(())
 }
+
+#[test]
+fn legacy_limit_checks_authoritative_recovery_before_admission()->Result {
+    let home=env::temp_dir().join(persistent::random("offline-test")?);
+    owner::mkdir(&home)?;
+    let h=hub(home.clone());
+    {
+        let mut s=h.state.lock().unwrap();
+        for i in 0..4{
+            let t=json!({"turn_id":format!("t-{i}"),"seat":"broken","incarnation":format!("i-{i}"),"teardown":"uncertain","incident":["start","unconfirmed"]});
+            s.incidents.add(&t,0);
+        }
+    }
+    let mut row=json!({"id":"broken","session":"s","phase":"stopped","incarnation":"i-1"});
+    assert_eq!(h.reserve_wake("broken",||Ok(vec![row.clone()])).unwrap_err().to_string(),"ERR_SEAT_UNRESOLVED_LIMIT");
+    row["recovered"]=json!(true);
+    let mut calls=0;
+    h.reserve_wake("broken",||{
+        let mut state=h.state.try_lock().expect("ledger scan must not hold state");
+        calls+=1;
+        if calls==1 {
+            state.waking.insert("other".into());
+            state.leave("other");
+            return Ok(vec![]);
+        }
+        Ok(vec![row.clone()])
+    })?;
+    assert_eq!(calls,2);
+    let reopened=hub(home.clone());
+    reopened.restore(&[])?;
+    reopened.state.lock().unwrap().incidents.admit("broken","s")?;
+    fs::remove_dir_all(home)?;
+    assert!(h.state.lock().unwrap().incidents.page(None,10,0).unwrap().0.len()==4);
+    Ok(())
+}
+
+#[test]
+fn streamed_index_matches_legacy_bytes_and_propagates_write_errors()->Result {
+    let mut s=State::default();
+    s.incidents.add(&json!({"turn_id":"t-1","seat":"s","incarnation":"i","teardown":"uncertain","incident":["start","unconfirmed"]}),1);
+    s.event("turn.started","s",&json!("i"),&json!("t-2"));
+    let expected=json!({"generation":s.generation,"harness":s.harness,"turns":s.turns,"events":s.events,"blocked":s.blocked,"incidents":s.incidents.snapshot()});
+    let mut buf=vec![];s.write_index(&mut buf)?;
+    assert_eq!(buf,serde_json::to_vec(&expected)?);
+    assert!(s.write_index(&mut &mut [0u8;32][..]).is_err());
+    Ok(())
+}
+
+#[test]
+fn restore_repairs_recovery_committed_before_index_sync()->Result {
+    let home=env::temp_dir().join(persistent::random("recover-test")?);
+    owner::mkdir(&home)?;
+    let h=hub(home.clone());
+    let row=json!({"id":"s","incarnation":"i-1","session":"session-1","recovered":true,"phase":"stopped"});
+    {
+        let mut s=h.state.lock().unwrap();
+        for i in 0..4 {
+            let t=json!({"turn_id":format!("t-{i}"),"seat":"s","session":"session-1","incarnation":format!("i-{i}"),"teardown":"uncertain","incident":["start","unconfirmed"]});
+            s.incidents.try_add(&t,1)?;
+        }
+        assert!(s.incidents.admit("s","session-1").is_err());
+        h.persist(&s)?;
+    }
+    for rows in [vec![row],vec![]] {
+        let reopened=hub(home.clone());
+        reopened.restore(&rows)?;
+        let s=reopened.state.lock().unwrap();
+        s.incidents.admit("s","session-1")?;
+        assert_eq!(s.incidents.page(None,8,u64::MAX).unwrap().0.len(),4);
+    }
+    fs::remove_dir_all(home)?;
+    Ok(())
+}

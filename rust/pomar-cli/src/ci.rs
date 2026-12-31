@@ -869,8 +869,7 @@ fn recover(id: &str) -> Result<Value> {
     };
     let st = receipt(&p, id);
     owner::annotate(&mut row, &vm, st.as_ref().ok().cloned());
-    let mut audit = recovery::evidence(&row, st)?;
-    recovery::check_host(&p, id, &mut audit)?;
+    let audit = recovery::evidence(&p, id, &row, st)?;
     recovery::publish(&v, &mut row, &p, audit)?;
     if present {
         fs::remove_dir_all(vm)?;

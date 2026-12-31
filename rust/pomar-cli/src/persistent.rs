@@ -1040,8 +1040,7 @@ pub(super) fn recover(id: &str, inc: &str) -> Result<Value> {
         row["disk_inode"] == m.ino() && row["dev"] == m.dev() && row["logical_disk"] == m.len(),
         "workspace identity changed",
     )?;
-    let mut audit = recovery::evidence(&row, status(&runtime, &row))?;
-    recovery::check_host(&dir, inc, &mut audit)?;
+    let audit = recovery::evidence(&dir, inc, &row, status(&runtime, &row))?;
     recovery::publish(&v, &mut row, &runtime, audit)?;
     stopped(&mut row, false);
     recovery::finish(&v, row)

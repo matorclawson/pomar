@@ -52,6 +52,7 @@ struct State {
     harness: BTreeMap<String, Value>,
     busy: BTreeSet<String>,
     waking: BTreeSet<String>,
+    wake_epoch: u64,
     starting: BTreeMap<String, Value>,
     last: BTreeMap<String, Instant>,
     replies: BTreeMap<String, std::sync::mpsc::SyncSender<wire::Reply>>,
@@ -67,6 +68,7 @@ struct State {
     // Incarnations already announced as `seat.uncertain`. Not persisted.
     uncertain: BTreeSet<String>,
     incidents: retention::Store,
+    turn_sessions: BTreeMap<String,String>,
 }
 /// A turn's open requests, held by its worker: ids are payload. Bounded in
 /// number, and each id to a digest.
@@ -207,6 +209,22 @@ fn seats() -> Result<Vec<Value>> {
 }
 
 impl State {
+    fn write_index(&self,out:&mut impl io::Write)->Result {
+        out.write_all(b"{\"blocked\":")?;
+        serde_json::to_writer(&mut *out,&self.blocked)?;
+        out.write_all(b",\"events\":")?;
+        serde_json::to_writer(&mut *out,&self.events)?;
+        out.write_all(b",\"generation\":")?;
+        serde_json::to_writer(&mut *out,&self.generation)?;
+        out.write_all(b",\"harness\":")?;
+        serde_json::to_writer(&mut *out,&self.harness)?;
+        out.write_all(b",\"incidents\":")?;
+        self.incidents.write_snapshot(out)?;
+        out.write_all(b",\"turns\":")?;
+        serde_json::to_writer(&mut *out,&self.turns)?;
+        out.write_all(b"}")
+    }
+
     fn find(&self, id: &str) -> Result<&Value> {
         self.turns
             .iter()
@@ -323,7 +341,7 @@ impl State {
     }
     fn leave(&mut self, name: &str) {
         self.busy.remove(name);
-        self.waking.remove(name);
+        if self.waking.remove(name) { self.wake_epoch += 1; }
         self.starting.remove(name);
         self.last.insert(name.into(), Instant::now());
     }
@@ -414,10 +432,15 @@ impl Hub {
     // Payloads stay exclusively in the corresponding runtime directory.
     fn persist(&self, s: &State) -> Result {
         let tmp = self.home.join(persistent::random("pending")?);
-        save(
-            &tmp,
-            &json!({"generation":s.generation,"harness":s.harness,"turns":s.turns,"events":s.events,"blocked":s.blocked,"incidents":s.incidents.snapshot()}),
-        )?;
+        let mut file=File::options().create_new(true).write(true).mode(0o600).open(&tmp)?;
+        let result=(|| -> Result {
+            let mut out=io::BufWriter::new(&mut file);
+            s.write_index(&mut out)?;
+            out.flush()?;
+            drop(out);
+            file.sync_all()
+        })();
+        if let Err(e)=result { let _=fs::remove_file(&tmp); return Err(e); }
         fs::rename(tmp, self.home.join("index"))?;
         #[cfg(test)]
         ensure(
@@ -488,7 +511,7 @@ impl Hub {
             s.event("daemon.restarted", "", &Value::Null, &Value::Null);
             match doc.get("incidents") {
                 Some(store) => s.incidents = retention::Store::load(store)?,
-                None => s.incidents = retention::Store::migrate(&s.turns, retention::now_ms()),
+                None => s.incidents = retention::Store::migrate(&s.turns, retention::now_ms())?,
             }
             // Such a turn has no record, and nothing says how its stop went.
             if s.turns.iter().any(|t| t["reason"] == "daemon_restart") {
@@ -503,6 +526,7 @@ impl Hub {
             })
         });
         for row in rows {
+            s.incidents.recovered(row);
             s.last.insert(field(row, "id")?.to_owned(), Instant::now());
         }
         self.persist(&s)
@@ -570,20 +594,20 @@ impl Hub {
     fn decorate(&self, row: Value) -> Value {
         self.state.lock().unwrap().decorate(row)
     }
-    fn wake(&self, name: &str, p: &Value) -> Result<Value> {
-        // Count in-flight boots even before their ledger intent appears.
-        {
-            let mut s = self.state.lock().unwrap();
-            let rows = seats()?;
-            let occupied = rows
-                .iter()
-                .filter(|r| {
-                    r["phase"] != "stopped" && !s.waking.contains(r["id"].as_str().unwrap_or(""))
-                })
-                .count();
-            ensure(occupied + s.waking.len() < self.max, "ERR_SEAT_LIMIT")?;
-            s.waking.insert(name.into());
+    fn admit_row(&self, s: &mut State, name: &str, row: &Value) -> Result {
+        ensure(row["id"] == name, "seat mismatch")?;
+        let session = field(row, "session")?;
+        if s.incidents.recovered(row) {
+            if let Err(error) = self.persist(s) {
+                self.stopping.store(true, Ordering::Release);
+                return Err(error);
+            }
         }
+        s.incidents.admit(name, session)
+    }
+
+    fn wake(&self, name: &str, p: &Value) -> Result<Value> {
+        self.reserve_wake(name, seats)?;
         let mut flags = vec!["--mode", p["mode"].as_str().unwrap_or("rpc")];
         if let Some(cred) = p["cred"].as_str() {
             flags.extend(["--cred", cred]);
@@ -594,6 +618,30 @@ impl Hub {
         s.event("seat.up", name, &row["incarnation"], &Value::Null);
         self.persist(&s)?;
         Ok(row)
+    }
+
+    fn reserve_wake(&self, name: &str, mut scan: impl FnMut()->Result<Vec<Value>>) -> Result {
+        // A boot finishing during the unlocked read may already have left waking.
+        // Retry instead of charging a stale free slot. New boots are in waking.
+        loop {
+            let epoch = self.state.lock().unwrap().wake_epoch;
+            let rows = scan()?;
+            let mut s = self.state.lock().unwrap();
+            ensure(!self.stopping.load(Ordering::Acquire), "daemon stopping")?;
+            if epoch != s.wake_epoch { continue; }
+            let occupied = rows
+                .iter()
+                .filter(|r| {
+                    r["phase"] != "stopped" && !s.waking.contains(r["id"].as_str().unwrap_or(""))
+                })
+                .count();
+            ensure(occupied + s.waking.len() < self.max, "ERR_SEAT_LIMIT")?;
+            let row = rows.iter().find(|r|r["id"]==name)
+                .ok_or_else(||io::Error::other("missing seat"))?;
+            self.admit_row(&mut s, name, row)?;
+            s.waking.insert(name.into());
+            return Ok(());
+        }
     }
     fn lifecycle(&self, op: &str, p: &Value, automatic: bool) -> Result<Value> {
         let name = field(p, "name")?;
@@ -655,8 +703,12 @@ impl Hub {
             };
             let mut s = self.state.lock().unwrap();
             s.blocked.remove(name);
+            if op=="seat.recover" { s.incidents.recovered(&next); }
             s.event(event, name, &next["incarnation"], &Value::Null);
-            self.persist(&s)?;
+            if let Err(e)=self.persist(&s) {
+                self.stopping.store(true,Ordering::Release);
+                return Err(e);
+            }
             Ok(next)
         })();
         self.state.lock().unwrap().leave(name);
@@ -811,11 +863,14 @@ impl Hub {
                     "cannot auto-wake a pinned incarnation",
                 )?;
                 row = self.wake(name, &json!({}))?;
+            } else {
+                self.admit_row(&mut self.state.lock().unwrap(), name, &row)?;
             }
             ensure(
                 row["phase"] == "running" && row["mode"] == "rpc",
                 "expected running RPC seat",
             )?;
+            let session=field(&row,"session")?.to_owned();
             let inc = field(&row, "incarnation")?;
             let writer = persistent::rpc_writer(&persistent::runtime(&dir, &row)?)?;
             let id = persistent::random("t")?;
@@ -861,6 +916,7 @@ impl Hub {
             s.starting.remove(name);
             let (tx, rx) = std::sync::mpsc::sync_channel(1);
             s.replies.insert(id.clone(), tx);
+            s.turn_sessions.insert(id.clone(),session);
             s.cancels.insert(id.clone(), cancel.clone());
             let heard = wire::Heard::new(Mutex::new(Instant::now()));
             s.heard.insert(id.clone(), heard.clone());
@@ -1077,8 +1133,9 @@ impl Hub {
             facts.extend(frames.ok().flatten());
             facts.extend(observed.into_iter().flatten().map(|k| json!(k)));
         }
-        let ended = t.clone();
-        s.incidents.add(&ended, retention::now_ms());
+        let mut ended = t.clone();
+        if let Some(session)=s.turn_sessions.remove(id){ended["session"]=json!(session);}
+        let retained = s.incidents.try_add(&ended, retention::now_ms()).is_ok();
         s.event(&format!("turn.{status}"), name, &json!(inc), &json!(id));
         // Idle is claimed only for a turn that completed, or that the provider
         // itself ended in failure, on a machine left running. An unfinished or
@@ -1093,7 +1150,7 @@ impl Hub {
         if let Some(kind) = harness {
             s.event(kind, name, &json!(inc), &json!(id));
         }
-        if self.persist(&s).is_err() {
+        if !retained || self.persist(&s).is_err() {
             self.stopping.store(true, Ordering::Release);
             // Publish no ending that a restart could contradict. The lock is
             // still held, so nothing has seen this one. A restart reads what
@@ -1104,7 +1161,7 @@ impl Hub {
             while s.events.back().and_then(|e| e["seq"].as_u64()) > Some(before) {
                 s.events.pop_back();
             }
-            s.incidents.withdraw(id);
+            if retained { s.incidents.withdraw(id); }
         }
         // A turn keeps its output age for as long as it reads running.
         if s.find(id).is_ok_and(|t| !active(t)) {
