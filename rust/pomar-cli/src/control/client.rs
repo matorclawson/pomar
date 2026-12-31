@@ -78,6 +78,10 @@ pub(crate) fn cli(args: &[&str]) -> Result<bool> {
             p["turn"] = json!(id);
             ("turn.incident".into(), r, "venue-id seat incarnation")
         }
+        ["turn", "incidents", r @ ..] => {
+            p["schema"] = json!("pomar.incident/v2");
+            ("turn.incidents".into(), r, "venue-id limit after")
+        }
         ["turn", op @ ("stream" | "wait" | "cancel" | "status"), id, r @ ..] => {
             p["turn_id"] = json!(id);
             let (op, flags) = match *op {
@@ -124,7 +128,7 @@ pub(crate) fn cli(args: &[&str]) -> Result<bool> {
         };
         p[k] = match raw {
             "grace-ms" | "idle-ttl" | "max-active-seats" | "max-turn-ms" | "from-seq"
-            | "timeout-ms" | "expect-seq" | "since" => json!(val.parse::<u64>().map_err(io::Error::other)?),
+            | "timeout-ms" | "expect-seq" | "since" | "limit" => json!(val.parse::<u64>().map_err(io::Error::other)?),
             "expect-id" => serde_json::from_str(val)?,
             _ => json!(val),
         };
@@ -137,6 +141,13 @@ pub(crate) fn cli(args: &[&str]) -> Result<bool> {
             venue.is_some() && o.contains_key("seat") && o.contains_key("incarnation"),
             "turn incident needs --venue-id, --seat and --incarnation",
         )?;
+        p["venue"] = venue.unwrap_or_default();
+    }
+    if method == "turn.incidents" {
+        let o = p.as_object_mut().unwrap();
+        let venue = o.remove("venue_id");
+        ensure(venue.is_some(), "turn incidents needs --venue-id")?;
+        o.entry("limit").or_insert(json!(100));
         p["venue"] = venue.unwrap_or_default();
     }
     if serving {
@@ -245,6 +256,47 @@ fn turn_incident_sends_exactly_the_scope_it_was_given() -> Result {
         daemon.join().unwrap()?,
         json!({"method":"turn.incident","params":{"schema":"pomar.incident/v2",
             "venue":"v-1","seat":"demo","incarnation":"i-1","turn":"t-1"}})
+    );
+    fs::remove_dir_all(dir)
+}
+
+#[test]
+fn turn_incidents_names_its_venue_and_pages() -> Result {
+    let dir = env::temp_dir()
+        .canonicalize()?
+        .join(persistent::random("cli")?);
+    owner::mkdir(&dir)?;
+    let path = dir.join("s");
+    let socket = path.to_str().unwrap();
+    let mut args = vec!["turn", "incidents", "--socket", socket];
+    // Refused before anything is dialled.
+    assert!(cli(&args)
+        .unwrap_err()
+        .to_string()
+        .contains("--venue-id"));
+    args.extend(["--venue-id", "v-1"]);
+    let listener = UnixListener::bind(&path)?;
+    let daemon = thread::spawn(move || -> Result<Vec<Value>> {
+        (0..2)
+            .map(|_| {
+                let (mut wire, _) = listener.accept()?;
+                let mut line = String::new();
+                BufReader::new(&wire).read_line(&mut line)?;
+                write_line(&mut wire, &json!({"error":"unavailable"}))?;
+                Ok(serde_json::from_str(&line)?)
+            })
+            .collect()
+    });
+    assert_eq!(cli(&args).unwrap_err().to_string(), "unavailable");
+    args.extend(["--limit", "2", "--after", "t-9"]);
+    assert_eq!(cli(&args).unwrap_err().to_string(), "unavailable");
+    let sent = |params: Value| json!({"method":"turn.incidents","params":params});
+    assert_eq!(
+        daemon.join().unwrap()?,
+        [
+            sent(json!({"schema":"pomar.incident/v2","venue":"v-1","limit":100})),
+            sent(json!({"schema":"pomar.incident/v2","venue":"v-1","limit":2,"after":"t-9"})),
+        ]
     );
     fs::remove_dir_all(dir)
 }
