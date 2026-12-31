@@ -232,6 +232,11 @@ Managed lifecycle changes emit seat.up, seat.parked, seat.stopped,
 seat.recovered, seat.uncertain and turn.started, turn.completed, turn.failed, turn.cancelled
 or turn.timed_out. Events carry metadata only.
 
+The daemon also looks at every seat once a second. A machine found uncertain
+while no turn or call holds the seat emits `seat.uncertain` with a null
+`turn_id`, once per incarnation for each run of the daemon, so it may repeat
+after a restart.
+
 Each event has `schema` (`pomar.events/v1`), `venue`, `generation`, `seq` and
 `at_ms`. `seq` orders events within one generation and is contiguous there: a
 subscription with no `seat` filter that names `venue` and `generation` gets
@@ -365,7 +370,9 @@ and `unconfirmed` for a stop the daemon could not confirm, or for a machine
 found uncertain while the turn that lost its connection still held the seat.
 That says the two coincided, not that one caused the other; such a turn takes up
 to five seconds more to finish. A machine found uncertain
-only after that is not recorded, and coverage does not say so. The daemon looks
+only after that is not added to the turn's incident, and coverage does not say
+so; the daemon's once-a-second look still emits `seat.uncertain` for it. The
+daemon looks
 at the machine about every 100 ms. If another command holds the venue so that
 no look succeeds, or every look fails for one second or more up to the end,
 nothing is recorded for it and `incident_coverage` becomes `incomplete` and

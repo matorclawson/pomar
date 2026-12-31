@@ -36,8 +36,8 @@ checks themselves.
 
 ## Open follow-ups
 
-- The loss watch is sampled. A machine that dies after the watch window can go
-  unrecorded.
+- The loss watch is sampled. A machine that dies after the watch window is
+  announced as `seat.uncertain` but is missing from the turn's incident.
 - `pomar.events/v1` has no events for usage limits, low context or expired
   logins. Each needs captured vendor frames first; no text matching.
 - Remote clients are meant to pair with an Ed25519 device key over TLS, with

@@ -62,6 +62,8 @@ struct State {
     refused: BTreeSet<(String, String)>,
     // Incarnations seen running and not yet read after stopping.
     watched: BTreeSet<String>,
+    // Incarnations already announced as `seat.uncertain`. Not persisted.
+    uncertain: BTreeSet<String>,
     incidents: retention::Store,
 }
 /// A turn's open requests, held by its worker: ids are payload. Bounded in
@@ -637,13 +639,16 @@ impl Hub {
         self.state.lock().unwrap().leave(name);
         result
     }
-    /// Publishes each destination a seat's egress proxy has refused, while the
-    /// seat runs and once more after it stops.
-    fn report_refused(&self) -> Result {
+    /// One look at every seat. Publishes a machine found uncertain, and each
+    /// destination a seat's egress proxy has refused while the seat runs and
+    /// once more after it stops.
+    fn look(&self) -> Result {
         // `seats` takes the venue lock itself, so it goes first.
         let rows = seats()?;
         let v = persistent::open()?;
         let mut found = vec![];
+        let mut lost = vec![];
+        let mut present = BTreeSet::new();
         let before = std::mem::take(&mut self.state.lock().unwrap().watched);
         let mut watched = BTreeSet::new();
         for r in rows {
@@ -653,6 +658,10 @@ impl Hub {
             };
             // Judged on the row read under this lock, not the earlier list.
             let inc = field(&row, "incarnation")?.to_owned();
+            present.insert(inc.clone());
+            if row["phase"] == "uncertain" {
+                lost.push((name.to_owned(), inc.clone()));
+            }
             if row["phase"] != "running" && !before.contains(&inc) {
                 continue;
             }
@@ -673,7 +682,15 @@ impl Hub {
         s.watched = watched;
         s.refused
             .retain(|(inc, _)| found.iter().any(|f| f.1 == *inc));
+        s.uncertain.retain(|inc| present.contains(inc));
         let mut published = false;
+        for (name, inc) in lost {
+            // A turn or call holding the seat reports what it finds itself.
+            if !s.busy.contains(&name) && s.uncertain.insert(inc.clone()) {
+                s.event("seat.uncertain", &name, &json!(inc), &Value::Null);
+                published = true;
+            }
+        }
         for (name, inc, host) in found {
             if s.refused.insert((inc.clone(), host.clone())) {
                 s.event("egress.refused", &name, &json!(inc), &Value::Null);
@@ -971,6 +988,7 @@ impl Hub {
                 s.event("seat.stopped", name, &json!(inc), &json!(id));
             } else {
                 outcome = Some("uncertain");
+                s.uncertain.insert(inc.into());
                 s.event("seat.uncertain", name, &json!(inc), &json!(id));
             }
         } else if matches!(reason, Some("peer_eof" | "transport")) {
@@ -982,6 +1000,7 @@ impl Hub {
             match uncertain {
                 Some(true) => {
                     outcome = Some("uncertain");
+                    s.uncertain.insert(inc.into());
                     s.event("seat.uncertain", name, &json!(inc), &json!(id));
                 }
                 Some(false) => (),
@@ -1490,7 +1509,7 @@ fn serve(path: &Path, p: &Value) -> Result {
     let mut clients = vec![];
     while !hub.stopping.load(Ordering::Acquire) && !owner::stopping() {
         if tick.elapsed() >= Duration::from_secs(1) {
-            hub.report_refused()?;
+            hub.look()?;
             hub.park_idle()?;
             tick = Instant::now();
         }
