@@ -12,6 +12,9 @@ import time
 
 from gate_parent import validate
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sdk/python"))
+from pomar import MCP, Pomar
+
 
 def require(ok):
     if not ok:
@@ -159,6 +162,18 @@ def main():
                     require(result["status"] == "timed_out" and result["teardown"] == "stopped")
                     require(call("seat", "status", name)[0]["phase"] == "stopped")
                     print("PASS deadline held seat busy until owner acknowledged stop")
+                # The turns above, listed by a live daemon to both clients.
+                venue = call("venue", "status")[0]["venue_id"]
+                listed = call("turn", "incidents", "--venue-id", venue)[0]
+                require({t, turn, timed} <= {r["turn"] for r in listed["incidents"]})
+                first = call("turn", "incidents", "--venue-id", venue, "--limit", "1")[0]
+                rest = call("turn", "incidents", "--venue-id", venue, "--after", first["next"])[0]
+                require(first["incidents"] + rest["incidents"] == listed["incidents"])
+                client = Pomar(str(binary), tmp)
+                client.env = env
+                with MCP(client) as mcp:
+                    require(mcp.call("turn_incidents", venue_id=venue) == listed)
+                print("PASS incident listing through CLI and MCP", flush=True)
                 call("daemon", "stop", "--socket", str(sock))
                 require(proc.wait(timeout=5) == 0 and not sock.exists())
             finally:
@@ -184,6 +199,34 @@ def main():
                     worker.join(timeout=5)
                     require(not worker.is_alive())
                 sock.unlink()
+        # The largest page the daemon can answer reaches both clients whole.
+        rows = [{key: "%03d" % n + "x" * 125 for key in ("turn", "seat", "incarnation")}
+                for n in range(256)]
+        page = {"incidents": rows, "coverage": "incomplete", "next": rows[-1]["turn"]}
+        with socket.socket(socket.AF_UNIX) as fake:
+            fake.bind(str(sock))
+            sock.chmod(0o600)
+            fake.listen()
+            fake.settimeout(10)
+            def answer():
+                for _ in range(2):
+                    with fake.accept()[0] as peer:
+                        peer.makefile("rb").readline()
+                        peer.sendall(json.dumps(page).encode() + b"\n")
+            worker = threading.Thread(target=answer)
+            worker.start()
+            try:
+                args = ("turn", "incidents", "--venue-id", "v-1", "--limit", "256")
+                require(call(*args)[0] == page)
+                client = Pomar(str(binary), tmp)
+                client.env = env
+                with MCP(client) as mcp:
+                    require(mcp.call("turn_incidents", venue_id="v-1", limit=256) == page)
+            finally:
+                worker.join(timeout=15)
+                require(not worker.is_alive())
+            sock.unlink()
+        print("PASS maximum incident page through CLI and MCP")
     print("PASS private socket, CLI, writer exclusion, daemon restart, dedup, replay and shutdown")
 
 
