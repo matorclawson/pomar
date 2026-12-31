@@ -254,8 +254,10 @@ not reported.
 refused. `host` is `name:port`, and `turn_id` is null. The guest chooses the
 name, so treat it as untrusted and never allow it automatically. The daemon
 looks once a second and reports each destination once per incarnation, up to
-16. It may repeat after a daemon restart, and one refused just before a stop can
-be missed. `seat.status` has the recorded list in `denied_hosts`.
+16. A stopped seat is looked at once more, so the event can follow
+`seat.stopped`. It may repeat after a daemon restart. One can still be missed if
+the seat stops across a restart, starts and stops between two looks, or is
+started again or removed before the next look. `seat.status` has the recorded list in `denied_hosts`.
 
 There are no heartbeat or stall events. `turn.status` on a running turn has
 `last_output_age_ms`: the time since the peer last completed a frame, or since

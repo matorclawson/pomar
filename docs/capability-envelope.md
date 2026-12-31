@@ -108,8 +108,8 @@ kept out must not have that.
 - The source bundle is whatever the owner supplies. Keep secrets out of it.
 - It raises no approval. A refused destination gets a 403 from the egress
   proxy. Under `pomar serve` it is also published as
-  [`egress.refused`](serve.md), sampled once a second, so one refused just before
-  a stop can be missed.
+  [`egress.refused`](serve.md), sampled once a second and once more after the
+  seat stops; `serve.md` lists what can still be missed.
 - It limits retained seats. Disposable trials are run by the owner and can
   open a terminal.
 - A retained workspace carries state from one turn to the next. Use a new seat
