@@ -116,9 +116,12 @@ fn validate(name: &str, a: &Value) -> Result {
                         && rule["enum"].as_array().is_none_or(|e| e.contains(v))
                 }
                 Some("object") => rpc_call::valid_request(v),
-                Some("integer") if k == "timeout_ms" => v.as_u64().is_some_and(|n| (1..=120000).contains(&n)),
                 Some("boolean") => v.is_boolean(),
-                Some("integer") => v.as_u64().is_some(),
+                // Hold a number to the bounds its schema advertises.
+                Some("integer") => v.as_u64().is_some_and(|n| {
+                    n >= rule["minimum"].as_u64().unwrap_or(0)
+                        && rule["maximum"].as_u64().is_none_or(|max| n <= max)
+                }),
                 Some("array") => v.as_array().is_some_and(|arr| {
                     arr.len() <= 128
                         && arr
@@ -458,4 +461,8 @@ fn turn_incidents_forwards_the_venue_and_the_page() {
     );
     a["limit"] = json!("2");
     assert!(validate("pomar_turn_incidents", &a).is_err());
+    for (limit, ok) in [(0, false), (1, true), (256, true), (257, false)] {
+        a["limit"] = json!(limit);
+        assert_eq!(validate("pomar_turn_incidents", &a).is_ok(), ok, "{limit}");
+    }
 }

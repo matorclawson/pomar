@@ -41,6 +41,10 @@ with tempfile.TemporaryDirectory(dir=os.environ["POMAR_TEST_TMP_ROOT"]) as td:
             pass
         else:
             raise RuntimeError("incidents listed without a daemon")
+        for limit in (0, 257):
+            m.write({"jsonrpc":"2.0","id":"page","method":"tools/call","params":{
+                "name":"pomar_turn_incidents","arguments":{"venue_id":"v-1","limit":limit}}})
+            require(json.loads(m.child.stdout.readline())["error"]["code"] == -32602)
         print("PASS MCP handshake, 22 tools, auth restrictions, metadata and cleanup")
 
 # Fresh policy, persisted across processes. These checks need no VM.
