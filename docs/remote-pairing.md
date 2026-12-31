@@ -177,7 +177,8 @@ have is left out, not filled in.
 | consumed | `event` (`turn.consumed`), `turn_id`, `seq` |
 
 A successful `turn.subscribe` ends with one terminal record, or with one
-consumed record if `from_seq` is past the turn's last `seq`, and the daemon then
+consumed record instead if the next `seq` the stream would send (`from_seq`, or
+one past the last delta sent) is past the turn's last `seq`. The daemon then
 closes. A stream may instead end with an error line. A close without any of
 these says nothing about the turn: resume from the last `seq` plus one.
 
