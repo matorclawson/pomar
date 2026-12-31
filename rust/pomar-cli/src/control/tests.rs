@@ -969,6 +969,43 @@ fn machine_loss_is_unconfirmed(h: &Arc<Hub>, d: &Path, row: &Value, lock: &File)
     let turn = call(h, "turn.wait", query)?;
     lock.unlock()?;
     assert_eq!(machine_uncertain("test", inc), Some(true));
+    // The daemon's next look still announces it, once and against no turn. A
+    // seat held by a turn or call is left to that holder.
+    let announced = || -> Vec<Value> {
+        let s = h.state.lock().unwrap();
+        let of = |e: &&Value| e["event"] == "seat.uncertain" && e["incarnation"] == inc;
+        s.events.iter().filter(of).cloned().collect()
+    };
+    let before_look = announced().len();
+    h.state.lock().unwrap().busy.insert("test".into());
+    h.look()?;
+    assert_eq!(announced().len(), before_look);
+    h.state.lock().unwrap().busy.remove("test");
+    // A look's rows can be stale by the time it publishes: the seat recovered or
+    // started again in between, or the venue now held.
+    let stale = || vec![("test".to_owned(), inc.to_owned())];
+    let mut recovered = row.clone();
+    recovered["phase"] = json!("stopped");
+    let mut replaced = row.clone();
+    replaced["incarnation"] = json!("i-another");
+    for now in [&recovered, &replaced] {
+        persistent::open()?.put(now)?;
+        assert!(!h.state.lock().unwrap().announce_uncertain(stale()));
+    }
+    persistent::open()?.put(row)?;
+    let venue_held = persistent::open()?;
+    assert!(!h.state.lock().unwrap().announce_uncertain(stale()));
+    drop(venue_held);
+    assert_eq!(announced().len(), before_look);
+    h.look()?;
+    h.look()?;
+    let seen = announced();
+    assert_eq!(seen.len(), before_look + 1, "{seen:?}");
+    assert_eq!(seen.last().unwrap()["turn_id"], Value::Null);
+    // A look whose list predates an announcement does not forget it.
+    h.look_at(BTreeSet::new(), vec![])?;
+    h.look()?;
+    assert_eq!(announced().len(), before_look + 1);
     let scope = json!({"schema":"pomar.incident/v2","venue":venue,"seat":"test",
         "incarnation":inc,"turn":turn["turn_id"]});
     let restarted = hub(h.home.clone());
@@ -1321,8 +1358,8 @@ fn control_roundtrip() -> Result {
         }
         if i == 2 {
             save(&d.join("denied-hosts.json"), &json!(["github.com:443"]))?;
-            h.report_refused()?;
-            h.report_refused()?;
+            h.look()?;
+            h.look()?;
             let refused: Vec<Value> = h
                 .state
                 .lock()
@@ -1408,11 +1445,11 @@ fn control_roundtrip() -> Result {
         hosts.push(host);
         fs::remove_file(d.join("denied-hosts.json"))?;
         save(&d.join("denied-hosts.json"), &json!(hosts))?;
-        h.report_refused()?;
+        h.look()?;
     }
     fs::remove_file(d.join("denied-hosts.json"))?;
     save(&d.join("denied-hosts.json"), &json!(["late.example.org:443"]))?;
-    h.report_refused()?;
+    h.look()?;
     let published: Vec<Value> = h
         .state
         .lock()

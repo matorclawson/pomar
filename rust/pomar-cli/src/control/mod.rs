@@ -62,6 +62,8 @@ struct State {
     refused: BTreeSet<(String, String)>,
     // Incarnations seen running and not yet read after stopping.
     watched: BTreeSet<String>,
+    // Incarnations already announced as `seat.uncertain`. Not persisted.
+    uncertain: BTreeSet<String>,
     incidents: retention::Store,
 }
 /// A turn's open requests, held by its worker: ids are payload. Bounded in
@@ -230,6 +232,27 @@ impl State {
         if self.events.len() > MAX_EVENTS {
             self.events.pop_front();
         }
+    }
+    /// Announces each seat of `lost` that is still uncertain. The rows were read
+    /// without the state lock, so a call may have recovered one since: each is
+    /// read again under it. A held venue leaves the seat for the next look.
+    fn announce_uncertain(&mut self, lost: Vec<(String, String)>) -> bool {
+        let mut published = false;
+        for (name, inc) in lost {
+            // A turn or call holding the seat reports what it finds itself.
+            if self.busy.contains(&name) || self.uncertain.contains(&inc) {
+                continue;
+            }
+            let still = persistent::try_open()
+                .and_then(|v| persistent::current(&v, &name))
+                .is_ok_and(|(_, r)| r["incarnation"] == *inc && r["phase"] == "uncertain");
+            if still {
+                self.event("seat.uncertain", &name, &json!(inc), &Value::Null);
+                self.uncertain.insert(inc);
+                published = true;
+            }
+        }
+        published
     }
     /// A prompt event names the journal frame of the request, never its id.
     fn prompt(&mut self, kind: &str, turn: &Value, frame: &Value) {
@@ -637,22 +660,36 @@ impl Hub {
         self.state.lock().unwrap().leave(name);
         result
     }
-    /// Publishes each destination a seat's egress proxy has refused, while the
-    /// seat runs and once more after it stops.
-    fn report_refused(&self) -> Result {
+    /// One look at every seat. Publishes a machine found uncertain, and each
+    /// destination a seat's egress proxy has refused while the seat runs and
+    /// once more after it stops.
+    fn look(&self) -> Result {
+        // What was announced before the list was read: only that may be
+        // forgotten for being missing from it.
+        let known = self.state.lock().unwrap().uncertain.clone();
         // `seats` takes the venue lock itself, so it goes first.
-        let rows = seats()?;
+        self.look_at(known, seats()?)
+    }
+    fn look_at(&self, known: BTreeSet<String>, rows: Vec<Value>) -> Result {
         let v = persistent::open()?;
         let mut found = vec![];
+        let mut lost = vec![];
+        let mut present = BTreeSet::new();
         let before = std::mem::take(&mut self.state.lock().unwrap().watched);
         let mut watched = BTreeSet::new();
         for r in rows {
             let name = field(&r, "id")?;
+            // An unreadable seat is still there.
+            present.insert(field(&r, "incarnation")?.to_owned());
             let Ok((dir, row)) = persistent::current(&v, name) else {
                 continue;
             };
             // Judged on the row read under this lock, not the earlier list.
             let inc = field(&row, "incarnation")?.to_owned();
+            present.insert(inc.clone());
+            if row["phase"] == "uncertain" {
+                lost.push((name.to_owned(), inc.clone()));
+            }
             if row["phase"] != "running" && !before.contains(&inc) {
                 continue;
             }
@@ -673,7 +710,9 @@ impl Hub {
         s.watched = watched;
         s.refused
             .retain(|(inc, _)| found.iter().any(|f| f.1 == *inc));
-        let mut published = false;
+        s.uncertain
+            .retain(|inc| present.contains(inc) || !known.contains(inc));
+        let mut published = s.announce_uncertain(lost);
         for (name, inc, host) in found {
             if s.refused.insert((inc.clone(), host.clone())) {
                 s.event("egress.refused", &name, &json!(inc), &Value::Null);
@@ -971,6 +1010,7 @@ impl Hub {
                 s.event("seat.stopped", name, &json!(inc), &json!(id));
             } else {
                 outcome = Some("uncertain");
+                s.uncertain.insert(inc.into());
                 s.event("seat.uncertain", name, &json!(inc), &json!(id));
             }
         } else if matches!(reason, Some("peer_eof" | "transport")) {
@@ -982,6 +1022,7 @@ impl Hub {
             match uncertain {
                 Some(true) => {
                     outcome = Some("uncertain");
+                    s.uncertain.insert(inc.into());
                     s.event("seat.uncertain", name, &json!(inc), &json!(id));
                 }
                 Some(false) => (),
@@ -1490,7 +1531,7 @@ fn serve(path: &Path, p: &Value) -> Result {
     let mut clients = vec![];
     while !hub.stopping.load(Ordering::Acquire) && !owner::stopping() {
         if tick.elapsed() >= Duration::from_secs(1) {
-            hub.report_refused()?;
+            hub.look()?;
             hub.park_idle()?;
             tick = Instant::now();
         }
