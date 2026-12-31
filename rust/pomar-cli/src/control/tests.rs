@@ -2447,9 +2447,9 @@ fn orchard(h: &Arc<Hub>, p: &Value) -> Result<Value> {
     call(h, "orchard.control", p.clone())
 }
 
-const OPS: [&str; 11] = [
+const OPS: [&str; 12] = [
     "list", "create", "retire", "wake", "switch", "park", "recover", "diff", "start", "cancel",
-    "reply",
+    "reply", "frames",
 ];
 
 #[test]
