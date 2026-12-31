@@ -60,8 +60,8 @@ struct State {
     blocked: BTreeMap<String, String>,
     // Refused destinations already announced, by incarnation. Not persisted.
     refused: BTreeSet<(String, String)>,
-    // Incarnations running at the last look: each is read once more when stopped.
-    running: BTreeSet<String>,
+    // Incarnations seen running and not yet read after stopping.
+    watched: BTreeSet<String>,
     incidents: retention::Store,
 }
 /// A turn's open requests, held by its worker: ids are payload. Bounded in
@@ -644,8 +644,8 @@ impl Hub {
         let rows = seats()?;
         let v = persistent::open()?;
         let mut found = vec![];
-        let watched = std::mem::take(&mut self.state.lock().unwrap().running);
-        let mut running = BTreeSet::new();
+        let before = std::mem::take(&mut self.state.lock().unwrap().watched);
+        let mut watched = BTreeSet::new();
         for r in rows {
             let name = field(&r, "id")?;
             let Ok((dir, row)) = persistent::current(&v, name) else {
@@ -653,10 +653,12 @@ impl Hub {
             };
             // Judged on the row read under this lock, not the earlier list.
             let inc = field(&row, "incarnation")?.to_owned();
-            if row["phase"] == "running" {
-                running.insert(inc.clone());
-            } else if row["phase"] != "stopped" || !watched.contains(&inc) {
+            if row["phase"] != "running" && !before.contains(&inc) {
                 continue;
+            }
+            // Stays watched through `stopping`, until it has been read stopped.
+            if row["phase"] != "stopped" {
+                watched.insert(inc.clone());
             }
             if let Ok(d) = persistent::runtime(&dir, &row) {
                 found.extend(
@@ -668,7 +670,7 @@ impl Hub {
         }
         drop(v);
         let mut s = self.state.lock().unwrap();
-        s.running = running;
+        s.watched = watched;
         s.refused
             .retain(|(inc, _)| found.iter().any(|f| f.1 == *inc));
         let mut published = false;

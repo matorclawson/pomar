@@ -1398,14 +1398,22 @@ fn control_roundtrip() -> Result {
             }
         }
     }
-    // The seat has stopped: what it refused since the last look is read once.
-    fs::remove_file(d.join("denied-hosts.json"))?;
-    save(&d.join("denied-hosts.json"), &json!(["github.com:443", "example.org:443"]))?;
-    h.report_refused()?;
+    // A look that finds the seat stopping keeps it watched, and what it refused
+    // since the last look is read once after it has stopped.
+    let mut hosts = vec!["github.com:443"];
+    for (phase, host) in [("stopping", "example.org:443"), ("stopped", "example.net:443")] {
+        let mut now = row.clone();
+        now["phase"] = json!(phase);
+        persistent::open()?.put(&now)?;
+        hosts.push(host);
+        fs::remove_file(d.join("denied-hosts.json"))?;
+        save(&d.join("denied-hosts.json"), &json!(hosts))?;
+        h.report_refused()?;
+    }
     fs::remove_file(d.join("denied-hosts.json"))?;
     save(&d.join("denied-hosts.json"), &json!(["late.example.org:443"]))?;
     h.report_refused()?;
-    let hosts: Vec<Value> = h
+    let published: Vec<Value> = h
         .state
         .lock()
         .unwrap()
@@ -1414,7 +1422,7 @@ fn control_roundtrip() -> Result {
         .filter(|e| e["event"] == "egress.refused")
         .map(|e| e["host"].clone())
         .collect();
-    assert_eq!(hosts, [json!("github.com:443"), json!("example.org:443")]);
+    assert_eq!(published, hosts);
     // A stale incarnation must report uncertainty and leave its replacement alone.
     fs::remove_file(d.join("stop"))?;
     persistent::open()?.put(&row)?;
