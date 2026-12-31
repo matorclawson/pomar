@@ -1398,6 +1398,23 @@ fn control_roundtrip() -> Result {
             }
         }
     }
+    // The seat has stopped: what it refused since the last look is read once.
+    fs::remove_file(d.join("denied-hosts.json"))?;
+    save(&d.join("denied-hosts.json"), &json!(["github.com:443", "example.org:443"]))?;
+    h.report_refused()?;
+    fs::remove_file(d.join("denied-hosts.json"))?;
+    save(&d.join("denied-hosts.json"), &json!(["late.example.org:443"]))?;
+    h.report_refused()?;
+    let hosts: Vec<Value> = h
+        .state
+        .lock()
+        .unwrap()
+        .events
+        .iter()
+        .filter(|e| e["event"] == "egress.refused")
+        .map(|e| e["host"].clone())
+        .collect();
+    assert_eq!(hosts, [json!("github.com:443"), json!("example.org:443")]);
     // A stale incarnation must report uncertainty and leave its replacement alone.
     fs::remove_file(d.join("stop"))?;
     persistent::open()?.put(&row)?;

@@ -10,6 +10,7 @@
 - `docs/maintaining.md` records the operating rules and open follow-ups for maintaining Pomar.
 
 ### Fixed
+- `egress.refused` is no longer missed for a destination refused just before a running seat stops.
 - `docs/capability-envelope.md` says that a caller of the review gate can obtain the model credential through the reply.
 - The control and ACP bridge tests no longer fail when the machine stalls for a few seconds: their hang guards are 60 seconds, not 4 to 5.
 - `tools/gate_parent.py` refuses a scratch parent that is a Pomar venue or sits inside one.

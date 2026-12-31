@@ -60,6 +60,8 @@ struct State {
     blocked: BTreeMap<String, String>,
     // Refused destinations already announced, by incarnation. Not persisted.
     refused: BTreeSet<(String, String)>,
+    // Incarnations running at the last look: each is read once more when stopped.
+    running: BTreeSet<String>,
     incidents: retention::Store,
 }
 /// A turn's open requests, held by its worker: ids are payload. Bounded in
@@ -635,23 +637,28 @@ impl Hub {
         self.state.lock().unwrap().leave(name);
         result
     }
-    /// Publishes each destination a running seat's egress proxy has refused.
+    /// Publishes each destination a seat's egress proxy has refused, while the
+    /// seat runs and once more after it stops.
     fn report_refused(&self) -> Result {
         // `seats` takes the venue lock itself, so it goes first.
         let rows = seats()?;
         let v = persistent::open()?;
         let mut found = vec![];
+        let watched = std::mem::take(&mut self.state.lock().unwrap().running);
+        let mut running = BTreeSet::new();
         for r in rows {
             let name = field(&r, "id")?;
             let Ok((dir, row)) = persistent::current(&v, name) else {
                 continue;
             };
             // Judged on the row read under this lock, not the earlier list.
-            if row["phase"] != "running" {
+            let inc = field(&row, "incarnation")?.to_owned();
+            if row["phase"] == "running" {
+                running.insert(inc.clone());
+            } else if row["phase"] != "stopped" || !watched.contains(&inc) {
                 continue;
             }
             if let Ok(d) = persistent::runtime(&dir, &row) {
-                let inc = field(&row, "incarnation")?.to_owned();
                 found.extend(
                     proxy::denied(&d)
                         .into_iter()
@@ -661,6 +668,7 @@ impl Hub {
         }
         drop(v);
         let mut s = self.state.lock().unwrap();
+        s.running = running;
         s.refused
             .retain(|(inc, _)| found.iter().any(|f| f.1 == *inc));
         let mut published = false;
