@@ -12,6 +12,7 @@
 - `docs/maintaining.md` records the operating rules and open follow-ups for maintaining Pomar.
 
 ### Fixed
+- `docs/serve.md` says that the incident list names every seat's retained turns, including to an MCP client of an RPC-only venue.
 - A stopped seat is read once more for `egress.refused`, so fewer refusals just before a stop are missed; `docs/serve.md` lists the cases that remain.
 - `docs/capability-envelope.md` says that a caller of the review gate can obtain the model credential through the reply.
 - The control and ACP bridge tests no longer fail when the machine stalls for a few seconds: their hang guards are 60 seconds, not 4 to 5.
