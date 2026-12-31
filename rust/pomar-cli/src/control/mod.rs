@@ -18,6 +18,7 @@ use std::{
 };
 pub(crate) mod acp;
 mod client;
+mod orchard;
 mod incident;
 mod retention;
 #[cfg(feature = "qualification-rendezvous")]
@@ -48,6 +49,7 @@ struct State {
     durable: std::cell::Cell<u64>,
     // Names this run of sequence numbers; kept as long as the index is.
     generation: String,
+    orchard_instance: String,
     // The last harness state each seat's events announced, for the snapshot.
     harness: BTreeMap<String, Value>,
     busy: BTreeSet<String>,
@@ -455,6 +457,7 @@ impl Hub {
     fn restore(&self, rows: &[Value]) -> Result {
         let mut s = self.state.lock().unwrap();
         let p = self.home.join("index");
+        s.orchard_instance = persistent::random("g")?;
         s.generation = persistent::random("g")?;
         if p.try_exists()? {
             let f = owner::input(&p)?;
@@ -612,7 +615,10 @@ impl Hub {
         if let Some(cred) = p["cred"].as_str() {
             flags.extend(["--cred", cred]);
         }
-        let row = persistent::change(name, "up", &flags)?;
+        let row = if p.get("orchard_scope").is_some(){
+            let scope=&p["orchard_scope"];
+            persistent::change_scoped(name, if scope["op"]=="switch" {"switch"} else {"up"}, &flags,Some(scope))?
+        } else {persistent::change(name,"up",&flags)?};
         let mut s = self.state.lock().unwrap();
         s.blocked.remove(name);
         s.event("seat.up", name, &row["incarnation"], &Value::Null);
@@ -656,6 +662,7 @@ impl Hub {
         }
         let result = (|| {
             let (dir, row) = persistent::current(&persistent::open()?, name)?;
+            if let Some(scope)=p.get("orchard_scope"){orchard::scope(scope,&row)?;}
             if let Some(i) = p.get("incarnation") {
                 ensure(row["incarnation"] == *i, "stale incarnation")?;
             }
@@ -865,6 +872,7 @@ impl Hub {
         }
         let result = (|| {
             let (dir, mut row) = persistent::current(&persistent::open()?, name)?;
+            if let Some(scope)=p.get("orchard_scope"){orchard::scope(scope,&row)?;}
             if let Some(inc) = p.get("incarnation") {
                 ensure(row["incarnation"] == *inc, "stale incarnation")?;
             }
@@ -1372,7 +1380,9 @@ impl Hub {
         let method = field(q, "method")?;
         let p = &q["params"];
         let id = || field(p, "turn_id");
+        ensure(p.get("orchard_scope").is_none(),"reserved parameter")?;
         let result = match method {
+            "orchard.control" => self.orchard(p)?,
             "daemon.status" => {
                 let s = self.state.lock().unwrap();
                 json!({"pid":std::process::id(),"active_turns":s.turns.iter().filter(|t| active(t)).count(),"max_active_seats":self.max,"idle_ttl":self.ttl,"max_turn_ms":self.deadline,

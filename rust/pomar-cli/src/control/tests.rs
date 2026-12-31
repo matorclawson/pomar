@@ -1175,6 +1175,7 @@ fn control_roundtrip() -> Result {
                 "--nocapture",
             ])
             .env("POMAR_CONTROL_CHILD", "1")
+            .env("POMAR_ORCHARD","1")
             .env("POMAR_VENUE", root.join("v"))
             .output()?;
         fs::remove_dir_all(root)?;
@@ -1208,6 +1209,15 @@ fn control_roundtrip() -> Result {
     save(&d.join("rust-trial.json"), &row)?;
     let h = hub(home.clone());
     h.restore(&seats()?)?;
+    let view=call(&h,"orchard.control",json!({"schema":"pomar.orchard/v1","op":"list"}))?;
+    assert_eq!(view["data"]["seats"][0]["name"],"test","{view}");
+    let mut action=json!({"schema":"pomar.orchard/v1","op":"park","venue":view["venue"],
+        "generation":"old","name":"test","session":"s-test","phase":"running","agent":"codex","incarnation":inc});
+    assert_eq!(call(&h,"orchard.control",action.clone())?["error"],"refresh required");
+    action["generation"]=view["generation"].clone();
+    action["session"]=json!("reused");
+    assert_eq!(call(&h,"orchard.control",action.clone())?["error"],"stale seat");
+    action["session"]=json!("s-test");
     assert!(h
         .wake("second", &Value::Null)
         .unwrap_err()
@@ -1232,6 +1242,12 @@ fn control_roundtrip() -> Result {
     let mut input = String::new();
     BufReader::new(&vendor).read_line(&mut input)?;
     assert!(input.contains("ask"));
+    action["op"]=json!("frames");
+    action["turn"]=id.clone();
+    let page=call(&h,"orchard.control",action.clone())?;
+    assert!(page["data"]["frames"][0]["body"].is_null() && page["data"]["offset"].as_u64().is_some_and(|n|n>0),"{page}");
+    assert!(!page.to_string().contains("ask"));
+
     let age = |h: &Arc<Hub>| -> Result<u64> {
         let status = call(h, "turn.status", json!({"turn_id":id}))?;
         Ok(status["last_output_age_ms"].as_u64().unwrap())

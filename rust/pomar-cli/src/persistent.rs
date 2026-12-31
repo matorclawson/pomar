@@ -73,9 +73,11 @@ pub(super) fn validate(o: &Value) -> Result {
     Ok(())
 }
 fn create(id: &str, file: &str) -> Result<Value> {
+    provision(id,read(Path::new(file))?,None)
+}
+pub(super) fn provision(id:&str,o:Value,venue:Option<&str>)->Result<Value>{
     name(id)?;
     preflight(&root()?.join("retained").join(id))?;
-    let o = read(Path::new(file))?;
     validate(&o)?;
     let path = root()?.join("retained").join(id);
     let mut profile = o.clone();
@@ -83,6 +85,7 @@ fn create(id: &str, file: &str) -> Result<Value> {
     owner::config(&path, profile, false)?;
     let (base, _) = owner::seed(Some(&path), &o)?;
     let v = open()?;
+    if let Some(expected)=venue {ensure(v.rpc_only() && v.policy["venue_id"]==expected,"venue changed")?;}
     enveloped(&o, v.rpc_only())?;
     create_locked(&v,id,&o,base,&Value::Null)
 }
@@ -766,12 +769,19 @@ fn classify(lines: &[String], idle: u64) -> Option<&'static str> {
         None
     }
 }
-pub(super) fn change(id: &str, op: &str, mut args: &[&str]) -> Result<Value> {
+pub(super) fn change(id: &str, op: &str, args: &[&str]) -> Result<Value> {
+    change_scoped(id,op,args,None)
+}
+pub(super) fn change_scoped(id:&str,op:&str,mut args:&[&str],scope:Option<&Value>)->Result<Value>{
     let v = open()?;
     let (dir, mut before) = current(&v, id)?;
     preflight(&dir)?;
     let mut binding = before.clone();
-    let mut new = None;
+    if let Some(p)=scope {
+        ensure(v.rpc_only() && p["venue"]==v.policy["venue_id"] && p["session"]==before["session"] &&
+            p["incarnation"]==before["incarnation"] && before["phase"]=="stopped","stale seat")?;
+    }
+    let mut new = scope.filter(|_|op=="switch").map(|p|p["profile"].clone());
     let mut mode = None;
     let mut cred = None;
     let mut landed = None;
