@@ -664,8 +664,13 @@ impl Hub {
     /// destination a seat's egress proxy has refused while the seat runs and
     /// once more after it stops.
     fn look(&self) -> Result {
+        // What was announced before the list was read: only that may be
+        // forgotten for being missing from it.
+        let known = self.state.lock().unwrap().uncertain.clone();
         // `seats` takes the venue lock itself, so it goes first.
-        let rows = seats()?;
+        self.look_at(known, seats()?)
+    }
+    fn look_at(&self, known: BTreeSet<String>, rows: Vec<Value>) -> Result {
         let v = persistent::open()?;
         let mut found = vec![];
         let mut lost = vec![];
@@ -674,6 +679,8 @@ impl Hub {
         let mut watched = BTreeSet::new();
         for r in rows {
             let name = field(&r, "id")?;
+            // An unreadable seat is still there.
+            present.insert(field(&r, "incarnation")?.to_owned());
             let Ok((dir, row)) = persistent::current(&v, name) else {
                 continue;
             };
@@ -703,7 +710,8 @@ impl Hub {
         s.watched = watched;
         s.refused
             .retain(|(inc, _)| found.iter().any(|f| f.1 == *inc));
-        s.uncertain.retain(|inc| present.contains(inc));
+        s.uncertain
+            .retain(|inc| present.contains(inc) || !known.contains(inc));
         let mut published = s.announce_uncertain(lost);
         for (name, inc, host) in found {
             if s.refused.insert((inc.clone(), host.clone())) {

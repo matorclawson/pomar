@@ -1002,6 +1002,10 @@ fn machine_loss_is_unconfirmed(h: &Arc<Hub>, d: &Path, row: &Value, lock: &File)
     let seen = announced();
     assert_eq!(seen.len(), before_look + 1, "{seen:?}");
     assert_eq!(seen.last().unwrap()["turn_id"], Value::Null);
+    // A look whose list predates an announcement does not forget it.
+    h.look_at(BTreeSet::new(), vec![])?;
+    h.look()?;
+    assert_eq!(announced().len(), before_look + 1);
     let scope = json!({"schema":"pomar.incident/v2","venue":venue,"seat":"test",
         "incarnation":inc,"turn":turn["turn_id"]});
     let restarted = hub(h.home.clone());
