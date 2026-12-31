@@ -353,8 +353,14 @@ appear on later pages. A record can expire or be dropped between calls: if the
 from the first page. Pages are not a snapshot: records not yet listed can also
 expire, or be dropped to make room while the `after` record stays, and the next
 page then succeeds without them. Read `coverage` on every page: `incomplete`
-means a record retention should still hold may be missing. There is no CLI or
-MCP form.
+means a record retention should still hold may be missing.
+
+From the command line, `--limit` defaults to 100. The MCP tool
+`pomar_turn_incidents` takes `venue_id` and optionally `limit` and `after`.
+
+```sh
+pomar turn incidents --venue-id v-0123456789abcdef
+```
 
 The MCP tool `pomar_turn_incident` takes `turn`, `venue_id`, `seat` and
 `incarnation` and reads the same daemon through `POMAR_VENUE`.

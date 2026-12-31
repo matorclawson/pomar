@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- `pomar turn incidents` and the MCP tool `pomar_turn_incidents` list the turns whose incident records are retained.
 - `examples/envelope_review_gate.py` is a single SSH forced command that runs one review from a bundle and a task.
 - `examples/envelope_review.py` runs one review in a fresh reviewer-envelope seat and writes its verdict.
 - The daemon publishes `seat.uncertain` for a machine it finds uncertain while no turn or call holds the seat, including one that dies after a turn's loss watch has ended. The turn's incident record is unchanged.

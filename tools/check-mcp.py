@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["POMAR_TEST_TMP_ROOT"]) as td:
     p.call("venue","init")
     with MCP(p) as m:
         tools=m.request("tools/list",{})["tools"]
-        require(len(tools)==21 and all(t["inputSchema"]["additionalProperties"] is False for t in tools))
+        require(len(tools)==22 and all(t["inputSchema"]["additionalProperties"] is False for t in tools))
         for params in [dict(env="GEMINI_API_KEY=raw"), dict(env="PATH"),dict(dir=td),dict(secret="x")]:
             try:
                 m.call("cred_put",id="demo",agent="agy",**params)
@@ -35,7 +35,13 @@ with tempfile.TemporaryDirectory(dir=os.environ["POMAR_TEST_TMP_ROOT"]) as td:
             pass
         else:
             raise RuntimeError("incident served without a daemon")
-        print("PASS MCP handshake, 21 tools, auth restrictions, metadata and cleanup")
+        try:
+            m.call("turn_incidents",venue_id="v-1",limit=2)
+        except PomarError:
+            pass
+        else:
+            raise RuntimeError("incidents listed without a daemon")
+        print("PASS MCP handshake, 22 tools, auth restrictions, metadata and cleanup")
 
 # Fresh policy, persisted across processes. These checks need no VM.
 with tempfile.TemporaryDirectory(dir=os.environ["POMAR_TEST_TMP_ROOT"]) as td:
@@ -51,7 +57,7 @@ with tempfile.TemporaryDirectory(dir=os.environ["POMAR_TEST_TMP_ROOT"]) as td:
         require(r.returncode != 0 and b"RPC-only venue" in r.stderr)
     with MCP(p) as m:
         listing = {t["name"]: t["inputSchema"] for t in m.request("tools/list", {})["tools"]}
-        require(len(listing) == 19 and "pomar_rpc_call" in listing)
+        require(len(listing) == 20 and "pomar_rpc_call" in listing)
         require(not set(listing).intersection(("pomar_session_send","pomar_session_state")))
         for op in ("seat_up","seat_rotate_cred","seat_switch"):
             require(listing["pomar_"+op]["properties"]["mode"]["enum"] == ["rpc"])

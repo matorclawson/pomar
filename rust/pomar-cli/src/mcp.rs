@@ -71,6 +71,11 @@ fn specs() -> Vec<Value> {
             "Read an ended turn's incident history from the daemon",
             "turn venue_id seat incarnation",
         ),
+        (
+            "turn_incidents",
+            "List the turns whose incidents the daemon retains, a page at a time",
+            "venue_id limit? after?",
+        ),
     ];
     definitions.into_iter().map(|(name,desc,fields)|{
  let mut props=json!({});let mut required=vec![];
@@ -82,6 +87,7 @@ fn specs() -> Vec<Value> {
  "timeout_ms"=>json!({"type":"integer","minimum":1,"maximum":120000}),
  "agent"=>json!({"type":"string","enum":["agy","claude","codex"]}),
  "mode"=>json!({"type":"string","enum":["pty","rpc"]}),
+ "limit"=>json!({"type":"integer","minimum":1,"maximum":256}),
  "expect_epoch"|"expect_seq"|"timeout"=>json!({"type":"integer","minimum":0}),
  "paste"=>json!({"type":"boolean"}),
  "argv"|"outputs"=>json!({"type":"array","items":{"type":"string"}}),
@@ -139,6 +145,18 @@ fn incident_args(a: &Value) -> [&str; 9] {
         "--incarnation",
         s("incarnation"),
     ]
+}
+fn incidents_args(a: &Value) -> Vec<String> {
+    let mut args: Vec<String> = ["turn", "incidents"].map(Into::into).into();
+    for (key, flag) in [("venue_id", "--venue-id"), ("after", "--after")] {
+        if let Some(v) = a[key].as_str() {
+            args.extend([flag.into(), v.into()]);
+        }
+    }
+    if let Some(n) = a["limit"].as_u64() {
+        args.extend(["--limit".into(), n.to_string()]);
+    }
+    args
 }
 fn call(name: &str, a: &Value) -> Result<Value> {
     validate(name, a)?;
@@ -242,6 +260,9 @@ fn call(name: &str, a: &Value) -> Result<Value> {
         // The daemon's own method, through the CLI: the caller names the whole scope.
         "turn_incident" => {
             cmd.args(incident_args(a));
+        }
+        "turn_incidents" => {
+            cmd.args(incidents_args(a));
         }
         _ => {
             let (group, op) = tool.split_once('_').unwrap();
@@ -397,7 +418,7 @@ pub fn serve() -> Result {
 }
 #[test]
 fn schema() {
-    assert_eq!(specs().len(), 21);
+    assert_eq!(specs().len(), 22);
     assert!(validate("pomar_session_send", &json!({"name":"demo","data":"y"})).is_err());
     assert!(validate(
         "pomar_cred_put",
@@ -420,4 +441,21 @@ fn turn_incident_needs_and_forwards_the_whole_scope() {
         incident_args(&a).join(" "),
         "turn incident t-1 --venue-id v-1 --seat demo --incarnation i-1"
     );
+}
+
+#[test]
+fn turn_incidents_forwards_the_venue_and_the_page() {
+    let mut a = json!({"venue_id":"v-1"});
+    assert!(validate("pomar_turn_incidents", &a).is_ok());
+    assert!(validate("pomar_turn_incidents", &json!({})).is_err());
+    assert_eq!(incidents_args(&a).join(" "), "turn incidents --venue-id v-1");
+    a["after"] = json!("t-9");
+    a["limit"] = json!(2);
+    assert!(validate("pomar_turn_incidents", &a).is_ok());
+    assert_eq!(
+        incidents_args(&a).join(" "),
+        "turn incidents --venue-id v-1 --after t-9 --limit 2"
+    );
+    a["limit"] = json!("2");
+    assert!(validate("pomar_turn_incidents", &a).is_err());
 }
