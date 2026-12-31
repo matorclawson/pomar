@@ -43,8 +43,9 @@ There is no network pairing request. Both values travel out of band.
 
 `pomar device list` and `pomar device remove NAME` complete the set. These are
 local commands. Devices are stored in `.control/devices.json` in the venue, mode
-0600, at most 16 entries, with unique names and keys. A role changes only by
-removing and adding the device.
+0600, at most 16 entries, with unique names and keys. Each entry also has a
+random enrollment identifier, new on every `device add` and never reused. An
+entry's key and role never change: that takes a removal and a new enrollment.
 
 ## Connection
 
@@ -93,7 +94,7 @@ Any method not listed is refused, including methods added later.
 | `seat.recover`, `daemon.stop` | no | no |
 
 `turn.subscribe` and `seat.diff` carry prompts, output and source, so observer
-means metadata. `seat.recover` follows a check that the host is inactive, and
+means metadata, and no text the guest chooses (see below). `seat.recover` follows a check that the host is inactive, and
 that check is made on the host.
 
 An operator is trusted with the harness: it can send input and answer its
@@ -120,29 +121,62 @@ new local field stays local until added here.
 
 | Reply | Allowed fields |
 |---|---|
-| seat row | `id`, `incarnation`, `phase`, `mode`, `active_turn_id`, `requires_restart`, `idle_sec`, `denied_hosts` |
+| seat row | `id`, `incarnation`, `phase`, `mode`, `active_turn_id`, `requires_restart`, `idle_sec`; operator also `denied_hosts` |
 | turn summary | `turn_id`, `seat`, `incarnation`, `status`, `seq`, `reason`, `teardown`, `duration_ms`, `last_output_age_ms` |
 | `venue.status` | `active_turns` and the CPU, memory and disk totals, with no per-object entries, names or paths |
 | `daemon.status` | `active_turns`, `max_active_seats`, `idle_ttl`, `max_turn_ms`, `incident_coverage` |
 
-Events, snapshots and incidents already hold metadata only and pass unchanged.
-`denied_hosts` and the event field `host` are names chosen by the guest, so a
-client treats them as untrusted. An error is passed on only if it is one of a
+`denied_hosts` and the event field `host` are names chosen by the guest. An agent
+can put prompt text, source or a credential into a DNS label, so an observer gets
+neither: it receives `egress.refused` without `host`. An operator gets both and
+treats them as untrusted. The rest of an event, a snapshot or an incident is
+metadata and passes unchanged. A new event or incident field is withheld until
+listed here. This keeps content out of observer replies; it does not stop a guest
+from signalling through timing or counts.
+
+An error is passed on only if it is one of a
 fixed list of daemon messages, and is otherwise `unavailable`, so that an
 operating system error cannot name a host path.
 
-## Revocation and limits
+## Revocation
 
-- The device list is read for each connection. A streaming connection checks it
-  at least once a second and closes when its device is removed.
+- A connection is bound, at authentication, to one enrollment identifier and its
+  role. It never takes the role of another entry.
+- Before it acts on a request, and before each reply line, the daemon checks that
+  the identifier is still enrolled. An idle stream checks at least once a second.
+  Removing a device and adding the same name and key again therefore closes its
+  old connections.
 - Removing a device does not cancel turns it started.
-- At most 16 remote connections, counted apart from the local 128, so remote
-  clients cannot shut out local ones.
-- The handshake and authentication line together have a total deadline of 10
-  seconds, not one per read.
-- At most 4 unauthenticated connections per source address.
-- Each accepted change records the device name, method, seat and time in a
-  bounded local log. Payloads are never logged.
+
+## Limits
+
+Remote connections are counted apart from the local 128, so remote clients cannot
+shut out local ones.
+
+| Bound | Value |
+|---|---|
+| connections not yet authenticated | 16, at most 4 per source address |
+| handshake and authentication line, total | 10 seconds |
+| authentication line | 512 bytes |
+| authenticated connections | 16, at most 4 per enrollment |
+| request line, observer | 4 KiB |
+| request line, operator | the local bound, 1 MiB plus 4 KiB |
+| whole request line, total | 30 seconds |
+| each reply line | 512 KiB, written within 30 seconds in total |
+| life of a connection | 1 hour |
+
+- The two pools are separate, so unauthenticated connections never take an
+  authenticated slot or close an established stream.
+- Deadlines are totals. A peer that reads or writes a byte at a time does not
+  extend them.
+- The daemon holds at most one request and one reply line per connection and
+  queues nothing for a slow reader: it reads the next line from the journal or
+  event history only after the last one is written. A reader that falls behind is
+  closed, or gets `event history expired`.
+- A closed stream is resumed with `from_seq` or `since`.
+- `daemon stop` closes remote connections.
+- Each accepted change records the device name, enrollment identifier, method,
+  seat and time in a bounded local log. Payloads are never logged.
 
 ## Threats and what remains
 
@@ -154,8 +188,10 @@ operating system error cannot name a host path.
 - A guest reaching the listener through its egress proxy: it has no device key.
   An implementation should still refuse the listener's address as an egress
   destination.
-- Denial of service: the limits above bound memory and threads. A flood can
-  still keep remote clients out. Bind to a private network.
+- Denial of service: the limits above bound memory and threads. Slow handshakes
+  from four or more addresses can fill the unauthenticated pool and keep new
+  connections out, paired or not. Established streams and local clients are
+  unaffected. Bind to a private network.
 
 ## Implementation slices
 
@@ -168,7 +204,8 @@ Each is separately reviewable, and none starts until this contract is agreed.
 
 Offline tests use loopback, a test certificate and no VM. They must cover each
 refused method per role, a signature replayed on a second connection, early data,
-removal during a stream, and that no reply holds a field outside its list.
+removal and re-enrollment during a stream, each limit, and that no reply holds a
+field outside its list for that role.
 
 ## Open questions
 
