@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- `docs/remote-pairing.md` proposes a wire contract for pairing remote clients. Nothing is implemented.
 - `pomar turn incidents` and the MCP tool `pomar_turn_incidents` list the turns whose incident records are retained.
 - `examples/envelope_review_gate.py` is a single SSH forced command that runs one review from a bundle and a task.
 - `examples/envelope_review.py` runs one review in a fresh reviewer-envelope seat and writes its verdict.
