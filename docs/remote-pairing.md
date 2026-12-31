@@ -31,15 +31,20 @@ pomar serve --venue "$POMAR_VENUE" \
 
 ## Pairing
 
-There is no network pairing request. Both values travel out of band.
+There is no network pairing request. Every value travels out of band, over a
+channel the user trusts not to alter it.
 
 1. On the client, `pomar remote key` creates the device key if absent, mode 0600,
    and prints the 32-byte public key in hex.
 2. On the daemon host:
    `pomar device add laptop --role observer --public-key HEX`.
-   It prints the certificate fingerprint.
+   It prints the certificate fingerprint and the venue ID.
 3. On the client:
-   `pomar remote add home 192.0.2.10:7443 --fingerprint HEX`.
+   `pomar remote add home 192.0.2.10:7443 --fingerprint HEX --venue-id v-0123456789abcdef`.
+
+The saved remote holds the address, fingerprint and venue ID. All are required:
+the client never learns a venue ID from a connection. `pomar serve` refuses
+`--remote` on a venue that has no ID.
 
 `pomar device list` and `pomar device remove NAME` complete the set. These are
 local commands. Devices are stored in `.control/devices.json` in the venue, mode
@@ -66,8 +71,14 @@ One request per connection, NDJSON, as on the local socket.
    ```json
    {"schema":"pomar.remote/v1","venue":"v-0123456789abcdef","role":"observer"}
    ```
-4. The client sends the request line, `{"method":…,"params":…}`. Replies follow
+4. The client compares `venue` with the ID in its saved remote. If they differ,
+   it closes the connection and sends nothing more.
+5. The client sends the request line, `{"method":…,"params":…}`. Replies follow
    in the local socket's framing, with the field limits below.
+
+The certificate does not identify a venue: two venues may use the same one and
+enroll the same device. The comparison keeps a request from reaching another
+venue after an address is reassigned.
 
 The exporter value belongs to one connection, so a captured signature is useless
 on another, and a server that the client wrongly trusts cannot replay it to the
@@ -123,7 +134,7 @@ new local field stays local until added here.
 |---|---|
 | seat row | `id`, `incarnation`, `phase`, `mode`, `active_turn_id`, `requires_restart`, `idle_sec`; operator also `denied_hosts` |
 | turn summary | `turn_id`, `seat`, `incarnation`, `status`, `seq`, `reason`, `teardown`, `duration_ms`, `last_output_age_ms` |
-| `venue.status` | `active_turns` and the CPU, memory and disk totals, with no per-object entries, names or paths |
+| `venue.status` | `active_turns`, `cpu_slots`, `memory_bytes`, `disk_free_bytes`, `disk_promised_bytes`, `physical_disk_bytes`, `logical_disk_bytes`, `headroom_bytes`, and `cpus`, `memory`, `disk` under `reserved` and `available` |
 | `daemon.status` | `active_turns`, `max_active_seats`, `idle_ttl`, `max_turn_ms`, `incident_coverage` |
 
 Events, snapshots and incidents are built from lists too:
@@ -139,6 +150,39 @@ Events, snapshots and incidents are built from lists too:
 | incident event | `seq`, `at_ms`, `kind`; also `frame` when `kind` is `frame` |
 | `turn.incidents` | `incidents`, `coverage`, `next` |
 | incident row | `turn`, `seat`, `incarnation` |
+
+Each method answers with one of these shapes. A field a local reply does not
+have is left out, not filled in.
+
+| Method | Reply |
+|---|---|
+| `daemon.status` | one `daemon.status` object |
+| `venue.status` | one `venue.status` object |
+| `seat.status`, `seat.up`, `seat.wake`, `seat.park`, `seat.hibernate`, `seat.stop` | one seat row |
+| `seat.list` | one array of seat rows |
+| `turn.start`, `turn.status`, `turn.wait`, `turn.cancel` | one turn summary |
+| `turn.list` | one array of turn summaries |
+| `turn.reply` | one object: `turn_id`, `seq` |
+| `events.snapshot` | one snapshot |
+| `events.subscribe` | a stream of events, with no final record |
+| `turn.incident` | one `turn.incident` object |
+| `turn.incidents` | one `turn.incidents` object |
+| `seat.diff`, operator only | one object: `patch_hex`, the patch in hex |
+| `turn.subscribe`, operator only | a stream of the records below |
+
+| `turn.subscribe` record | Allowed fields |
+|---|---|
+| delta, any number | `event` (`turn.delta`), `turn_id`, `seq`, `direction` (`in` or `out`), `data` |
+| terminal | a turn summary and `event`: `turn.` followed by its `status` |
+| consumed | `event` (`turn.consumed`), `turn_id`, `seq` |
+
+A successful `turn.subscribe` ends with one terminal record, or with one
+consumed record if `from_seq` is past the turn's last `seq`, and the daemon then
+closes. A stream may instead end with an error line. A close without any of
+these says nothing about the turn: resume from the last `seq` plus one.
+
+`data` is one harness frame and `patch_hex` is workspace source. Both are passed
+whole, without filtering inside them, and only to an operator.
 
 `denied_hosts` and the event field `host` are names chosen by the guest. An agent
 can put prompt text, source or a credential into a DNS label, so an observer gets
@@ -219,7 +263,11 @@ Each is separately reviewable, and none starts until this contract is agreed.
 Offline tests use loopback, a test certificate and no VM. They must cover each
 refused method per role, a signature replayed on a second connection, early data,
 removal and re-enrollment during a stream, each limit, and that no reply holds a
-field outside its list for that role.
+field outside its list for that role. For each reply shape, including every
+`turn.subscribe` record and `seat.diff`, an authorized client must receive the
+listed fields when the local reply has them, while an added local field is
+withheld. A server with the pinned certificate and a different venue ID must
+receive no request line.
 
 ## Open questions
 
