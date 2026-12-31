@@ -162,7 +162,8 @@ shut out local ones.
 | request line, observer | 4 KiB |
 | request line, operator | the local bound, 1 MiB plus 4 KiB |
 | whole request line, total | 30 seconds |
-| each reply line | 512 KiB, written within 30 seconds in total |
+| each reply line, except `seat.diff` | 512 KiB, written within 30 seconds in total |
+| `seat.diff` reply | 16 MiB plus 64 bytes (an 8 MiB patch in hex), written within 120 seconds, one at a time per daemon |
 | life of a connection | 1 hour |
 
 - The two pools are separate, so unauthenticated connections never take an
