@@ -352,12 +352,12 @@ impl Store {
         }
         self.reconciled.insert((key.0, key.1, inc.to_owned()))
     }
-    // Called only for authoritative ledger rows after recovery or during restore.
-    pub(super) fn recovered(&mut self, row: &Value) -> bool {
-        if row["phase"] != "stopped"
-            || row["recovered"] != true
-            || row.get("recovery_pending").is_some()
-        {
+    /// Releases the admission charge for the incarnation a ledger row names as
+    /// stopped, however it got there: the same evidence releases its capacity.
+    /// Requiring `seat recover` would strand a stop confirmed later, which that
+    /// command refuses. The incident record still reads unconfirmed.
+    pub(super) fn confirmed_stopped(&mut self, row: &Value) -> bool {
+        if row["phase"] != "stopped" || row.get("recovery_pending").is_some() {
             return false;
         }
         let (Ok(seat), Ok(session), Ok(inc)) = (
@@ -627,22 +627,21 @@ fn recovery_is_scoped_durable_and_does_not_rewrite_history() -> Result {
     s.admit("s", "new")?;
     let before = s.snapshot();
     let proof =
-        json!({"id":"s","session":"old","incarnation":"i-3","phase":"stopped","recovered":true});
+        json!({"id":"s","session":"old","incarnation":"i-3","phase":"stopped","clean":false});
     for (k, v) in [
         ("session", json!("new")),
         ("id", json!("other")),
         ("incarnation", json!("i-9")),
         ("phase", json!("uncertain")),
-        ("recovered", json!(false)),
         ("recovery_pending", json!({})),
     ] {
         let mut wrong = proof.clone();
         wrong[k] = v;
-        assert!(!s.recovered(&wrong));
+        assert!(!s.confirmed_stopped(&wrong));
     }
     assert_eq!(s.snapshot(), before);
-    assert!(s.recovered(&proof));
-    assert!(!s.recovered(&proof));
+    assert!(s.confirmed_stopped(&proof));
+    assert!(!s.confirmed_stopped(&proof));
     let after = s.snapshot();
     assert_eq!(after["records"], before["records"]);
     let mut restored = Store::load(&after)?;
@@ -665,7 +664,7 @@ fn repeats_for_one_incarnation_count_once() -> Result {
         s.add(&turn(i, "unconfirmed"), 1);
     }
     s.admit_seat("s")?;
-    assert!(s.recovered(
+    assert!(s.confirmed_stopped(
         &json!({"id":"s","session":"legacy","incarnation":"i-a","phase":"stopped","recovered":true})
     ));
     assert!(s.pending.is_empty());
@@ -683,7 +682,7 @@ fn recovery_charge_and_withdrawal_survive_reload() -> Result {
     t["turn_id"] = json!("t-1");
     s.try_add(&t, 1)?;
     let reserved = s.bytes;
-    assert!(s.recovered(
+    assert!(s.confirmed_stopped(
         &json!({"id":"s","session":"sess","incarnation":"i-a","phase":"stopped","recovered":true})
     ));
     assert_eq!(reserved, s.bytes);

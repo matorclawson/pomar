@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Changed
+- A seat session with unconfirmed stops for four incarnations is refused new boots and turns until one is confirmed stopped; see `docs/serve.md`.
+
 ### Added
 - `pomar turn incidents` and the MCP tool `pomar_turn_incidents` list the turns whose incident records are retained.
 - `examples/envelope_review_gate.py` is a single SSH forced command that runs one review from a bundle and a task.

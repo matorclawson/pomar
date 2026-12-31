@@ -1035,6 +1035,25 @@ fn machine_loss_is_unconfirmed(h: &Arc<Hub>, d: &Path, row: &Value, lock: &File)
             assert!(events.iter().map(|e| &e["kind"]).eq(kinds.iter()), "{seen}");
         }
         h.state.lock().unwrap().blocked.clear();
+        if !died {
+            continue;
+        }
+        // The stop is confirmed later, without `seat recover`. A second hub
+        // looks, so that the steps below keep this incarnation unreconciled.
+        let looking = hub(h.home.clone());
+        looking.restore(&[])?;
+        let seen = looking.incident(&scope)?;
+        let reconciled =
+            || looking.state.lock().unwrap().incidents.snapshot()["reconciled"].clone();
+        persistent::open()?.put(&recovered)?;
+        looking.state.lock().unwrap().busy.insert("test".into());
+        looking.look()?;
+        assert_eq!(reconciled(), Value::Null);
+        looking.state.lock().unwrap().busy.remove("test");
+        looking.look()?;
+        assert_eq!(reconciled()[0][2], inc, "{}", reconciled());
+        assert_eq!(looking.incident(&scope)?, seen);
+        persistent::open()?.put(row)?;
     }
     // Every watch so far read the seat, so none of them cost coverage.
     let coverage = |h: &Arc<Hub>| -> Result<Value> {
@@ -2283,9 +2302,10 @@ fn legacy_limit_checks_authoritative_recovery_before_admission()->Result {
             s.incidents.add(&t,0);
         }
     }
-    let mut row=json!({"id":"broken","session":"s","phase":"stopped","incarnation":"i-1"});
+    let mut row=json!({"id":"broken","session":"s","phase":"stopped","incarnation":"i-1","recovery_pending":{}});
     assert_eq!(h.reserve_wake("broken",||Ok(vec![row.clone()])).unwrap_err().to_string(),"ERR_SEAT_UNRESOLVED_LIMIT");
-    row["recovered"]=json!(true);
+    // Confirmed stopped without `seat recover`, which refuses a stopped row.
+    row.as_object_mut().unwrap().remove("recovery_pending");
     let mut calls=0;
     h.reserve_wake("broken",||{
         let mut state=h.state.try_lock().expect("ledger scan must not hold state");

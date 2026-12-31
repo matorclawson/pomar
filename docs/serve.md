@@ -406,3 +406,13 @@ turns ended. Only its `unconfirmed` stops are carried over, and coverage reads
 `incomplete` for the first 30 days. If its turn history was full, it may have
 dropped an unconfirmed stop: coverage then stays `incomplete`, and nothing clears
 it yet.
+
+A seat name and session may hold unconfirmed stops for at most four
+incarnations. With four, `turn.start` and `seat wake` answer
+`ERR_SEAT_UNRESOLVED_LIMIT`. An incarnation stops counting once the daemon reads
+its seat as stopped, after `seat recover` or a stop confirmed later; its record
+still reads `unconfirmed`. The daemon reads the current incarnation only, so a
+seat stopped and booted again outside it, between two of its looks or while it
+is down, leaves the earlier one counted. A replacement seat has a new session
+and starts from zero. Records from before sessions were stored count against
+every session of their seat name.

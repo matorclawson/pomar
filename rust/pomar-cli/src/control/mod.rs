@@ -526,7 +526,7 @@ impl Hub {
             })
         });
         for row in rows {
-            s.incidents.recovered(row);
+            s.incidents.confirmed_stopped(row);
             s.last.insert(field(row, "id")?.to_owned(), Instant::now());
         }
         self.persist(&s)
@@ -597,7 +597,7 @@ impl Hub {
     fn admit_row(&self, s: &mut State, name: &str, row: &Value) -> Result {
         ensure(row["id"] == name, "seat mismatch")?;
         let session = field(row, "session")?;
-        if s.incidents.recovered(row) {
+        if s.incidents.confirmed_stopped(row) {
             if let Err(error) = self.persist(s) {
                 self.stopping.store(true, Ordering::Release);
                 return Err(error);
@@ -703,7 +703,7 @@ impl Hub {
             };
             let mut s = self.state.lock().unwrap();
             s.blocked.remove(name);
-            if op=="seat.recover" { s.incidents.recovered(&next); }
+            s.incidents.confirmed_stopped(&next);
             s.event(event, name, &next["incarnation"], &Value::Null);
             if let Err(e)=self.persist(&s) {
                 self.stopping.store(true,Ordering::Release);
@@ -728,6 +728,7 @@ impl Hub {
         let v = persistent::open()?;
         let mut found = vec![];
         let mut lost = vec![];
+        let mut down = vec![];
         let mut present = BTreeSet::new();
         let before = std::mem::take(&mut self.state.lock().unwrap().watched);
         let mut watched = BTreeSet::new();
@@ -743,6 +744,10 @@ impl Hub {
             present.insert(inc.clone());
             if row["phase"] == "uncertain" {
                 lost.push((name.to_owned(), inc.clone()));
+            }
+            // Read now: a later boot replaces the row that proves this stop.
+            if row["phase"] == "stopped" {
+                down.push(row.clone());
             }
             if row["phase"] != "running" && !before.contains(&inc) {
                 continue;
@@ -767,6 +772,12 @@ impl Hub {
         s.uncertain
             .retain(|inc| present.contains(inc) || !known.contains(inc));
         let mut published = s.announce_uncertain(lost);
+        for row in down {
+            // A turn or call holding the seat may still be recording its stop.
+            if !s.busy.contains(field(&row, "id")?) {
+                published |= s.incidents.confirmed_stopped(&row);
+            }
+        }
         for (name, inc, host) in found {
             if s.refused.insert((inc.clone(), host.clone())) {
                 s.event("egress.refused", &name, &json!(inc), &Value::Null);
