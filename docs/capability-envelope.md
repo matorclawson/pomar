@@ -67,6 +67,14 @@ its files are removed unless a seat may be left behind. At `maxKept` (default 8)
 kept reviews it takes no more until the owner clears them. It is
 tested with the driver replaced, and has not run over SSH or with a VM.
 
+**The gate does not keep the model credential from its caller.** The caller
+writes the task and supplies the source, the credential is inside the guest, and
+the model's reply is returned unfiltered. A task, or text in the source, can ask
+for the credential in the reply, in any encoding. Refusing permission requests
+and limiting egress do not stop that. Lock the gate only to a caller that may
+hold the credential, or run it yourself with a credential made for that run and
+revoke it afterwards. Treat `reply` as able to contain it.
+
 Any account that can become root, including one with passwordless sudo, can
 read the venue and act as its user whatever this gate does. The callers being
 kept out must not have that.

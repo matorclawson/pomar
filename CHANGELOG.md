@@ -10,6 +10,7 @@
 - `docs/maintaining.md` records the operating rules and open follow-ups for maintaining Pomar.
 
 ### Fixed
+- `docs/capability-envelope.md` says that a caller of the review gate can obtain the model credential through the reply.
 - The control and ACP bridge tests no longer fail when the machine stalls for a few seconds: their hang guards are 60 seconds, not 4 to 5.
 - `tools/gate_parent.py` refuses a scratch parent that is a Pomar venue or sits inside one.
 - A turn that fails, is cancelled or times out is no longer reported as ended when the daemon cannot record it durably, as a completed turn already was not.
