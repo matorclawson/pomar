@@ -4,7 +4,9 @@
         --build-record-sha256 HEX --accept-unenforced-budget [--order provider|machine] [--attempts 1|2]
 
 Run procedure, on ENG-UK, after independent review of these files:
-1. Check out COMMIT clean. Build KIT from it with POMAR_BENCH_BUILD=1 (tools/build-release.sh).
+1. Build a clean COMMIT with POMAR_BENCH_BUILD=1 (tools/build-release.sh).
+   For provider order also set POMAR_QUALIFICATION_BUILD=1, use a fresh KIT ending
+   in -qualification and only --attempts 1. Never use this kit in production.
 2. The reviewer, not the runner, supplies HEX: the SHA-256 of KIT/bench-build.json.
 3. Make an empty 0700 directory SCRATCH under /Users/Shared/zeo/tmp. The venue must be SCRATCH/v
    and the report SCRATCH/race.json. Neither may exist yet.
@@ -309,6 +311,14 @@ def shut_down(venue, names):
 def attempt(venue, venue_id, seat, prompt, order):
     started = venue.json("turn", "start", seat, "--input", str(prompt))
     turn, incarnation = started["turn_id"], started["incarnation"]
+    if order == "provider":
+        work = venue.root.parent
+        bench_guard.check(turn.startswith("t-") and len(turn)==18 and
+                          all(c in "0123456789abcdef" for c in turn[2:]), "bad turn")
+        limit=time.monotonic()+8
+        while not (work/("synced-"+turn)).is_dir():
+            bench_guard.check(time.monotonic()<limit, "missing sync barrier")
+            time.sleep(.005)
     journal = venue.root / "retained" / seat / incarnation / (turn + ".ndjson")
     until = time.monotonic() + 60
     seen = b""
@@ -323,6 +333,8 @@ def attempt(venue, venue_id, seat, prompt, order):
                 raise RuntimeError("no inbound race marker")
             time.sleep(0.0005)
     call(venue.root, "turn.cancel", {"turn_id": turn})
+    if order == "provider":
+        bench_guard.check((work/("observed-"+turn)).is_dir(), "barrier timed out")
     scope = {"venue": venue_id, "seat": seat, "incarnation": incarnation, "turn": turn}
     status = venue.json("turn", "status", turn)
     read = ("turn", "incident", turn, "--venue-id", venue_id,
@@ -344,6 +356,13 @@ def main():
     options = parser.parse_args()
     try:
         bench_guard.check(options.accept_unenforced_budget, "explicit operator acceptance required")
+        if options.order=="provider":
+            bench_guard.check(options.attempts==1 and options.kit.name.endswith("-qualification"),
+                              "single qualification run required")
+            os.environ["POMAR_QUALIFICATION_BUILD"]="1"
+        else:
+            os.environ.pop("POMAR_QUALIFICATION_BUILD",None)
+        os.environ.pop("POMAR_QUALIFICATION_ROOT",None)
         profile, gates = preflight(options)
         bench_guard.check(helpers()==0, "other Virtualization helpers present")
     except (Exception, SystemExit) as error:
@@ -360,6 +379,8 @@ def main():
     # It would outrank POMAR_VENUE and send these commands to another daemon.
     os.environ.pop("POMAR_SOCKET", None)
     venue = bench.Venue(options.kit.resolve(), options.venue)
+    if options.order=="provider":
+        venue.env["POMAR_QUALIFICATION_ROOT"]=str(options.venue)
     attempts, names = [], []
     report = {"schema": "pomar.teardown-race/v1", "evidence": MISS, "attempts": attempts,
               "harness_sha256": bench.sha256(__file__), "restart_parity": False,
@@ -397,6 +418,7 @@ def main():
                 report["available_bytes"].append(reserve(work))
                 scope, verdict, read = attempt(venue, venue_id, seat, prompt, options.order)
                 report["available_bytes"].append(reserve(work))
+                report["rendezvous_observed"]=options.order=="provider"
                 attempts.append(dict(scope, verdict=verdict))
                 if verdict == "hit":
                     report["restart_parity"], report["observations"] = restarted(

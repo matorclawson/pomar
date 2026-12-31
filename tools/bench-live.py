@@ -190,6 +190,7 @@ def main():
         if os.path.lexists(path):
             parser.error(f"{path} exists; give a VENUE name that has not been used")
     os.umask(0o077)
+    os.environ.pop("POMAR_SOCKET", None)
     venue = Venue(options.kit.resolve(), options.venue)
     names = [f"b{i}" for i in range(options.seats)]
     samples, checks = {}, {}
@@ -265,8 +266,8 @@ def main():
             last = timed(samples, "turn", lambda: turn(venue, first, str(prompt)))
         scope = ("turn", "incident", last["turn_id"], "--venue-id", venue_id,
                  "--seat", first, "--incarnation", last["incarnation"])
-        for _ in range(options.samples):
-            before = timed(samples, "incident_read", lambda: venue.run(*scope))
+        from bench_socket import paired
+        paired(venue,scope,samples,options.samples,timed)
         survived, turns = 0, set()
         for _ in range(options.samples):
             ended = turn(venue, first, str(prompt))

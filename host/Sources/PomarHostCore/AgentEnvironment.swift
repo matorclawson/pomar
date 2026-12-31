@@ -1,6 +1,7 @@
 import Containerization
 import Foundation
 import CryptoKit
+import os
 
 /// Development agent VM owner. Its writable filesystem lives outside the
 /// container directory and is retained on stop. CI Helper remains unchanged.
@@ -411,8 +412,22 @@ public enum AgentEnvironment {
             let digest = SHA256.hash(data: archive).map { String(format: "%02x", $0) }.joined()
             guard digest == o.codexArchiveSHA256 else { throw CocoaError(.fileReadCorruptFile) }
             span("archive_check")
-            manager = try await ContainerManager(kernel: HostInfo.kernel(atPath: o.kernel), initfsReference: o.initRef,
-                root: URL(fileURLWithPath: o.store), network: nil)
+            let tracer = OSSignposter(subsystem: "ac.zeo.pomar.pomar-host", category: "Boot")
+            let signpostID = tracer.makeSignpostID()
+            do {
+                let outer = tracer.beginInterval("manager_init", id: signpostID)
+                defer { tracer.endInterval("manager_init", outer) }
+                let kernelInterval = tracer.beginInterval("kernel_prepare", id: signpostID)
+                let kernel = HostInfo.kernel(atPath: o.kernel)
+                tracer.endInterval("kernel_prepare", kernelInterval)
+                let rootInterval = tracer.beginInterval("store_url", id: signpostID)
+                let storeURL = URL(fileURLWithPath: o.store)
+                tracer.endInterval("store_url", rootInterval)
+                let initInterval = tracer.beginInterval("container_manager_init", id: signpostID)
+                defer { tracer.endInterval("container_manager_init", initInterval) }
+                manager = try await ContainerManager(kernel: kernel, initfsReference: o.initRef,
+                    root: storeURL, network: nil)
+            }
             span("manager_init")
             let initImage = try await manager.imageStore.get(reference: o.initRef)
             let image = try await manager.imageStore.get(reference: o.imageRef)

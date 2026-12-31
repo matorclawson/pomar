@@ -20,6 +20,8 @@ pub(crate) mod acp;
 mod client;
 mod incident;
 mod retention;
+#[cfg(feature = "qualification-rendezvous")]
+mod rendezvous;
 mod wire;
 pub(crate) use client::cli;
 
@@ -890,6 +892,14 @@ impl Hub {
                 let (status, reason, journal_error, ambiguous) = settle(outcome, lost, synced);
                 // An incident fact needs its frame saved, not merely seen.
                 let cause = (reason, journal_error, ending.map(|written| written && synced));
+                #[cfg(feature = "qualification-rendezvous")]
+                if cause == (Some("provider_error"), None, Some(true)) && !ambiguous {
+                    if let (Some(root), Some(pin)) = (hub.home.parent(), std::env::var_os("POMAR_QUALIFICATION_ROOT")) {
+                        if hub.max == 1 && rendezvous::same_venue(root, Path::new(&pin)) {
+                            rendezvous::observe(root, &name, &turn, &cancel, Duration::from_secs(5));
+                        }
+                    }
+                }
                 hub.finish(&turn, &name, &inc, status, cause, seq, start, ambiguous, Some(writer));
             });
             if let Err(e) = spawn {

@@ -118,6 +118,8 @@ class Preflight(unittest.TestCase):
         work = self.options.venue.parent
         base = Path(self.profile["base"]).stat().st_size
         (work / "daemon.log").write_bytes(b"l" * 8192)
+        for prefix in ("synced-", "observed-"):
+            (work / (prefix + "t-0123456789abcdef")).mkdir()
         used = race.other_bytes(work)
         race.within_budget(work, self.profile, base + used, 1)
         with self.assertRaisesRegex(ValueError, "outgrew"):
@@ -228,6 +230,31 @@ class ShutDown(unittest.TestCase):
         venue.run.assert_not_called()
         venue.kill.assert_called_once()
 
+
+class Barrier(unittest.TestCase):
+    def test_provider_handshake_and_missing_ack(self):
+        for ack in [True,False]:
+            with tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp)/"v"
+                t="t-0123456789abcdef"
+                seat, inc="r0","i-1"
+                j=root/"retained"/seat/inc
+                j.mkdir(parents=True)
+                (j/(t+".ndjson")).write_text(json.dumps(dict(direction="in",turn_id=t,data=dict(id=1,error={})))+"\n")
+                (root.parent/("synced-"+t)).mkdir()
+                row=dict(turn_id=t,seat=seat,incarnation=inc,status="failed",reason="provider_error",teardown="stopped")
+                v=Mock(root=root)
+                v.json.side_effect=[row,row,dict(snapshot(("failed","clean")),turn=t),dict(pid=7,active_turns=0,incident_coverage="complete")]
+                v.daemon.pid=7
+                v.daemon.poll.return_value=None
+                def rpc(path,method,params):
+                    self.assertEqual((path,method,params),(root,"turn.cancel",dict(turn_id=t)))
+                    if ack:(root.parent/("observed-"+t)).mkdir()
+                with patch.object(race,"call",side_effect=rpc):
+                    if ack:self.assertEqual(race.attempt(v,"v-1",seat,"prompt","provider")[1],"hit")
+                    else:
+                        with self.assertRaisesRegex(ValueError,"barrier"):
+                            race.attempt(v,"v-1",seat,"prompt","provider")
 
 class Journal(unittest.TestCase):
     def test_only_a_whole_inbound_error_reply_of_this_turn_counts(self):
