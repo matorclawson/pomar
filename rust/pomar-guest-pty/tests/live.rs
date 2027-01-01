@@ -550,8 +550,10 @@ fn eof_before_child_exit_does_not_sleep_for_caller_timeout() {
 
 #[test]
 fn same_size_controller_transfer_redraws_idle_foreground() {
+    // A shell blocked in `read` can hold the trap until input arrives. Between
+    // short sleeps it runs the trap promptly and still produces no output.
     let mut s =
-        launch("trap 'echo REDRAW; stty size' WINCH; echo READY; while :; do read line || :; done");
+        launch("trap 'echo REDRAW; stty size' WINCH; echo READY; while :; do sleep .05; done");
     let mut a = Client::new(&mut s);
     a.until(&mut s, |p| p.has("READY") && p.states == 1);
     a.op("take", 1);
