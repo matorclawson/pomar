@@ -219,8 +219,8 @@ Use separate connections for the three examples. Methods include
 `daemon.status`, `daemon.stop`, `venue.status`, `seat.list`, `seat.status`,
 `seat.up`, `seat.wake`, `seat.stop`, `seat.park`, `seat.hibernate`, `seat.recover`,
 `seat.diff`, `turn.start`, `turn.reply`, `turn.list`, `turn.status`, `turn.wait`, `turn.cancel`,
-`turn.incident`, `turn.incidents`, `turn.subscribe`, `events.subscribe` and
-`events.snapshot`. Seat methods take `name`. Turn methods
+`turn.incident`, `turn.incidents`, `turn.subscribe`, `events.subscribe`,
+`events.snapshot` and, when enabled, [`orchard.control`](#orchard-controls). Seat methods take `name`. Turn methods
 use `seat` or `turn_id`. Option keys use underscores. The raw diff response
 uses `patch_hex`. The CLI writes the original bytes. Errors use an `error` field.
 
@@ -304,6 +304,80 @@ output. They use mode 0600, with an 8 MiB limit per turn. A full journal fails
 the turn. Do not upload journals or stream transcripts as receipts. Input
 is bounded at 1 MiB, 256 frames and 262144 bytes per line including newline.
 Removing a seat removes its runtime and replay data.
+
+## Orchard controls
+
+`orchard.control` is one socket method through which a local client manages
+retained seats and their turns. It has no CLI command. It is off unless the
+daemon's environment has `POMAR_ORCHARD=1`, and it is refused unless the daemon
+serves an RPC-only venue. It does not authenticate an application: any process
+of the same user that can use the socket can use it.
+
+Every request has `schema` (`pomar.orchard/v1`) and `op`. Start with `list`:
+
+```json
+{"method":"orchard.control","params":{"schema":"pomar.orchard/v1","op":"list"}}
+```
+
+A success is `{"schema","venue","generation","op","data"}` and a failure is
+`{"error":"..."}`. Every other operation sends back that `venue` and
+`generation`. The generation changes when the daemon restarts, and a mismatch
+answers `refresh required`.
+
+`list` answers `data.seats` and `data.turns`. A seat has `name`, `session`,
+`agent`, `phase`, `incarnation`, `clean`, `recovered`, `busy`, `restart`,
+`memory` and `cpus`. `restart` means the machine had an interrupted turn and
+takes no new one. A turn has `turn`, `name`, `incarnation`, `status`, `seq`,
+`teardown` and `readable`, which is true only while its seat still has the
+incarnation the turn ran on. Listing also finishes any interrupted seat
+removal. A removal that cannot be finished leaves its seat out of the list.
+
+`create` takes `name` (lowercase, at most 32 bytes), `profile` (a seat profile
+object, not a path, at most 64 KiB) and `confirm`, which repeats the profile's
+`agent`. Every operation after `create` takes `name` together with `session`,
+`agent`, `phase` and `incarnation` exactly as the seat listed them, including a
+null `incarnation`. If any differs the answer is `stale seat`, so list again.
+
+| `op` | Seat phase | Further parameters | `data` |
+|---|---|---|---|
+| `wake` | `stopped` | optional `credential` ID | seat |
+| `switch` | `stopped` | `profile`, `confirm`, optional `credential` | seat |
+| `park` | `running` | | seat |
+| `recover` | `uncertain` | | seat |
+| `diff` | `running` | | `patch_hex` |
+| `start` | `running` | `payload`, `key`, optional `until` | turn |
+| `frames` | any | `turn`, `offset` | `frames`, `offset`, `turn` |
+| `reply` | any, turn active | `turn`, `seq`, `payload` | `seq` |
+| `cancel` | any, turn active | `turn` | `requested` |
+| `retire` | `stopped` | `confirm`, which repeats `name` | `removed` |
+
+`switch` keeps the workspace. The new profile must keep the base, source and
+images, and without `credential` the seat is left with no credential binding.
+A `diff` whose `patch_hex` would exceed 512 KiB is refused: use
+`pomar seat diff`.
+
+`start` follows [Submit one turn](#submit-one-turn). `payload` is one frame
+object or an array of them, `key` is the idempotency key (1 to 128 letters,
+digits, `-` or `_`, starting with a letter or digit) and `until` is a
+`KEY=VALUE` selector. It does not wake a stopped seat, and the execution
+deadline is the server maximum.
+
+`turn`, `name` and `incarnation` must match the turn, or the answer is
+`stale turn`. `frames` reads one page of the journal from the byte `offset`,
+0 at first: at most 64 frames and 512 KiB, each with `seq` and `body`. `body`
+is the inbound frame, and null for a frame sent to the harness. Pass the
+returned `offset` for the next page. It is not a sequence number. A page with
+no frames means nothing further is saved yet. `reply` takes the `seq` of the
+inbound request being answered and 1 to 16 frames, and answers with the
+sequence number of the written reply. `reply unknown` means no confirmation
+came within 10 seconds, so the reply may have been written: read the frames
+before sending it again. `cancel` only requests the stop. Check the turn's
+`status` and `teardown` in a later `list`.
+
+`retire` permanently deletes the seat and its workspace. It is refused for a
+seat that did not stop cleanly or has a refresh or recovery pending. If it was
+interrupted, repeat it with `venue`, `generation`, `name` and `confirm`, or
+list the seats.
 
 ## Offline checks
 
