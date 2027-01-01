@@ -600,6 +600,9 @@ fn close_drains_three_chunks_under_short_writes() -> io::Result<()> {
     for chunk in expected.chunks(8192) {
         server.write_all(chunk)?
     }
+    // A child another test is forking can briefly hold a copy of this socket,
+    // which would delay the hang-up if the socket were only dropped.
+    server.shutdown(Shutdown::Both)?;
     drop(server);
     let mut received = Vec::new();
     for i in 0..24 {
