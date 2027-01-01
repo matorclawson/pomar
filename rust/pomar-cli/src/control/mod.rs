@@ -203,7 +203,7 @@ fn seats() -> Result<Vec<Value>> {
     let mut rows = vec![];
     for entry in v.root.join("ledger").read_dir()? {
         if let Some(id) = entry?.file_name().to_string_lossy().strip_prefix("seat-") {
-            rows.push(persistent::current(&v, id)?.1);
+            rows.extend(persistent::listed(&v, id)?);
         }
     }
     rows.sort_by_key(|r| r["id"].to_string());

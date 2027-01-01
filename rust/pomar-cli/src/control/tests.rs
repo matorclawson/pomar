@@ -2511,6 +2511,21 @@ fn orchard_refuses_the_wrong_owner() -> Result {
     assert_eq!(orchard(&h, &action)?["error"], "refresh required");
 
     let (query, mut peer) = admitted(&h)?;
+    // A turn is readable only while its seat runs the machine it ran on.
+    let readable = |want: bool| -> Result {
+        let listed = orchard(&h, &list)?;
+        assert_eq!(listed["data"]["turns"][0]["readable"], want, "{listed}");
+        Ok(())
+    };
+    readable(true)?;
+    {
+        let mut s = h.state.lock().unwrap();
+        let real = s.turns[0]["incarnation"].clone();
+        s.turns[0]["incarnation"] = json!("i-0000000000000000");
+        drop(s);
+        readable(false)?;
+        h.state.lock().unwrap().turns[0]["incarnation"] = real;
+    }
     let id = query["turn_id"].clone();
     // The other seat's scope is valid, and the turn is not its own.
     let mut theirs = mine.clone();
@@ -2657,5 +2672,62 @@ fn orchard_retire_keeps_a_substituted_workspace() -> Result {
     let reply = orchard(&h, &retire)?;
     assert_eq!(reply["data"]["removed"], true, "{reply}");
     assert!(!dir.try_exists()?);
+    Ok(())
+}
+
+#[test]
+fn interrupted_removal_is_finished_and_spares_other_seats() -> Result {
+    use std::os::unix::fs::MetadataExt;
+    if !orchard_child("interrupted_removal_is_finished_and_spares_other_seats", true)? {
+        return Ok(());
+    }
+    venue::command(&["venue", "init", "--rpc-only"])?;
+    let v = persistent::open()?;
+    let retained = v.root.join("retained");
+    owner::mkdir(&retained)?;
+    // Each row is what a removal leaves if it stops after recording itself.
+    let stranded = |name: &str| -> Result<PathBuf> {
+        let dir = retained.join(name);
+        owner::mkdir(&dir)?;
+        let m = dir.metadata()?;
+        v.put(&json!({"state":"removing","kind":"seat","class":"retained","id":name,
+            "mode":"rpc","agent":"codex","phase":"stopped","environment":format!("seat-{name}"),
+            "session":format!("s-{name}"),"ino":m.ino(),"dev":m.dev(),
+            "disk":0,"memory":1024,"cpus":1}))?;
+        Ok(dir)
+    };
+    let gone = stranded("gone")?;
+    fs::remove_dir(&gone)?;
+    let half = stranded("half")?;
+    fs::write(half.join("profile.json"), b"{}")?;
+    // A directory put in a seat's place is not the one being removed.
+    let swapped = stranded("swapped")?;
+    fs::rename(&swapped, retained.join("aside"))?;
+    owner::mkdir(&swapped)?;
+    drop(v);
+
+    assert!(seats()?.is_empty());
+    assert!(!half.try_exists()?);
+    assert!(swapped.is_dir());
+    {
+        let v = persistent::open()?;
+        assert!(v.item("seat", "gone").is_err());
+        assert!(v.item("seat", "half").is_err());
+        assert_eq!(v.item("seat", "swapped")?["state"], "removing");
+    }
+    let h = hub(control_home()?);
+    h.restore(&seats()?)?;
+    let view = orchard(&h, &json!({"schema":"pomar.orchard/v1","op":"list"}))?;
+    let retire = json!({"schema":"pomar.orchard/v1","op":"retire","venue":view["venue"],
+        "generation":view["generation"],"name":"swapped","confirm":"swapped"});
+    assert_eq!(orchard(&h, &retire)?["error"], "seat directory changed");
+
+    // Once the recorded directory is back, asking again finishes the removal.
+    fs::remove_dir(&swapped)?;
+    fs::rename(retained.join("aside"), &swapped)?;
+    let reply = orchard(&h, &retire)?;
+    assert_eq!(reply["data"]["removed"], true, "{reply}");
+    assert!(!swapped.try_exists()?);
+    assert!(persistent::open()?.item("seat", "swapped").is_err());
     Ok(())
 }

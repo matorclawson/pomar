@@ -255,6 +255,45 @@ pub(super) fn current(v: &Venue, id: &str) -> Result<(PathBuf, Value)> {
     }
     Ok((dir, r))
 }
+/// Removes a stopped seat the caller has checked. The ledger records the removal
+/// before anything is deleted, so an interrupted one can be finished.
+pub(super) fn remove(v: &Venue, id: &str, mut row: Value) -> Result {
+    row["state"] = json!("removing");
+    v.put(&row)?;
+    finish_removal(v, id)?;
+    Ok(())
+}
+/// Finishes a recorded removal, or answers false if none is recorded. The venue
+/// lock the caller holds means no other process is still working on it.
+pub(super) fn finish_removal(v: &Venue, id: &str) -> Result<bool> {
+    name(id)?;
+    let row = v.item("seat", id)?;
+    if row["state"] != "removing" {
+        return Ok(false);
+    }
+    let dir = v.object("seat", id)?;
+    if dir.try_exists()? || dir.is_symlink() {
+        owner::private(&dir)?;
+        let m = dir.metadata()?;
+        ensure(
+            row["ino"] == m.ino() && row["dev"] == m.dev(),
+            "seat directory changed",
+        )?;
+        fs::remove_dir_all(&dir)?;
+    }
+    File::open(v.root.join("retained"))?.sync_all()?;
+    v.remove(&format!("seat-{id}"))?;
+    Ok(true)
+}
+/// The row to show for a seat. A seat being removed is not shown: its removal
+/// is finished if it can be, and one that cannot be leaves other seats usable.
+pub(super) fn listed(v: &Venue, id: &str) -> Result<Option<Value>> {
+    if v.item("seat", id)?["state"] == "removing" {
+        let _ = finish_removal(v, id);
+        return Ok(None);
+    }
+    Ok(Some(current(v, id)?.1))
+}
 pub(super) fn preflight(dir: &Path) -> Result {
     venue::sockets(&dir.join("i-0123456789abcdef"), true)
 }
@@ -508,7 +547,7 @@ pub fn command(args: &[&str]) -> Result {
             for e in v.root.join("ledger").read_dir()? {
                 let n = e?.file_name();
                 if let Some(id) = n.to_string_lossy().strip_prefix("seat-") {
-                    rows.push(current(&v, id)?.1)
+                    rows.extend(listed(&v, id)?)
                 }
             }
             rows.sort_by_key(|r| r["id"].to_string());
@@ -525,11 +564,13 @@ pub fn command(args: &[&str]) -> Result {
         }
         ["seat", "rm", id] => {
             let v = open()?;
+            if finish_removal(&v, id)? {
+                return Ok(());
+            }
             let (d, r) = current(&v, id)?;
             ensure(r["phase"] == "stopped", "running or uncertain seat")?;
             disk(&d, &r)?;
-            fs::remove_dir_all(d)?;
-            v.remove(&format!("seat-{id}"))?;
+            remove(&v, id, r)?;
             return Ok(());
         }
         ["seat", "refresh", id, "--abandon"] => {

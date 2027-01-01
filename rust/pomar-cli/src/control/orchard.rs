@@ -72,7 +72,18 @@ impl Hub {
                     )
                 })
                 .collect();
-            let turns: Vec<_> = s.turns.iter().map(turn).collect();
+            // Only a turn of the seat's current machine can be read or acted on.
+            let turns: Vec<_> = s
+                .turns
+                .iter()
+                .map(|t| {
+                    let mut v = turn(t);
+                    v["readable"] = json!(rows
+                        .iter()
+                        .any(|r| r["id"] == t["seat"] && r["incarnation"] == t["incarnation"]));
+                    v
+                })
+                .collect();
             json!({"seats":cards,"turns":turns})
         } else {
             ensure(
@@ -98,6 +109,9 @@ impl Hub {
             self.state.lock().unwrap().enter(name)?;
             let result = (|| {
                 let v = persistent::open()?;
+                if v.policy["venue_id"] == p["venue"] && persistent::finish_removal(&v, name)? {
+                    return Ok(json!({"removed":true}));
+                }
                 let (dir, r) = persistent::current(&v, name)?;
                 scope(p, &r)?;
                 ensure(
@@ -111,8 +125,7 @@ impl Hub {
                 let _guard = recovery::exclusive(File::open(&dir)?)?;
                 persistent::disk(&dir, &r)?;
                 let _img = recovery::exclusive(owner::input(&dir.join("workspace.ext4"))?)?;
-                fs::remove_dir_all(dir)?;
-                v.remove(&format!("seat-{name}"))?;
+                persistent::remove(&v, name, r)?;
                 Ok(json!({"removed":true}))
             })();
             self.state.lock().unwrap().leave(name);
