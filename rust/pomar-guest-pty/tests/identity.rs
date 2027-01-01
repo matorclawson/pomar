@@ -9,6 +9,18 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Root may take any identity. Anyone else needs 1000 already among both its
+/// user and its group ids.
+fn can_become_seat_user() -> bool {
+    let (mut uid, mut gid) = ([0; 3], [0; 3]);
+    // SAFETY: each call writes three ids into distinct elements of a live array.
+    unsafe {
+        assert_eq!(libc::getresuid(&mut uid[0], &mut uid[1], &mut uid[2]), 0);
+        assert_eq!(libc::getresgid(&mut gid[0], &mut gid[1], &mut gid[2]), 0);
+        libc::geteuid() == 0 || (uid.contains(&1000) && gid.contains(&1000))
+    }
+}
+
 #[test]
 fn spawn_drops_to_the_seat_user_or_refuses() {
     let mut cmd = Command::new("/bin/sh");
@@ -16,10 +28,9 @@ fn spawn_drops_to_the_seat_user_or_refuses() {
         "-c",
         r"awk '/^[UG]id:/ {print $1 $2 $3 $4 $5}' /proc/self/status; echo END; sleep 30",
     ]);
-    // SAFETY: this call cannot fail and touches no memory.
-    let euid = unsafe { libc::geteuid() };
+    let permitted = can_become_seat_user();
     let spawned = Supervisor::spawn(cmd, 80, 24);
-    if euid != 0 && euid != 1000 {
+    if !permitted {
         let refused = spawned.err().expect("spawned without becoming uid 1000");
         assert_eq!(refused.kind(), io::ErrorKind::PermissionDenied);
         return;
