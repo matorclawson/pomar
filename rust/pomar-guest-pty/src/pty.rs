@@ -48,7 +48,12 @@ pub fn resize(master: &File, cols: u16, rows: u16, first: bool) -> io::Result<()
     Ok(())
 }
 
-pub fn spawn(mut cmd: Command, cols: u16, rows: u16) -> io::Result<(File, Child)> {
+pub fn spawn(
+    mut cmd: Command,
+    cols: u16,
+    rows: u16,
+    (uid, gid): (u32, u32),
+) -> io::Result<(File, Child)> {
     // Use atomic CLOEXEC on both ends, including when embedded in a threaded
     // launcher. TIOCGPTPEER opens the slave belonging to this exact master.
     // SAFETY: every successful descriptor is moved into one File exactly once.
@@ -68,7 +73,7 @@ pub fn spawn(mut cmd: Command, cols: u16, rows: u16) -> io::Result<(File, Child)
         .stderr(Stdio::from(slave));
     // SAFETY: after fork only async-signal-safe system calls and errno access.
     unsafe {
-        cmd.pre_exec(|| {
+        cmd.pre_exec(move || {
             let mut empty = std::mem::zeroed();
             libc::sigemptyset(&mut empty);
             check(libc::sigprocmask(
@@ -81,8 +86,8 @@ pub fn spawn(mut cmd: Command, cols: u16, rows: u16) -> io::Result<(File, Child)
             if libc::geteuid() == 0 {
                 check(libc::setgroups(0, std::ptr::null()))?;
             }
-            check(libc::setresgid(1000, 1000, 1000))?;
-            check(libc::setresuid(1000, 1000, 1000))?;
+            check(libc::setresgid(gid, gid, gid))?;
+            check(libc::setresuid(uid, uid, uid))?;
             check(libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0))?;
             Ok(())
         });
