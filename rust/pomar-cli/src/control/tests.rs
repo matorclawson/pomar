@@ -2597,3 +2597,65 @@ fn orchard_refuses_a_stale_view() -> Result {
     assert!(persistent::open()?.root.join("retained/test").is_dir());
     Ok(())
 }
+
+#[test]
+fn orchard_retire_keeps_a_substituted_workspace() -> Result {
+    use std::os::unix::fs::{symlink, MetadataExt, OpenOptionsExt};
+    if !orchard_child("orchard_retire_keeps_a_substituted_workspace", true)? {
+        return Ok(());
+    }
+    venue::command(&["venue", "init", "--rpc-only"])?;
+    let v = persistent::open()?;
+    let dir = v.root.join("retained/test");
+    owner::mkdir(&v.root.join("retained"))?;
+    owner::mkdir(&dir)?;
+    let disk = dir.join("workspace.ext4");
+    let image = |path: &Path| -> Result {
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)?;
+        io::Write::write_all(&mut f, b"workspace")?;
+        Ok(())
+    };
+    image(&disk)?;
+    let (m, st) = (dir.metadata()?, disk.metadata()?);
+    v.put(&json!({"state":"ready","kind":"seat","class":"retained","id":"test","mode":"rpc",
+        "agent":"codex","phase":"stopped","environment":"seat-test","session":"s-test",
+        "ino":m.ino(),"dev":m.dev(),"disk_inode":st.ino(),"logical_disk":st.len(),
+        "disk":4096,"memory":1024,"cpus":1}))?;
+    drop(v);
+    let h = hub(control_home()?);
+    h.restore(&seats()?)?;
+    let view = orchard(&h, &json!({"schema":"pomar.orchard/v1","op":"list"}))?;
+    let retire = json!({"schema":"pomar.orchard/v1","op":"retire","venue":view["venue"],
+        "generation":view["generation"],"name":"test","session":"s-test","phase":"stopped",
+        "agent":"codex","incarnation":null,"confirm":"test"});
+    let refused = |want: &str| -> Result {
+        let reply = orchard(&h, &retire)?;
+        assert_eq!(reply["error"], want, "{reply}");
+        assert!(dir.is_dir());
+        assert!(!h.state.lock().unwrap().busy.contains("test"));
+        Ok(())
+    };
+    let original = dir.join("original");
+    fs::rename(&disk, &original)?;
+
+    // Same name, size and mode, but not the file the seat was given.
+    image(&disk)?;
+    refused("workspace missing or replaced")?;
+    fs::remove_file(&disk)?;
+
+    // A link to the right file is not that file.
+    symlink(&original, &disk)?;
+    refused("input path must be canonical")?;
+    assert_eq!(fs::read(&original)?, b"workspace");
+    fs::remove_file(&disk)?;
+
+    fs::rename(&original, &disk)?;
+    let reply = orchard(&h, &retire)?;
+    assert_eq!(reply["data"]["removed"], true, "{reply}");
+    assert!(!dir.try_exists()?);
+    Ok(())
+}
