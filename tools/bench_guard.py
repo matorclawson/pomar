@@ -25,12 +25,13 @@ def identity():
         return subprocess.check_output(['git', *args], cwd=Path(__file__).resolve().parents[1],
                                        text=True).strip()
     check(not git("status","--porcelain","--untracked-files=all"),"clean checkout required")
-    return dict(commit=git('rev-parse','HEAD'),tree=git('rev-parse','HEAD^{tree}'),
+    return dict(socket_probe=digest(Path(__file__).with_name('bench_socket.py')),commit=git('rev-parse','HEAD'),tree=git('rev-parse','HEAD^{tree}'),
                 harness=digest(Path(__file__).with_name('bench-live.py')),
                 guard=digest(Path(__file__)), interrupt=digest(Path(__file__).with_name('bench_interrupt.py')))
 
 def metadata(kit, source):
     return dict(schema='pomar.bench.build/v1',source=source,
+                qualification=os.getenv('POMAR_QUALIFICATION_BUILD')=='1',
                 binaries={k:digest(kit/k) for k in ('pomar','pomar-host','guestd','launch')})
 
 def verify(kit, commit):

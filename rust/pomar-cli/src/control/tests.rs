@@ -2162,3 +2162,111 @@ fn a_turn_carries_one_codex_start() -> Result {
     assert_eq!(wire::frames(&journal)?.len(), 3);
     Ok(())
 }
+#[cfg(feature = "qualification-rendezvous")]
+#[test]
+fn rendezvous_roundtrip() -> Result {
+    // Isolate POMAR_VENUE from concurrent workspace tests.
+    if env::var_os("POMAR_RENDEZVOUS_CHILD").is_none() {
+        let mut parent = env::temp_dir().canonicalize()?;
+        if venue::ci_sockets(&parent.join("p-0123456789abcdef/v")).is_err() {
+            parent = Path::new("/tmp").canonicalize()?;
+        }
+        let root = parent.join(persistent::random("p")?);
+        owner::mkdir(&root)?;
+        std::os::unix::fs::symlink(&root, root.join("alias"))?;
+        let status = std::process::Command::new(env::current_exe()?)
+            .args([
+                "--exact",
+                "control::tests::rendezvous_roundtrip",
+                "--nocapture",
+            ])
+            .env("POMAR_RENDEZVOUS_CHILD", "1")
+            .env("POMAR_QUALIFICATION_ROOT", root.join("alias").join("v"))
+            .env("POMAR_VENUE", root.join("v"))
+            .output()?;
+        fs::remove_dir_all(root)?;
+        assert!(
+            status.status.success(),
+            "{}",
+            String::from_utf8_lossy(&status.stderr)
+        );
+        return Ok(());
+    }
+    venue::command(&["venue", "init", "--rpc-only"])?;
+    let v = persistent::open()?;
+    let home = v.root.join(".control");
+    owner::mkdir(&home)?;
+    let dir = v.root.join("retained/r0");
+    owner::mkdir(dir.parent().unwrap())?;
+    owner::mkdir(&dir)?;
+    let inc = "i-0123456789abcdef";
+    let d = dir.join(inc);
+    owner::mkdir(&d)?;
+    let m = dir.metadata()?;
+    let row = json!({"state":"ready","kind":"seat","class":"retained","id":"r0","incarnation":inc,"mode":"rpc","agent":"codex","phase":"starting","environment":"seat-r0","session":"s-r0","ino":m.ino(),"dev":m.dev(),"memory":1024,"cpus":1,"disk":0});
+    let lock = File::open(&dir)?;
+    lock.try_lock().unwrap();
+    v.put(&row)?;
+    drop(v);
+    let mut st = row.clone();
+    st["phase"] = json!("running");
+    st["vm_stopped"] = json!("false");
+    save(&d.join(format!("vm-status-{inc}.json")), &st)?;
+    save(&d.join("rust-trial.json"), &row)?;
+    let h = hub(home.clone());
+    h.restore(&seats()?)?;
+    let (a, mut peer) = UnixStream::pair()?;
+    *h.test_rpc.lock().unwrap() = Some(a);
+    let run = call(
+        &h,
+        "turn.start",
+        json!({"seat":"r0","payload":{"id":1,"method":"session/prompt"}}),
+    )?;
+    let t = field(&run, "turn_id")?;
+    let until = Instant::now() + Duration::from_secs(10);
+    let wait = |path: PathBuf| -> Result {
+        while !path.exists() {
+            ensure(Instant::now() < until, "missing marker")?;
+            thread::sleep(Duration::from_millis(2));
+        }
+        Ok(())
+    };
+    write_line(&mut peer, &json!({"id":1,"error":{"message":SENTINEL}}))?;
+    let work = home.parent().unwrap().parent().unwrap();
+    wait(work.join(format!("synced-{t}")))?;
+    let q = json!({"turn_id":t});
+    assert_eq!(call(&h, "turn.status", q.clone())?["status"], "running");
+    let mut cancelled = request(&h, "turn.cancel", q.clone())?;
+    wait(work.join(format!("observed-{t}")))?;
+    wait(d.join("stop"))?;
+    let asked = fs::read_to_string(d.join("stop"))?;
+    assert_eq!(serde_json::from_str::<Value>(&asked)?["turn"], t);
+    st["phase"] = json!("stopped");
+    st["vm_stopped"] = json!("true");
+    st["stop_request"] = json!(asked);
+    fs::remove_file(d.join(format!("vm-status-{inc}.json")))?;
+    save(&d.join(format!("vm-status-{inc}.json")), &st)?;
+    let mut stopped = row.clone();
+    stopped["phase"] = json!("stopped");
+    stopped["clean"] = json!(true);
+    persistent::open()?.put(&stopped)?;
+    let outcome = next(&mut cancelled)?;
+    assert_eq!(outcome["status"], "failed", "{outcome}");
+    assert_eq!(outcome["reason"], "provider_error");
+    assert_eq!(outcome["teardown"], "stopped");
+    let scope = json!({"schema":"pomar.incident/v2","venue":h.venue_id(),"seat":"r0","incarnation":inc,"turn":t});
+    let seen = h.incident(&scope)?;
+    assert!(!seen.to_string().contains(SENTINEL));
+    let kinds: Vec<_> = seen["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|e| e["kind"].as_str())
+        .filter(|k| *k != "frame")
+        .collect();
+    assert_eq!(kinds, ["start", "failed", "clean"]);
+    let restarted = hub(home);
+    restarted.restore(&seats()?)?;
+    assert_eq!(restarted.incident(&scope)?, seen);
+    Ok(())
+}

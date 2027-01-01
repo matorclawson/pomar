@@ -24,14 +24,21 @@ guest=32ee78bb5de2517600001bb327760b8e0ca94d10389b83c1d3e4585407cb64b2
 echo "$guest  artifacts/pomar-guestd-aarch64" | shasum -a 256 -c -
 cargo +1.91.1 test --locked --release --workspace --manifest-path rust/Cargo.toml
 swift test --package-path host --force-resolved-versions
-cargo +1.91.1 build --locked --release -p pomar-cli --manifest-path rust/Cargo.toml
+if [[ ${POMAR_QUALIFICATION_BUILD:-0} == 1 ]]; then
+    [[ ${POMAR_BENCH_BUILD:-0} == 1 && "$out" == *-qualification ]] || exit 2
+    export CARGO_TARGET_DIR="$PWD/rust/target/qualification"
+    cargo +1.91.1 test --locked --release -p pomar-cli --features qualification-rendezvous --manifest-path rust/Cargo.toml rendezvous
+    cargo +1.91.1 build --locked --release -p pomar-cli --features qualification-rendezvous --manifest-path rust/Cargo.toml
+else
+    cargo +1.91.1 build --locked --release -p pomar-cli --manifest-path rust/Cargo.toml
+fi
 swift build --package-path host --force-resolved-versions -c release --jobs 2
 bin=$(swift build --package-path host --force-resolved-versions -c release --show-bin-path)
 mkdir "$out"
 cp LICENSE NOTICE "$out/"
 source tools/stage-release.sh
 check_attribution "$out"
-cp rust/target/release/pomar "$out/pomar"
+cp "$CARGO_TARGET_DIR/release/pomar" "$out/pomar"
 cp "$bin/pomar-host" "$out/pomar-host"
 cp artifacts/pomar-guestd-aarch64 "$out/guestd"
 bash tools/build-rust-seat.sh "$out/launch"

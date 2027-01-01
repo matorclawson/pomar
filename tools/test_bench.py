@@ -12,6 +12,31 @@ import bench_guard as guard
 import bench_interrupt as interrupt
 
 
+class Direct(unittest.TestCase):
+    def test_fragmented_and_bounds(self):
+        from bench_socket import receive
+        s=Mock()
+        s.recv.side_effect=[b'x'*8192,b'\n']
+        self.assertEqual(len(receive(s,float('inf'))),8193)
+        for raw in [b'x'*8193,b'',b'{}\n{}\n']:
+            s.recv.side_effect=[raw]
+            with self.assertRaises(ValueError):receive(s,float('inf'))
+        with self.assertRaises(TimeoutError):receive(s,0)
+    def test_order_and_parity(self):
+        from bench_socket import paired
+        v=Mock(root=Path('/unused'))
+        v.run.return_value=json.dumps(dict(schema='pomar.incident/v2',turn='t',venue='v',seat='s',incarnation='i'))+'\n'
+        keys=[]
+        def timed(samples,k,fn):
+            keys.append(k)
+            return fn()
+        args=(v,('turn','incident','t','','v','','s','','i'),{},2,timed)
+        with patch('bench_socket.direct',return_value=v.run.return_value.encode()):
+            paired(*args)
+        self.assertEqual(keys,['incident_read','incident_socket','incident_socket','incident_read'])
+        with patch('bench_socket.direct',return_value=b'{}'):
+            with self.assertRaises(ValueError):paired(*args)
+
 class Bench(unittest.TestCase):
     def test_capacity_keeps_more_than_15_percent_free(self):
         self.assertFalse(guard.space(100, 20, 2, 2, 1)["fits"])
