@@ -315,6 +315,15 @@ impl Venue {
                 owner::private(&path)?;
             }
         }
+        // Every ledger write holds this lock, so one still pending here was
+        // interrupted before it took effect. Left behind, it would refuse the
+        // next write and every admission.
+        let ledger = root.join("ledger");
+        let pending = ledger.join(".pending");
+        if pending.symlink_metadata().is_ok_and(|m| m.is_file()) {
+            fs::remove_file(pending)?;
+            sync(&ledger)?;
+        }
         Ok(Self {
             root: root.into(),
             lock,

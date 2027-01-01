@@ -2669,6 +2669,23 @@ fn orchard_retire_keeps_a_substituted_workspace() -> Result {
     fs::remove_file(&disk)?;
 
     fs::rename(&original, &disk)?;
+    // A removal that stops while its row is being written leaves the row
+    // unchanged and a partial file beside it.
+    let pending = persistent::open()?.root.join("ledger/.pending");
+    let partial = |path: &Path| -> Result {
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)?;
+        io::Write::write_all(&mut f, b"{\"state\":\"remov")?;
+        Ok(())
+    };
+    partial(&pending)?;
+    assert_eq!(persistent::open()?.report()?["unaccounted"], 0);
+    assert!(!pending.try_exists()?);
+    assert_eq!(persistent::open()?.item("seat", "test")?["state"], "ready");
+    partial(&pending)?;
     let reply = orchard(&h, &retire)?;
     assert_eq!(reply["data"]["removed"], true, "{reply}");
     assert!(!dir.try_exists()?);

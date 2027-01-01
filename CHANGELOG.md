@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Changed
-- `pomar seat rm` records a removal before deleting anything. An interrupted one no longer stops the venue from listing or serving its other seats, and is finished by the next listing or a repeated removal.
+- `pomar seat rm` records a removal before deleting anything. An interrupted one no longer stops the venue from listing or serving its other seats, and is finished by the next listing or a repeated removal. A ledger write interrupted before it took effect is discarded, and no longer blocks later writes and admissions.
 - A seat session with unconfirmed stops for four incarnations is refused new boots and turns until one is confirmed stopped; see `docs/serve.md`.
 
 ### Added
