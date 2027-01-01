@@ -1,6 +1,6 @@
-#![cfg(target_os = "linux")]
+//! PTY tests. They live in the crate so that they can choose the child's identity.
+use crate::Supervisor;
 use pomar_frame::*;
-use pomar_guest_pty::Supervisor;
 use std::{
     io::{self, Read, Write},
     os::unix::net::UnixStream,
@@ -9,12 +9,20 @@ use std::{
     time::{Duration, Instant},
 };
 
+// Root drops to the guest's seat user. Anyone else can only stay who they are.
+fn ids() -> (u32, u32) {
+    // SAFETY: these calls cannot fail and touch no memory.
+    match unsafe { (libc::geteuid(), libc::getegid()) } {
+        (0, _) => (1000, 1000),
+        own => own,
+    }
+}
 fn launch(script: &str) -> Supervisor {
     let mut cmd = Command::new("/bin/sh");
     cmd.args(["-c", script])
         .env_clear()
         .env("PATH", "/usr/bin:/bin");
-    Supervisor::spawn(cmd, 80, 24).unwrap()
+    Supervisor::spawn_as(cmd, 80, 24, ids()).unwrap()
 }
 fn tick(s: &mut Supervisor) {
     s.tick(Duration::from_millis(3)).unwrap();
@@ -134,10 +142,11 @@ impl Client {
 fn real_pty_take_transfer_stale_release_detach_and_resume() {
     let mut s=launch("stty -echo; test -t 0 && test -t 1 && test -t 2 || exit 2; echo READY-$(id -u)-$(id -g); while read x; do echo GOT-$x; stty size; done");
     let mut a = Client::new(&mut s);
-    a.until(&mut s, |p| p.has("READY-1000-1000") && p.states == 1);
+    let ready = format!("READY-{}-{}", ids().0, ids().1);
+    a.until(&mut s, |p| p.has(&ready) && p.states == 1);
     let mut b = Client::new(&mut s);
     b.until(&mut s, |p| p.states == 1);
-    assert!(b.has("READY-1000-1000"));
+    assert!(b.has(&ready));
     a.op("take", 1);
     b.until(&mut s, |p| p.presence.epoch == 2);
     assert_eq!(b.presence.controller, "viewer-1");
@@ -274,10 +283,10 @@ fn pump_detach_key_does_not_end_child() {
 
 #[test]
 fn snapshot_larger_than_frame_and_exit_code() {
-    let mut s=Supervisor::spawn({
+    let mut s=Supervisor::spawn_as({
         let mut cmd=Command::new("/bin/sh");
         cmd.args(["-c",r#"stty -echo; python3 -c 'import sys;sys.stdout.write(("\033[31mA\033[32mB"*3000)+"FINISH")'; read line; exit 23"#]);cmd
-    },120,60).unwrap();
+    },120,60,ids()).unwrap();
     let mut first = Client::new(&mut s);
     first.until(&mut s, |p| p.has("FINISH"));
     let mut second = Client::new(&mut s);
@@ -407,7 +416,7 @@ fn live_and_late_ignore_c1() {
 
 #[test]
 fn stale_seat_never_gets_data() {
-    use pomar_guest_pty::Seat;
+    use crate::Seat;
     let mut s = launch("printf PRIVATE; exec cat");
     s.bind_seat(Seat::new("env", "abc", "run2").unwrap())
         .unwrap();
@@ -516,7 +525,7 @@ fn blocked_reader_cannot_hold_exit() {
 #[test]
 fn unjoined_peer_does_not_delay_exit() {
     let mut s = launch("sleep .1; exit 12");
-    s.bind_seat(pomar_guest_pty::Seat::new("a", "b", "c").unwrap())
+    s.bind_seat(crate::Seat::new("a", "b", "c").unwrap())
         .unwrap();
     let mut c = Client::new(&mut s);
     c.wire.write_all(b"POMAR_").unwrap();

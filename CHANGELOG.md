@@ -22,6 +22,7 @@
 
 ### Changed
 - The proxy drain test no longer depends on no other process holding a copy of its socket.
+- The guest PTY tests run as any unprivileged user; run as root they still drop to the seat user. A separate test checks that the production spawn drops to uid 1000 or refuses. The guest itself drops to uid 1000 as before, and the pinned guest binary is unchanged.
 
 ## v0.1.0-rc.3 · Source preview
 
