@@ -41,5 +41,5 @@ checks themselves.
 - `pomar.events/v1` has no events for usage limits, low context or expired
   logins. Each needs captured vendor frames first; no text matching.
 - Remote clients are meant to pair with an Ed25519 device key over TLS, with
-  observer and operator roles. Nothing is implemented; the wire contract is not
-  yet agreed.
+  observer and operator roles. Nothing is implemented; the wire contract in
+  `docs/remote-pairing.md` is a proposal, not yet agreed.

@@ -2,6 +2,8 @@
 #![cfg(target_os = "linux")]
 pub mod artifact;
 mod custody;
+#[cfg(test)]
+mod live_tests;
 pub mod proxy;
 mod pty;
 pub mod rpc;
@@ -182,12 +184,16 @@ pub struct Supervisor {
 }
 impl Supervisor {
     pub fn spawn(cmd: Command, cols: u16, rows: u16) -> io::Result<Self> {
+        Self::spawn_as(cmd, cols, rows, (1000, 1000))
+    }
+    // Private: only this crate's tests choose another identity.
+    fn spawn_as(cmd: Command, cols: u16, rows: u16, ids: (u32, u32)) -> io::Result<Self> {
         if cols > MAX_COLS || rows > MAX_ROWS || usize::from(cols) * usize::from(rows) > 16384 {
             return Err(io::Error::other("grid limit"));
         }
         let mut grid = Grid::new(cols.into(), rows.into(), 512).map_err(io::Error::other)?;
         grid.set_repeat_limit(4096);
-        let (master, child) = pty::spawn(cmd, cols, rows)?;
+        let (master, child) = pty::spawn(cmd, cols, rows, ids)?;
         Ok(Self {
             seat: None,
             child,
@@ -729,7 +735,13 @@ impl Drop for Supervisor {
 
 #[test]
 fn idle_poll_count() {
-    let mut s = Supervisor::spawn(Command::new("/bin/cat"), 80, 24).unwrap();
+    // Root drops to the guest's seat user. Anyone else can only stay who they are.
+    // SAFETY: these calls cannot fail and touch no memory.
+    let ids = match unsafe { (libc::geteuid(), libc::getegid()) } {
+        (0, _) => (1000, 1000),
+        own => own,
+    };
+    let mut s = Supervisor::spawn_as(Command::new("/bin/cat"), 80, 24, ids).unwrap();
     let (mut client, server) = UnixStream::pair().unwrap();
     s.attach(server).unwrap();
     s.tick(Duration::ZERO).unwrap();

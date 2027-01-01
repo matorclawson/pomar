@@ -6,6 +6,7 @@
 - A seat session with unconfirmed stops for four incarnations is refused new boots and turns until one is confirmed stopped; see `docs/serve.md`.
 
 ### Added
+- `docs/remote-pairing.md` proposes a wire contract for pairing remote clients. Nothing is implemented.
 - `pomar turn incidents` and the MCP tool `pomar_turn_incidents` list the turns whose incident records are retained.
 - `examples/envelope_review_gate.py` is a single SSH forced command that runs one review from a bundle and a task.
 - `examples/envelope_review.py` runs one review in a fresh reviewer-envelope seat and writes its verdict.
@@ -15,11 +16,15 @@
 - `docs/maintaining.md` records the operating rules and open follow-ups for maintaining Pomar.
 
 ### Fixed
+- `docs/serve.md` says that the incident list names every seat's retained turns, including to an MCP client of an RPC-only venue.
 - A stopped seat is read once more for `egress.refused`, so fewer refusals just before a stop are missed; `docs/serve.md` lists the cases that remain.
 - `docs/capability-envelope.md` says that a caller of the review gate can obtain the model credential through the reply.
 - The control and ACP bridge tests no longer fail when the machine stalls for a few seconds: their hang guards are 60 seconds, not 4 to 5.
 - `tools/gate_parent.py` refuses a scratch parent that is a Pomar venue or sits inside one.
 - A turn that fails, is cancelled or times out is no longer reported as ended when the daemon cannot record it durably, as a completed turn already was not.
+
+### Changed
+- The guest PTY tests run as any unprivileged user; run as root they still drop to the seat user. A separate test checks that the production spawn drops to uid 1000 or refuses. The guest itself drops to uid 1000 as before, and the pinned guest binary is unchanged.
 
 ## v0.1.0-rc.3 · Source preview
 
