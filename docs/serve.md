@@ -358,6 +358,11 @@ means a record retention should still hold may be missing.
 From the command line, `--limit` defaults to 100. The MCP tool
 `pomar_turn_incidents` takes `venue_id` and optionally `limit` and `after`.
 
+The list is not limited to one seat: it names the turn, seat and incarnation of
+every retained record in the venue, and `pomar mcp` offers the tool in RPC-only
+venues too. `venue_id` says which venue is meant and authorizes nothing, so give
+MCP access only to a client that may learn those names for every seat.
+
 ```sh
 pomar turn incidents --venue-id v-0123456789abcdef
 ```
