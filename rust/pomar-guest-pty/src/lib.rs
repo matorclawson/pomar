@@ -2,6 +2,8 @@
 #![cfg(target_os = "linux")]
 pub mod artifact;
 mod custody;
+#[cfg(test)]
+mod live_tests;
 pub mod proxy;
 mod pty;
 pub mod rpc;
@@ -184,9 +186,8 @@ impl Supervisor {
     pub fn spawn(cmd: Command, cols: u16, rows: u16) -> io::Result<Self> {
         Self::spawn_as(cmd, cols, rows, (1000, 1000))
     }
-    /// For tests that run unprivileged. The guest always uses `spawn`.
-    #[doc(hidden)]
-    pub fn spawn_as(cmd: Command, cols: u16, rows: u16, ids: (u32, u32)) -> io::Result<Self> {
+    // Private: only this crate's tests choose another identity.
+    fn spawn_as(cmd: Command, cols: u16, rows: u16, ids: (u32, u32)) -> io::Result<Self> {
         if cols > MAX_COLS || rows > MAX_ROWS || usize::from(cols) * usize::from(rows) > 16384 {
             return Err(io::Error::other("grid limit"));
         }

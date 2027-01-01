@@ -21,7 +21,7 @@
 - A turn that fails, is cancelled or times out is no longer reported as ended when the daemon cannot record it durably, as a completed turn already was not.
 
 ### Changed
-- The guest PTY tests run as any unprivileged user; run as root they still drop to the seat user. The guest itself drops to uid 1000 as before, and the pinned guest binary is unchanged.
+- The guest PTY tests run as any unprivileged user; run as root they still drop to the seat user. A separate test checks that the production spawn drops to uid 1000 or refuses. The guest itself drops to uid 1000 as before, and the pinned guest binary is unchanged.
 
 ## v0.1.0-rc.3 · Source preview
 

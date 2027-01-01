@@ -1,6 +1,6 @@
-#![cfg(target_os = "linux")]
+//! PTY tests. They live in the crate so that they can choose the child's identity.
+use crate::Supervisor;
 use pomar_frame::*;
-use pomar_guest_pty::Supervisor;
 use std::{
     io::{self, Read, Write},
     os::unix::net::UnixStream,
@@ -416,7 +416,7 @@ fn live_and_late_ignore_c1() {
 
 #[test]
 fn stale_seat_never_gets_data() {
-    use pomar_guest_pty::Seat;
+    use crate::Seat;
     let mut s = launch("printf PRIVATE; exec cat");
     s.bind_seat(Seat::new("env", "abc", "run2").unwrap())
         .unwrap();
@@ -525,7 +525,7 @@ fn blocked_reader_cannot_hold_exit() {
 #[test]
 fn unjoined_peer_does_not_delay_exit() {
     let mut s = launch("sleep .1; exit 12");
-    s.bind_seat(pomar_guest_pty::Seat::new("a", "b", "c").unwrap())
+    s.bind_seat(crate::Seat::new("a", "b", "c").unwrap())
         .unwrap();
     let mut c = Client::new(&mut s);
     c.wire.write_all(b"POMAR_").unwrap();
