@@ -368,9 +368,13 @@ deadline is the server maximum.
 0 at first: at most 64 frames and 512 KiB, each with `seq` and `body`. `body`
 is the inbound frame, and null for a frame sent to the harness. Pass the
 returned `offset` for the next page. It is not a sequence number. A page with
-no frames means nothing further is saved yet. `reply` takes the `seq` of the
-inbound request being answered and 1 to 16 frames, and answers with the
-sequence number of the written reply. `reply unknown` means no confirmation
+no frames means nothing further is saved yet. `reply` takes 1 to 16 frames and
+a `seq` fence, which is the `seq` of the latest journal entry: read `frames`
+until a page is empty and pass the last `seq` seen. This is not necessarily the
+`seq` of the request being answered. Name that request by its ID inside
+`payload`. The fence works like `expect_seq` in
+[`turn.reply`](#reply-to-an-active-turn). The answer is the sequence number
+of the written reply. `reply unknown` means no confirmation
 came within 10 seconds, so the reply may have been written: read the frames
 before sending it again. `cancel` only requests the stop. Check the turn's
 `status` and `teardown` in a later `list`.
