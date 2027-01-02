@@ -351,9 +351,9 @@ null `incarnation`. If any differs the answer is `stale seat`, so list again.
 | `cancel` | any, turn active | `turn` | `requested` |
 | `retire` | `stopped` | `confirm`, which repeats `name` | `removed` |
 
-`switch` keeps the workspace. The new profile must keep the base, source,
-images and capability envelope, and without `credential` the seat is left with
-no credential binding.
+`switch` keeps the workspace and starts the seat under the new profile, which
+must keep the base, source, images and capability envelope. Without
+`credential` the seat is left with no credential binding.
 A `diff` whose `patch_hex` would exceed 512 KiB is refused: use
 `pomar seat diff`.
 
